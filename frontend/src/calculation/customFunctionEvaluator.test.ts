@@ -68,6 +68,17 @@ describe('custom function evaluation', () => {
     expect(engine.evaluateExpressionContent('=outer(7)', 'first')).toEqual(error('#VALUE!'));
     expect(evaluator([definition('counttext', '=COUNTIF(@x,7)', [['x', 'string']])]).evaluateExpressionContent('=counttext(@A[1])', 'first')).toEqual(error('#VALUE!'));
   });
+  it('rejects forwarded range syntax before inspecting or selecting arguments', () => {
+    const engine = evaluator([
+      definition('inspect', '=ISERROR(@x)', [['x', 'int']]),
+      definition('fallback', '=IFERROR(1,@x)', [['x', 'int']]),
+      definition('outerinspect', '=inspect(@x)', [['x', 'int']]),
+    ]);
+    expect(engine.evaluateExpressionContent('=inspect((@A[1]:A[2]))', 'first')).toEqual(error('#VALUE!'));
+    expect(engine.evaluateExpressionContent('=outerinspect(@A[1]:A[2])', 'first')).toEqual(error('#VALUE!'));
+    expect(engine.evaluateExpressionContent('=fallback(@A[1]:A[2])', 'first')).toEqual(error('#VALUE!'));
+    expect(engine.evaluateExpressionContent('=fallback(1/0)', 'first')).toEqual(number(1));
+  });
   it('validates reference values only when conditional aggregates consume them', () => {
     const sheet = sheetDocument({ id: 'first', name: 'First', cells: { A1: '7', A2: '8', B1: '=1/0', B2: '4', C1: 'wrong', C2: '2' } });
     const functions = [definition('sumref', '=SUMIF(@A[1],99,@x)', [['x', 'int']]), definition('countref', '=COUNTIF(@x,">0")', [['x', 'int']]), definition('sumrange', '=SUMIF(@A[1]:A[2],">0",@x)', [['x', 'int']]), definition('outer', '=countref(@y)', [['y', 'int']]), definition('outerstring', '=countref(@y)', [['y', 'string']])];

@@ -4,10 +4,16 @@ import { analyzeStoredFormula } from '@workbook/formula/storedFormulaAnalysis';
 import { FormulaEvaluator } from './formulaEvaluator';
 import { builtInFormulaFunctions } from './formulaBuiltins';
 import { classifyCellValue, matchesModelColumnType } from './formulaValue';
+import { diagnosticError } from './formulaValue';
+import { buildFormulaDependencyGraph, storedFormulaParser } from './formulaDependencies';
+import { cycleAffectedFormulaNodes } from './formulaCycles';
 
 export function validRecordValue(workbook: Workbook, sheetId: string, content: string, type: ModelColumnType): boolean {
   try {
-    const evaluator = new FormulaEvaluator(calculationProjection(workbook), new Map(), undefined, builtInFormulaFunctions,
+    const projection = calculationProjection(workbook);
+    const graph = buildFormulaDependencyGraph(projection, storedFormulaParser(workbook));
+    const cycles = new Map([...cycleAffectedFormulaNodes(graph)].map((node) => [node, diagnosticError('#CYCLE!', 'Structural dependency on a cycle.')]));
+    const evaluator = new FormulaEvaluator(projection, cycles, undefined, builtInFormulaFunctions,
       (formula, currentSheetId) => analyzeStoredFormula(formula, workbook, currentSheetId).result);
     const value = content.startsWith('=') ? evaluator.evaluateExpressionContent(content, sheetId) : classifyCellValue(content);
     return value.kind !== 'error' && matchesModelColumnType(value, type);

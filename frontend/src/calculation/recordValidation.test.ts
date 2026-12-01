@@ -37,7 +37,7 @@ describe('detached record value validation with the shared formula engine', () =
     ['int', '=ABS(-2)+SQRT(4)', true], ['int', '=MIN(3,1)+MAX(2,4)', true],
     ['int', '=AVERAGE(2,4)', true], ['int', '=COUNT(2,"x",TRUE)', true], ['int', '=COUNTA(2,"",TRUE)', true],
     ['int', '=IF(TRUE,2,1/0)', true], ['int', '=IF(FALSE,1/0,2)', true],
-    ['int', '=IFERROR(1/0,2)', false], ['int', '=IFERROR("text",2)', false],
+    ['int', '=IFERROR(1/0,2)', true], ['int', '=IFERROR("text",2)', false],
     ['boolean', '=AND(TRUE,NOT(FALSE))', true], ['boolean', '=OR(TRUE,1/0)', true],
     ['int', '=SUM(@A[1]:A[3])', true], ['int', '=AVERAGE(@A[1]:A[3])', true],
     ['int', '=SUM(@B[1]:B[3])', true], ['int', '=@A[1]:A[3]', false],
@@ -76,6 +76,16 @@ describe('detached record value validation with the shared formula engine', () =
     expect(valid('=2', 'int', workbook)).toBe(true);
     sheet.content.cells[coordinate(1)] = '=~{invalid}';
     expect(valid('=@A[1]', 'int', workbook)).toBe(false);
+  });
+
+  it('blocks persisted lazy cycles without visiting detached fallback branches', () => {
+    const workbook = records();
+    const sheet = workbook.documents.records;
+    const key = cellIdentityKey({ rowId: sheet.content.rows[0], columnId: sheet.content.columns[0] });
+    sheet.content.cells[key] = prepareUserFormula('=IFERROR(2,@A[1])', workbook, sheet.id);
+    expect(valid('=IFERROR(@A[1],3)', 'int', workbook)).toBe(false);
+    expect(valid('=ISERROR(@A[1])', 'boolean', workbook)).toBe(false);
+    expect(valid('=IF(TRUE,2,@A[1])', 'int', workbook)).toBe(true);
   });
 
   it('preserves committed range membership and does not expose any submitted field as a target', () => {
