@@ -4,6 +4,7 @@ import { evaluateFormulaCells } from './formulaEvaluator';
 import { FormulaCalculation } from './formulaCalculation';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { commitCellRawContent } from '@workbook/mutations/operations';
+import { formulaDiagnostic } from './formulaValue';
 
 function evaluate(cells: Record<string, string>) {
   return evaluateFormulaCells(calculationProjection(workbookWithSheets([
@@ -17,13 +18,26 @@ describe('error handling and inspection', () => {
       A1: '=IFERROR(1,UNKNOWN())', A2: '=IFERROR(1/0,2)',
       A3: '=IFERROR(1/0,UNKNOWN())', A4: '=IFERROR(@B[1],2)',
       A5: '=IFERROR(1,)', A6: '=IFERROR(1)', A7: '=IFERROR(1,@B[1]:B[2])',
+      A8: '=IFERROR(1/0,2/0)',
     });
     expect(values.A1).toMatchObject({ kind: 'number', value: 1 });
     expect(values.A2).toMatchObject({ kind: 'number', value: 2 });
     expect(values.A3).toMatchObject({ kind: 'error', error: '#NAME!' });
     expect(values.A4).toMatchObject({ kind: 'blank' });
     expect(values.A5).toMatchObject({ kind: 'error', error: '#PARSE!' });
+    expect(values.A8).toMatchObject({ kind: 'error', error: '#DIV/0!' });
+    expect(formulaDiagnostic(values.A8)).toMatchObject({ message: 'Cannot divide 2 by zero.' });
     for (const key of ['A6', 'A7']) expect(values[key]).toMatchObject({ kind: 'error', error: '#VALUE!' });
+  });
+
+  it('rejects grouped canonical and positional row-reference ranges', () => {
+    const result = evaluate({
+      A1: '=ISERROR((@s:column:2[s:row:1]:s:column:2[s:row:2]))',
+      A2: '=IFERROR(1,(@B[#1]:B[#2]))',
+      A3: '=ISNUMBER((@B[1]:B[#2]))',
+      B1: '=1/0',
+    });
+    for (const key of ['A1', 'A2', 'A3']) expect(result[key]).toMatchObject({ kind: 'error', error: '#VALUE!' });
   });
 
   it.each([
@@ -56,6 +70,13 @@ describe('error handling and inspection', () => {
     const result = new FormulaCalculation().update(calculationProjection(workbookWithSheets([sheet])), { kind: 'structure' }).s;
     for (const key of ['A1', 'A2', 'B2', 'A3']) expect(result[key]).toMatchObject({ kind: 'error', error: '#CYCLE!' });
     expect(result.A4).toMatchObject({ kind: 'number', value: 2 });
+  });
+
+  it('detects cycles through an unvisited workbook-function body', () => {
+    const sheet = sheetDocument({ id: 's', name: 'Sheet', cells: { A1: '=IFERROR(1,loop())', B1: '=ISERROR(@A[1])' } });
+    const workbook = { ...workbookWithSheets([sheet]), functions: [{ name: 'loop', body: '=@A[1]', parameters: [] }] };
+    const result = new FormulaCalculation().update(calculationProjection(workbook), { kind: 'structure' }).s;
+    for (const key of ['A1', 'B1']) expect(result[key]).toMatchObject({ kind: 'error', error: '#CYCLE!' });
   });
 
   it('invalidates both lazy arguments without recalculating unrelated formulas', () => {

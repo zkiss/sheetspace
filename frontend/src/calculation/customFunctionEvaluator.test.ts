@@ -77,6 +77,8 @@ describe('custom function evaluation', () => {
     expect(engine.evaluateExpressionContent('=inspect((@A[1]:A[2]))', 'first')).toEqual(error('#VALUE!'));
     expect(engine.evaluateExpressionContent('=outerinspect(@A[1]:A[2])', 'first')).toEqual(error('#VALUE!'));
     expect(engine.evaluateExpressionContent('=fallback(@A[1]:A[2])', 'first')).toEqual(error('#VALUE!'));
+    expect(engine.evaluateExpressionContent('=outerinspect((@first:column:1[first:row:1]:first:column:1[first:row:2]))', 'first')).toEqual(error('#VALUE!'));
+    expect(engine.evaluateExpressionContent('=fallback((@A[#1]:A[#2]))', 'first')).toEqual(error('#VALUE!'));
     expect(engine.evaluateExpressionContent('=fallback(1/0)', 'first')).toEqual(number(1));
   });
   it('validates reference values only when conditional aggregates consume them', () => {
