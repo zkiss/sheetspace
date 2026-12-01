@@ -10,7 +10,7 @@ import { cellAddressOf, cellIdentityFromKey, cellIdentityKey } from '@workbook/c
 import { cellKey } from '@workbook/core/address';
 import { findSheetById, sheetsInOrder } from '@workbook/read/queries';
 import { prepareUserFormula } from '@workbook/formula/formulaPreparation';
-import { decodeCellTextLiteral, encodeCellTextLiteral } from '@workbook/core/cellLiteral';
+import { prepareExternalPasteInput } from './cellInputPreparation';
 import { copyCanonicalFormula, moveCanonicalFormula, workbookFormulaReferenceResolver } from '@workbook/formula/reference';
 import { copyStoredFormula } from '@workbook/formula/storedFormulaCopy';
 import { moveStoredFormula } from '@workbook/formula/storedFormulaMove';
@@ -18,7 +18,6 @@ import { refreshDerivedInstances } from '@workbook/formula/modelTemplate';
 import type { ClipboardParseResult, ClipboardSourceSnapshot } from './clipboardPayload';
 import { moveSheetZOrder, validateSheetName } from '@workbook/mutations/operations';
 import { isValidSheetVisualScale, type ColumnId, type FrameState, type RowId, type SheetDocument, type SheetFrameSize, type SheetId, type SheetZOrderDirection, type StableCellIdentity, type Workbook, type WorkspacePosition } from '@workbook/core/model';
-
 export type WorkbookOperationId = string;
 /** A stable workbook-wide cell target. The raw content is the final persisted value. */
 export type CellWrite = { sheetId: SheetId; rowId: RowId; columnId: ColumnId; raw: string };
@@ -89,9 +88,9 @@ export type AppliedWorkbookOperation = {
 export type WorkbookOperationFailureReason = 'duplicate-cell' | 'duplicate-column-id' | 'duplicate-row-id' | 'duplicate-sheet-name' | 'empty-sheet-name' | 'invalid-cell' | 'invalid-cell-type' | 'invalid-axis-size' | 'invalid-number-format' | 'invalid-visual-scale' | 'unknown-sheet' | 'calculated-cell-write' | 'pending-model-transition' | 'pending-axis-creation' | 'pending-sheet-creation' | 'blocked-persistence-prerequisite' | 'persistence-failed' | 'sorting-history-too-large';
 export type WorkbookOperationResult = { ok: true; value: AppliedWorkbookOperation } | { ok: false; reason: WorkbookOperationFailureReason };
 /** A rejected write leaves the workbook untouched and reports a stable reason. */
-export type CellWriteResult = { ok: true; changed: boolean } | { ok: false; reason: WorkbookOperationFailureReason };
+export type CellWriteResult = { ok: true; changed: boolean } | { ok: false; reason: WorkbookOperationFailureReason | 'invalid-temporal-value'; message?: string };
 /** Plain decoded clipboard data; UI code owns decoding and application code owns mutation. */
-export type PastePreparationFailureReason = 'malformed-tsv' | 'invalid-destination' | 'invalid-paste-footprint' | 'invalid-internal-source' | 'formula-transform-failed';
+export type PastePreparationFailureReason = 'malformed-tsv' | 'invalid-destination' | 'invalid-paste-footprint' | 'invalid-internal-source' | 'formula-transform-failed' | 'invalid-temporal-value';
 export type PastePreparationResult = { ok: true; writes: readonly CellWrite[] } | { ok: false; reason: PastePreparationFailureReason };
 export type MovePreparationFailureReason = 'invalid-destination' | 'invalid-move-footprint' | 'invalid-move-source' | 'stale-move-source' | 'unrepresentable-range';
 export type MoveCellIdentityMapping = {
@@ -154,9 +153,9 @@ function preparePasteWrites(workbook: Workbook, destinationSheetId: SheetId, des
       const targetIdentity = `${destinationSheetId}\u0000${rowId}\u0000${columnId}`;
       if (targetIdentities.has(targetIdentity)) return { ok: false, reason: 'invalid-paste-footprint' };
       targetIdentities.add(targetIdentity);
-      let raw = grid.rows[rowOffset]![columnOffset]!;
-      if (!source && raw !== '' && (decodeCellTextLiteral(raw) !== undefined
-        || classifyCellValue(raw).kind === 'text')) raw = encodeCellTextLiteral(raw);
+      const prepared = source ? grid.rows[rowOffset]![columnOffset]! : prepareExternalPasteInput(grid.rows[rowOffset]![columnOffset]!);
+      if (prepared === undefined) return { ok: false, reason: 'invalid-temporal-value' };
+      let raw = prepared;
       if (source) {
         const sourceCell = source.cells[rowOffset]![columnOffset]!;
         const sourceIdentity = `${source.sheetId}\u0000${sourceCell.identity.rowId}\u0000${sourceCell.identity.columnId}`;

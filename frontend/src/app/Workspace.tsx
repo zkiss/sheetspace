@@ -100,6 +100,7 @@ export function Workspace({
   onSuspendEdit,
   onCreateSheet,
   onEditValueChange,
+  onEditModeChange,
   onUpdateEditView,
   onNavigateCell,
   onNavigateKeyboardCell,
@@ -150,6 +151,7 @@ export function Workspace({
   onSuspendEdit?: (session: CellEditSession) => void;
   onCreateSheet: (position: WorkspacePosition, viewportScale: number, label: string, confirm: () => void) => void;
   onEditValueChange: (value: string) => void;
+  onEditModeChange?: (mode: import('@application/core/cellInputPreparation').CellInputMode, session?: import('@grid/cellInteractionContracts').CellEditSession) => void;
   onUpdateEditView?: (selection: { start: number; end: number }, scrollTop: number) => void;
   onNavigateCell: (target: CellTarget, direction: CellNavigationDirection) => void;
   onNavigateKeyboardCell: (target: CellTarget, request: import('@grid/cellInteractionContracts').CellNavigationRequest) => boolean;
@@ -896,6 +898,7 @@ export function Workspace({
       const pasted = commands.pasteStoredCells(destination.id, destinationKey, parsed);
       if (!pasted.ok) reportWriteAdmissionFailure(pasted.reason);
       if (!pasted.ok && pasted.reason === 'malformed-tsv') setCalculatedCellFeedback('The clipboard contains malformed tabular text. Check quoted fields and try again. No cells were changed.');
+      if (!pasted.ok && pasted.reason === 'invalid-temporal-value') setCalculatedCellFeedback('The clipboard contains an invalid date or time. Use a valid year-first local date and time. No cells were changed.');
       if (!pasted.ok && pasted.reason === 'calculated-cell-write') setCalculatedCellFeedback(CALCULATED_CELL_PROTECTION);
       if (!pasted.ok && pasted.reason === 'invalid-cell-type') setCalculatedCellFeedback('The value does not match the data model column type. No cells were changed.');
     }
@@ -918,6 +921,8 @@ export function Workspace({
       setCalculatedCellFeedback(CALCULATED_CELL_PROTECTION);
     } else if (outcome && !outcome.ok && outcome.reason === 'invalid-cell-type') {
       setCalculatedCellFeedback('The value does not match the data model column type.');
+    } else if (outcome && !outcome.ok && outcome.reason === 'invalid-temporal-value') {
+      setCalculatedCellFeedback(outcome.message ?? 'Enter a valid date as YYYY-MM-DD.');
     }
   }
   const bindingMounted = useRef(true);
@@ -1444,9 +1449,14 @@ export function Workspace({
                         const outcome = onCommitEdit(session);
                         reportWriteOutcome(outcome);
                         if (restoreFocus && (!outcome || outcome.ok)) onRestoreGridFocus();
+                        return outcome;
                       },
-                      commitAndNavigate: (session, request) => reportWriteOutcome(onCommitEditAndNavigate(session, request)),
-                      suspend: onSuspendEdit, updateValue: onEditValueChange, updateView: onUpdateEditView,
+                      commitAndNavigate: (session, request) => {
+                        const outcome = onCommitEditAndNavigate(session, request);
+                        reportWriteOutcome(outcome);
+                        return outcome;
+                      },
+                      suspend: onSuspendEdit, updateValue: onEditValueChange, updateMode: onEditModeChange, updateView: onUpdateEditView,
                       formulaContext: {
                         resolver: formulaResolver,
                         sheetNames: sheets.map((entry) => entry.name),

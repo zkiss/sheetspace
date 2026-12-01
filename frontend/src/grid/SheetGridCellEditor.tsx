@@ -5,6 +5,8 @@ import type { FormulaInspectionReference } from '@workbook/formula/formulaInspec
 import type { FormulaReferenceIdentity } from '@workbook/core/referenceIdentity';
 import type { FormulaScalarValue } from '@calculation/formulaValue';
 import type { CellEditSession, CellNavigationRequest } from './cellInteractionContracts';
+import type { CellWriteResult } from '@application/core/userActions';
+import type { CellInputMode } from '@application/core/cellInputPreparation';
 import './SheetGridCell.css';
 
 export const CELL_EDITOR_MAX_WIDTH = '28rem';
@@ -27,6 +29,8 @@ export type CellFormulaEditorProps = FormulaContext & {
   initialView: { start: number; end: number; scrollTop?: number };
   inputRef: Ref<HTMLTextAreaElement>; panelRef: RefObject<HTMLElement>;
   sheetId: string; raw: string; readOnly?: boolean;
+  inputMode: CellInputMode; validationMessage?: string;
+  onInputModeChange: (mode: CellInputMode) => void;
   onToggleMode: () => void; onRawChange: (value: string) => void;
   onViewChange: (view: { start: number; end: number; scrollTop: number }) => void;
   onApply: () => void; onCancel: () => void;
@@ -37,10 +41,11 @@ export type CellFormulaEditorProps = FormulaContext & {
 export type SheetGridCellEditorInteraction = {
   FormulaEditor: ComponentType<CellFormulaEditorProps>;
   cancel: (session?: CellEditSession) => void;
-  commit: (session?: CellEditSession, restoreFocus?: boolean) => void;
+  commit: (session?: CellEditSession, restoreFocus?: boolean) => CellWriteResult | void;
   suspend?: (session: CellEditSession) => void;
-  commitAndNavigate: (session: CellEditSession, request: Pick<CellNavigationRequest, 'key' | 'shift'>) => void;
+  commitAndNavigate: (session: CellEditSession, request: Pick<CellNavigationRequest, 'key' | 'shift'>) => CellWriteResult | void;
   updateValue: (value: string, session?: CellEditSession) => void;
+  updateMode?: (mode: CellInputMode, session?: CellEditSession) => void;
   updateView?: (selection: { start: number; end: number }, scrollTop: number, session?: CellEditSession) => void;
   formulaContext?: FormulaContext;
 };
@@ -78,12 +83,12 @@ export function SheetGridCellEditor({ anchor, cellKey, editingCell, interaction,
       selection: { start: previous.selectionStart, end: previous.selectionEnd }, scrollTop: previous.scrollTop });
   }, []);
   const anchorElement = anchor.current;
-  const updatePosition = useCallback(() => {
+  const updatePosition = useCallback((force = false) => {
     // Ref replacement during a parent render must not unmount the focused portal.
     if (!anchor.current) return;
     const sheetBody = anchor.current.closest('[data-workspace-sheet-frame]')?.querySelector('.sheet-frame-body');
     const next = (mode === 'heavy' ? sheetBody ?? anchor.current : anchor.current).getBoundingClientRect();
-    if (sameRect(anchorRect.current, next)) return;
+    if (!force && sameRect(anchorRect.current, next)) return;
     anchorRect.current = next;
     // Geometry belongs to the DOM, not the controlled draft. Moving an anchor
     // must not render React (or trigger another layout-effect geometry read).
@@ -98,22 +103,30 @@ export function SheetGridCellEditor({ anchor, cellKey, editingCell, interaction,
     let frame = 0;
     const trackAnchor = () => { updatePosition(); frame = requestAnimationFrame(trackAnchor); };
     frame = requestAnimationFrame(trackAnchor);
-    window.addEventListener('resize', updatePosition);
-    window.addEventListener('scroll', updatePosition, true);
-    const observer = typeof ResizeObserver === 'undefined' || !anchor.current ? null : new ResizeObserver(updatePosition);
+    const onResize = () => updatePosition(true);
+    const onScroll = () => updatePosition();
+    window.addEventListener('resize', onResize);
+    window.addEventListener('scroll', onScroll, true);
+    const observer = typeof ResizeObserver === 'undefined' || !anchor.current ? null : new ResizeObserver(onScroll);
     if (anchor.current) observer?.observe(anchor.current);
     return () => {
-      window.removeEventListener('resize', updatePosition);
-      window.removeEventListener('scroll', updatePosition, true);
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('scroll', onScroll, true);
       observer?.disconnect();
       cancelAnimationFrame(frame);
     };
   }, [anchor, updatePosition]);
+  useEffect(() => {
+    if (!isAnchored || !panelRef.current || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => updatePosition(true));
+    observer.observe(panelRef.current);
+    return () => observer.disconnect();
+  }, [isAnchored, updatePosition]);
   useLayoutEffect(() => {
     const editor = editorRef.current;
     if (!editor || !panelRef.current || !anchorRect.current) return;
     placeEditor(panelRef.current, editor, anchorRect.current, mode);
-  }, [isAnchored, editingCell.draft, mode]);
+  }, [isAnchored, editingCell.draft, editingCell.validationMessage, editingCell.mode, mode]);
 
   function currentSession(): CellEditSession {
     const editor = editorRef.current;
@@ -132,6 +145,9 @@ export function SheetGridCellEditor({ anchor, cellKey, editingCell, interaction,
     sheetId={editingCell.target.sheetId}
     raw={editingCell.draft}
     readOnly={editingCell.readOnly}
+    inputMode={editingCell.mode ?? 'auto'}
+    validationMessage={editingCell.validationMessage}
+    onInputModeChange={(next) => interaction.updateMode?.(next, currentSession())}
     resolver={interaction.formulaContext?.resolver ?? { currentSheetId: editingCell.target.sheetId, sheetByQualifier: () => undefined, coordinateAt: () => undefined, addressOf: () => undefined }}
     sheetNames={interaction.formulaContext?.sheetNames ?? []}
     propertyNames={interaction.formulaContext?.propertyNames}
@@ -148,14 +164,18 @@ export function SheetGridCellEditor({ anchor, cellKey, editingCell, interaction,
     onToggleMode={() => setMode((current) => current === 'light' ? 'heavy' : 'light')}
     onRawChange={(value) => interaction.updateValue(value, editingCell)}
     onViewChange={(view) => interaction.updateView?.({ start: view.start, end: view.end }, view.scrollTop, editingCell)}
-    onApply={() => { hasFinishedEditing.current = true; interaction.commit(currentSession(), true); }}
+    onApply={() => { const result = interaction.commit(currentSession(), true); hasFinishedEditing.current = !result || result.ok; }}
     onCancel={() => { hasFinishedEditing.current = true; interaction.cancel(currentSession()); }}
-    onCommitAndNavigate={(request) => { hasFinishedEditing.current = true; interaction.commitAndNavigate(currentSession(), request); }}
+    onCommitAndNavigate={(request) => { const result = interaction.commitAndNavigate(currentSession(), request); hasFinishedEditing.current = !result || result.ok; }}
     onFocusLeave={(_, destination) => {
       if (hasFinishedEditing.current) return;
-      hasFinishedEditing.current = true;
-      if (isWorkspaceTransfer(destination)) interaction.suspend?.(currentSession());
-      else interaction.commit(currentSession());
+      if (isWorkspaceTransfer(destination)) {
+        hasFinishedEditing.current = true;
+        interaction.suspend?.(currentSession());
+      } else {
+        const result = interaction.commit(currentSession());
+        hasFinishedEditing.current = !result || result.ok;
+      }
     }}
   />, document.body);
 }
@@ -167,16 +187,18 @@ function isWorkspaceTransfer(destination: EventTarget | null) {
 
 function placeEditor(panel: HTMLElement, editor: HTMLTextAreaElement, rect: DOMRect, mode: 'light' | 'heavy') {
   const heavy = mode === 'heavy';
-  const left = heavy ? Math.max(8, Math.min(rect.left, window.innerWidth - 368)) : rect.left;
-  const top = heavy ? Math.max(8, Math.min(rect.top, window.innerHeight - 208)) : rect.top;
+  const left = Math.max(8, Math.min(rect.left, window.innerWidth - (heavy ? 368 : 208)));
   panel.style.left = `${left}px`;
-  panel.style.top = `${top}px`;
   panel.style.maxWidth = `calc(100vw - ${left + 8}px)`;
   panel.style.width = heavy ? `${Math.max(360, rect.width)}px` : cellEditorSizing(editor.value, rect.width).width;
-  panel.style.height = heavy ? `${Math.min(Math.max(200, rect.height), window.innerHeight - top - 8)}px` : 'auto';
+  panel.style.maxHeight = `${Math.max(0, window.innerHeight - 16)}px`;
+  panel.style.overflowY = 'auto';
+  panel.style.height = heavy ? `${Math.min(Math.max(200, rect.height), Math.max(0, window.innerHeight - 16))}px` : 'auto';
   editor.style.maxHeight = heavy ? 'none' : CELL_EDITOR_MAX_HEIGHT;
   if (heavy) { editor.style.height = '100%'; editor.style.overflow = 'auto'; }
   else sizeEditorToContent(editor, rect.height);
+  const top = Math.max(8, Math.min(rect.top, window.innerHeight - panel.getBoundingClientRect().height - 8));
+  panel.style.top = `${top}px`;
 }
 
 function sameRect(left: DOMRect | null, right: DOMRect) {
@@ -201,6 +223,6 @@ function cellEditorSizing(value: string, minimumWidth: number) {
   const visibleColumnCount = Math.min(Math.max(longestLineLength + 2, 1), 64);
   return {
     multiline: lines.length > 1, visibleLineCount,
-    width: `min(${CELL_EDITOR_MAX_WIDTH}, max(${minimumWidth}px, ${visibleColumnCount}ch))`,
+    width: `min(${CELL_EDITOR_MAX_WIDTH}, max(200px, ${minimumWidth}px, ${visibleColumnCount}ch))`,
   };
 }
