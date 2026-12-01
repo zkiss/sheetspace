@@ -12,6 +12,8 @@ import {
 } from '@calculation/formulaValue';
 import { conditionalAggregateFunctions } from '@calculation/formulaConditionalAggregates';
 import { logicalFormulaFunctions } from '@calculation/formulaLogical';
+import { textFormulaFunctions } from '@calculation/formulaText';
+import { everydayNumericFunctions } from '@calculation/formulaNumeric';
 
 const collectionArgument = () => 'collection' as const;
 const scalarArgument = () => 'scalar' as const;
@@ -79,6 +81,8 @@ export const builtInFormulaFunctions: FormulaFunctionRegistry = new Map<
   ['COUNTA', counta],
   ['ABS', absolute],
   ['SQRT', squareRoot],
+  ...textFormulaFunctions,
+  ...everydayNumericFunctions,
   ...logicalFormulaFunctions,
   ...conditionalAggregateFunctions,
 ]);
