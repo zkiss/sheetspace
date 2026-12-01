@@ -128,6 +128,10 @@ it('preserves a precise datetime through picker mounting, focus, and cancel', ()
   expect(screen.getByTestId('raw')).toHaveTextContent('@datetime:2024-02-29 12:34:00.123456789');
   fireEvent.click(screen.getByText('Edit'));
   expect(screen.getByRole('textbox')).toHaveValue('2024-02-29 12:34:00.123456789');
+  fireEvent.click(screen.getByRole('button', { name: 'Clear value' }));
+  expect(screen.getByRole('textbox')).toHaveValue('');
+  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+  expect(screen.getByTestId('raw')).toHaveTextContent('@datetime:2024-02-29 12:34:00.123456789');
 });
 
 it('retains an invalid draft across mode changes and picker keyboard focus', () => {

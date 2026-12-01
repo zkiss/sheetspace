@@ -27,7 +27,29 @@ describe('FormulaEditorPanel', () => {
     rerender(<FormulaEditorPanel ariaLabel="Cell" raw="2024-02-29" resolver={resolver} sheetNames={[]} inputMode="date" readOnly onInputModeChange={vi.fn()} onApply={vi.fn()} onCancel={vi.fn()} onRawChange={change} />);
     expect(screen.getByRole('combobox', { name: 'Input type' })).toBeDisabled();
     expect(screen.getByLabelText('Choose date')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Clear value' })).toBeDisabled();
     expect(change).not.toHaveBeenCalled();
+  });
+
+  it('ignores incomplete native picker changes and clears only with the explicit action', () => {
+    const change = vi.fn();
+    const exact = '2024-02-29 12:34:00.123456789';
+    render(<FormulaEditorPanel ariaLabel="Cell" raw={exact} resolver={resolver} sheetNames={[]} inputMode="datetime" onApply={vi.fn()} onCancel={vi.fn()} onRawChange={change} />);
+    const picker = screen.getByLabelText('Choose date and time');
+    fireEvent.change(picker, { target: { value: '2024-02-29T12:' } });
+    expect(change).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: 'Cell' })).toHaveValue(exact);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear value' }));
+    expect(change).toHaveBeenCalledOnce();
+    expect(change).toHaveBeenCalledWith('');
+  });
+
+  it('does not treat an emptied native segment as an intentional clear', () => {
+    const change = vi.fn();
+    render(<FormulaEditorPanel ariaLabel="Cell" raw="2024-02-29" resolver={resolver} sheetNames={[]} inputMode="date" onApply={vi.fn()} onCancel={vi.fn()} onRawChange={change} />);
+    fireEvent.change(screen.getByLabelText('Choose date'), { target: { value: '' } });
+    expect(change).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: 'Cell' })).toHaveValue('2024-02-29');
   });
 
   it.each(['=@Revenue[1]', '=123'])('does not open completion before an existing operand in %s', (raw) => {

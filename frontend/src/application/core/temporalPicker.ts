@@ -9,6 +9,7 @@ export function temporalPickerProjection(raw: string, kind: TemporalKind): { val
 }
 
 export function temporalPickerChange(value: string, kind: TemporalKind): string | undefined {
-  if (!value) return '';
+  // Native controls also report an empty value during incomplete segment edits.
+  if (!value) return undefined;
   return parseTemporalValue(value, kind)?.value;
 }

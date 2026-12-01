@@ -11,8 +11,8 @@ describe('temporal picker adapter', () => {
     }
   });
 
-  it('accepts intentional valid replacements and clearing but rejects invalid values', () => {
-    expect(temporalPickerChange('', 'date')).toBe('');
+  it('accepts valid replacements but ignores empty or invalid native values', () => {
+    expect(temporalPickerChange('', 'date')).toBeUndefined();
     expect(temporalPickerChange('2024-02-29', 'date')).toBe('2024-02-29');
     expect(temporalPickerChange('2024-02-29T12:34:00.123456789', 'datetime')).toBe('2024-02-29 12:34:00.123456789');
     expect(temporalPickerChange('2024-02-30', 'date')).toBeUndefined();

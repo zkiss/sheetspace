@@ -313,6 +313,7 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
             if (next !== undefined && !readOnly) onRawChange(next);
           }} />
       </label>
+      <button type="button" disabled={disabled || readOnly} onClick={() => onRawChange('')}>Clear value</button>
       {picker.exactText ? <span>Exact value is in the text above.</span> : null}
     </div> : null}
     {validationMessage ? <div className="cell-input-validation" id={validationId} role="alert">{validationMessage}</div> : null}
