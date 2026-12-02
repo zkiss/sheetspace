@@ -3,6 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { FunctionEditor } from './FunctionEditor';
 
 describe('FunctionEditor', () => {
+  it('offers workbook function help in the body editor', () => {
+    render(<FunctionEditor functions={[{ name: 'DoubleIt', parameters: [{ name: 'amount', type: 'int' }], body: '=@amount*2' }]} onCancel={vi.fn()} onSave={vi.fn()} />);
+    const body = screen.getByLabelText('Formula body');
+    fireEvent.focus(body);
+    fireEvent.change(body, { target: { value: '=DoubleIt(' } });
+    expect(screen.getByRole('status')).toHaveTextContent('amount');
+    expect(screen.getByRole('status')).toHaveTextContent('int');
+  });
   it('edits and reorders typed parameters and saves malformed body text', async () => {
     const save = vi.fn().mockResolvedValue({ ok: true, value: {} });
     render(<FunctionEditor functions={[]} onCancel={vi.fn()} onSave={save} />);

@@ -110,7 +110,7 @@ export function FunctionEditor({ initial, savedName, functions, workbook, onCanc
             const index = controls.indexOf(formulaInput.current!);
             controls[request.key === 'Tab' && request.shift ? index - 1 : index + 1]?.focus();
           }} onRawChange={(body) => setDraft((current) => ({ ...current, body }))}
-          raw={draft.body} resolver={resolver} sheetNames={workbook ? Object.values(workbook.documents).map((sheet) => sheet.name) : []} propertyNames={parameters} parameters={parameters} />
+          raw={draft.body} resolver={resolver} sheetNames={workbook ? Object.values(workbook.documents).map((sheet) => sheet.name) : []} propertyNames={parameters} parameters={parameters} customFunctions={functions} />
       </div>
       <small>Use @ before parameter names, for example <code>=@amount * 2</code>.</small>
     </div>

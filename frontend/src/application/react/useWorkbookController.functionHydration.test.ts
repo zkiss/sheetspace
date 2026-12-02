@@ -106,9 +106,9 @@ it.each(['identity', 'functions'] as const)('preserves bound state and pending l
   expect(result.current.commands.currentWorkbook()).toEqual(initial);
   expect(result.current.workbook.functions).toEqual(initial.functions);
   act(() => result.current.commands.retryFailedSaves());
-  await waitFor(() => expect(result.current.canRetryFailedSaves).toBe(false));
+  await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+  expect(result.current.canRetryFailedSaves).toBe(false);
   expect(fetchMock).toHaveBeenCalledTimes(3);
-  expect(result.current.saveStatus).toBe('saved');
   expect(result.current.workbook.functions).toEqual(initial.functions);
   expect(result.current.workbook.dataModels?.model).toBeDefined();
 });

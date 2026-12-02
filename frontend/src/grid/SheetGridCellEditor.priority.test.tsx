@@ -9,6 +9,18 @@ const reference: FormulaInspectionReference = { kind: 'reference', text: '@Sourc
 const raw = '=SUM(@Source!A[1],SU)';
 
 describe('portal editor shortcut priority wiring', () => {
+  it('passes workbook function declarations to cell help', () => {
+    const element = document.createElement('div'); document.body.append(element);
+    const interaction = { FormulaEditor: FormulaEditorPanel, commit: vi.fn(), commitAndNavigate: vi.fn(), cancel: vi.fn(), suspend: vi.fn(), updateValue: vi.fn(), updateView: vi.fn(),
+      formulaContext: { resolver: { currentSheetId: 'inputs', sheetByQualifier: () => undefined, coordinateAt: () => undefined, addressOf: () => undefined }, sheetNames: [], customFunctions: [{ name: 'DoubleIt', parameters: [{ name: 'amount', type: 'int' as const }], body: '=@amount*2' }] } };
+    const editingCell = { target: { sheetId: 'inputs', cell: { rowId: 'r1', columnId: 'c1' } }, draft: '=DoubleIt(', sessionId: 1 };
+    const rendered = render(<SheetGridCellEditor anchor={{ current: element }} editingCell={editingCell} cellKey="A1" sheetName="Inputs" interaction={interaction} />);
+    const editor = screen.getByRole('textbox') as HTMLTextAreaElement;
+    editor.setSelectionRange(10, 10); fireEvent.select(editor);
+    expect(screen.getByRole('status')).toHaveTextContent('amount');
+    expect(screen.getByRole('status')).toHaveTextContent('int');
+    rendered.unmount(); element.remove();
+  });
   it.each(['mode', 'reference'] as const)('routes a rebound %s action before chosen completion or commit', (action) => {
     const map = keymap as unknown as Record<string, Binding>; const originals = { ...map };
     const element = document.createElement('div'); document.body.append(element);

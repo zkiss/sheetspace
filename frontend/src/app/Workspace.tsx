@@ -1460,6 +1460,7 @@ export function Workspace({
                       formulaContext: {
                         resolver: formulaResolver,
                         sheetNames: sheets.map((entry) => entry.name),
+                        customFunctions: workbook.functions,
                     propertyNames: [...modelColumnPresentation(sheet, workbook.dataModels).columnLabels.values()],
                         referenceValues: (identity) => formulaPanelReferenceValues(identity, formulaResolver, formulaResults),
                         inspectionReferences: sheetEditingCell ? formulaInspection?.references : undefined,

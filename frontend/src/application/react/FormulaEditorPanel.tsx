@@ -12,9 +12,12 @@ import type { FormulaInspectionReference } from '@workbook/formula/formulaInspec
 import { referenceTextTokens } from '@application/core/referenceTextTokens';
 import type { CellInputMode } from '@application/core/cellInputPreparation';
 import { temporalPickerChange, temporalPickerProjection } from '@application/core/temporalPicker';
+import { formulaCallContext } from '@application/core/formulaCallContext';
+import { lookupFunctionHelp, type FunctionHelp, type HelpParameter } from '@calculation/formulaHelp';
+import type { CustomFunction } from '@workbook/core/model';
 
 /** The single rich formula surface used by workspace and model editing. */
-export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = false, readOnly = false, readOnlyText = false, initialView, modelOnly = false, raw, referenceValues, resolver, sheetNames, propertyNames = [], parameters, onApply, onCancel, onEscape, onFocusLeave, onRawChange, onViewChange, cellMode, onToggleMode, onCommitAndNavigate, inputRef, panelRef, sheetId, inspectionReferences, referenceColors, onReferenceHover, onReferenceModifierHover, onReferenceNavigate, onReferenceElementHover, inputMode, onInputModeChange, validationMessage }: {
+export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = false, readOnly = false, readOnlyText = false, initialView, modelOnly = false, raw, referenceValues, resolver, sheetNames, propertyNames = [], customFunctions, parameters, onApply, onCancel, onEscape, onFocusLeave, onRawChange, onViewChange, cellMode, onToggleMode, onCommitAndNavigate, inputRef, panelRef, sheetId, inspectionReferences, referenceColors, onReferenceHover, onReferenceModifierHover, onReferenceNavigate, onReferenceElementHover, inputMode, onInputModeChange, validationMessage }: {
   ariaLabel: string; autoFocus?: boolean; disabled?: boolean; initialView?: FormulaEditorSelection & { scrollTop?: number }; modelOnly?: boolean; raw: string;
   readOnly?: boolean;
   readOnlyText?: boolean;
@@ -25,6 +28,7 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
   referenceValues?: (identity: FormulaReferenceIdentity) => FormulaScalarValue | readonly FormulaScalarValue[] | undefined;
   resolver: FormulaReferenceResolver; sheetNames: readonly string[]; propertyNames?: readonly string[]; onApply: () => void; onCancel: () => void; onRawChange: (raw: string) => void;
   parameters?: readonly string[];
+  customFunctions?: readonly CustomFunction[];
   onEscape?: () => void;
   onFocusLeave?: (view: FormulaEditorSelection & { scrollTop: number }, destination: EventTarget | null) => void;
   onViewChange?: (view: FormulaEditorSelection & { scrollTop: number }) => void;
@@ -51,16 +55,21 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
   const [completionRequest, setCompletionRequest] = useState<{ selection: FormulaEditorSelection; automatic: boolean } | null>(null);
   const [completionIndex, setCompletionIndex] = useState(0);
   const [completionChosen, setCompletionChosen] = useState(false);
+  const [caret, setCaret] = useState(initialView?.start ?? raw.length);
+  const [helpDismissed, setHelpDismissed] = useState(false);
+  const [focused, setFocused] = useState(autoFocus);
   const [hoveredReference, setHoveredReference] = useState<{ index: number; element: HTMLElement }>();
   const [referenceModifier, setReferenceModifier] = useState(false);
   const [referenceFeedback, setReferenceFeedback] = useState('');
   const completionsId = useId();
   const validationId = useId();
   const inputModeShortcutId = useId();
+  const helpId = useId();
   const literalMode = inputMode !== undefined && inputMode !== 'auto';
   const pickerKind = inputMode === 'date' || inputMode === 'datetime' ? inputMode : undefined;
   const picker = pickerKind ? temporalPickerProjection(raw, pickerKind) : undefined;
   const completionsList = useRef<HTMLUListElement>(null);
+  const helpPopover = useRef<HTMLDivElement | null>(null);
   const openingView = useRef(initialView);
   const openingRawLength = useRef(raw.length);
   const selection = () => ({ start: input.current?.selectionStart ?? raw.length, end: input.current?.selectionEnd ?? raw.length });
@@ -93,13 +102,17 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
     element.addEventListener('input', restoreValue);
     return () => { element.removeEventListener('beforeinput', preventEdit); element.removeEventListener('input', restoreValue); };
   }, [readOnly, raw]);
-  const completions = !readOnly && !literalMode && completionRequest
+  const completions = !disabled && !readOnly && !readOnlyText && !literalMode && completionRequest
     ? formulaCompletions(raw, completionRequest.selection, { sheetNames, propertyNames, propertyNamesForSheet: (qualifier) => {
       const sheetId = resolver.sheetByQualifier(qualifier);
       return sheetId ? resolver.namedColumnNames?.(sheetId) ?? [] : [];
-    }, automatic: completionRequest.automatic }) : [];
+    }, customFunctions, automatic: completionRequest.automatic }) : [];
   const completionOpen = completions.length > 0;
-  const setEditor = (next: { raw: string; selection: FormulaEditorSelection }) => { setCompletionRequest(null); onRawChange(next.raw); requestAnimationFrame(() => input.current?.setSelectionRange(next.selection.start, next.selection.end)); };
+  const call = focused && !disabled && !readOnly && !readOnlyText && !literalMode ? formulaCallContext(raw, caret, customFunctions) : undefined;
+  const selectedCompletion = completionChosen ? completions[completionIndex] : undefined;
+  const suggestionHelp = selectedCompletion?.kind === 'function' ? lookupFunctionHelp(selectedCompletion.label, customFunctions) : undefined;
+  const help = completionOpen ? suggestionHelp : !helpDismissed ? call?.help : undefined;
+  const setEditor = (next: { raw: string; selection: FormulaEditorSelection }) => { setCompletionRequest(null); onRawChange(next.raw); setCaret(next.selection.start); requestAnimationFrame(() => input.current?.setSelectionRange(next.selection.start, next.selection.end)); };
   useEffect(() => {
     const list = completionsList.current;
     const option = list?.children[completionIndex];
@@ -123,6 +136,7 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
         }
       }
       input.current?.setSelectionRange(position, position);
+      setCaret(position);
       if (completion.kind === 'sheet') {
         setCompletionIndex(0); setCompletionChosen(false);
         setCompletionRequest({ selection: { start: position, end: position }, automatic: true });
@@ -133,6 +147,8 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
     if (readOnly) return;
     setReferenceFeedback('');
     const currentSelection = selection();
+    setCaret(currentSelection.start);
+    setHelpDismissed(false);
     const typedNameCharacter = /[A-Za-z0-9_@!'.]/.test(value[currentSelection.start - 1] ?? '');
     const editingPrefix = value.length === raw.length + 1 || (completionRequest && value.length < raw.length);
     setCompletionRequest(typedNameCharacter && editingPrefix ? { selection: currentSelection, automatic: true } : null);
@@ -144,6 +160,13 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     setReferenceModifier(event.ctrlKey || event.metaKey);
     if (event.nativeEvent.isComposing) return;
+    const scrollHelpDown = matchesShortcut(event, 'editor-help-scroll-down');
+    const scrollHelpUp = matchesShortcut(event, 'editor-help-scroll-up');
+    if (help && helpPopover.current && (scrollHelpDown || scrollHelpUp)) {
+      event.preventDefault(); event.stopPropagation();
+      helpPopover.current.scrollTop += (scrollHelpDown ? 1 : -1) * Math.max(40, helpPopover.current.clientHeight * 0.8);
+      return;
+    }
     if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === 'ArrowUp' && inputModeSelect.current && !inputModeSelect.current.disabled) {
       event.preventDefault(); event.stopPropagation();
       setCompletionRequest(null); inputModeSelect.current.focus(); return;
@@ -174,6 +197,9 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
       }
       return;
     }
+    if (!disabled && !readOnlyText && !literalMode && matchesShortcut(event, 'editor-function-help') && call) {
+      event.preventDefault(); event.stopPropagation(); setCompletionRequest(null); setHelpDismissed(false); return;
+    }
     if (matchesShortcut(event, 'editor-apply')) { event.preventDefault(); event.stopPropagation(); onApply(); return; }
     if (matchesShortcut(event, 'editor-cancel')) { event.preventDefault(); event.stopPropagation(); onCancel(); return; }
     if (!literalMode && matchesShortcut(event, 'editor-complete')) {
@@ -201,6 +227,9 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
       setCompletionRequest(null);
       return;
     }
+    if (!completionOpen && help && matchesShortcut(event, 'completion-dismiss')) {
+      event.preventDefault(); event.stopPropagation(); setHelpDismissed(true); return;
+    }
     if (onEscape && matchesShortcut(event, 'editor-close')) {
       event.preventDefault(); event.stopPropagation(); onEscape(); return;
     }
@@ -216,6 +245,7 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
   }
   const reportView = () => {
     if (!input.current) return;
+    setCaret(input.current.selectionStart);
     if (highlight.current) { highlight.current.scrollTop = input.current.scrollTop; highlight.current.scrollLeft = input.current.scrollLeft; }
     onViewChange?.({ start: input.current.selectionStart, end: input.current.selectionEnd, scrollTop: input.current.scrollTop });
   };
@@ -255,6 +285,7 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
     data-editor-mode={cellMode ?? 'heavy'} data-workspace-sheet-editor={sheetId} data-workspace-navigation ref={panelRef} onBlur={(event) => {
     if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
     setCompletionRequest(null);
+    setFocused(false);
     setHoveredReference(undefined);
     onReferenceHover?.(null);
     onReferenceElementHover?.(undefined);
@@ -277,10 +308,10 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
           key={`${token.sourceSpan.start}-${token.sourceSpan.end}`} style={referenceColour ? { color: referenceColour } : undefined}>{raw.slice(token.sourceSpan.start, token.sourceSpan.end)}</span>;
       })}{'\u200b'}</pre>
     <RawFormulaInput aria-label={ariaLabel} aria-autocomplete="list" aria-controls={completionOpen ? completionsId : undefined}
-      aria-invalid={validationMessage ? true : undefined} aria-describedby={[inputMode !== undefined && !disabled && !readOnly ? inputModeShortcutId : '', validationMessage ? validationId : ''].filter(Boolean).join(' ') || undefined}
+      aria-invalid={validationMessage ? true : undefined} aria-describedby={[inputMode !== undefined && !disabled && !readOnly ? inputModeShortcutId : '', validationMessage ? validationId : '', help ? helpId : ''].filter(Boolean).join(' ') || undefined}
       aria-activedescendant={completionOpen && completionChosen ? `${completionsId}-${completionIndex}` : undefined}
       className={`formula-editor-input${cellMode ? ' sheet-grid-cell-editor' : ''}`} data-workspace-sheet-editor={sheetId}
-      disabled={disabled} aria-readonly={readOnly} onFocus={reportView} onKeyDown={onKeyDown} onKeyUp={(event) => setReferenceModifier(event.ctrlKey || event.metaKey)} onScroll={reportView} onMouseMove={hoverReference} onMouseLeave={() => { setHoveredReference(undefined); onReferenceHover?.(null); onReferenceElementHover?.(undefined); }} style={{ cursor: modifierReference ? 'pointer' : undefined }}
+      disabled={disabled} aria-readonly={readOnly} onFocus={() => { setFocused(true); reportView(); }} onKeyDown={onKeyDown} onKeyUp={(event) => { setReferenceModifier(event.ctrlKey || event.metaKey); reportView(); }} onScroll={reportView} onMouseMove={hoverReference} onMouseLeave={() => { setHoveredReference(undefined); onReferenceHover?.(null); onReferenceElementHover?.(undefined); }} style={{ cursor: modifierReference ? 'pointer' : undefined }}
       onPaste={(event) => { if (readOnly) { event.preventDefault(); event.stopPropagation(); } }}
       onCut={(event) => { if (readOnly) { event.preventDefault(); event.stopPropagation(); } }}
       onDrop={(event) => { if (readOnly) { event.preventDefault(); event.stopPropagation(); } }}
@@ -321,9 +352,15 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
     {!onReferenceNavigate && hoveredReference && analysis.references[hoveredReference.index] ? <FormulaEditorPopover anchor={() => hoveredReference.element.getBoundingClientRect()} className="formula-editor-hover-popover">
       <ReferenceHover modelOnly={modelOnly} reference={analysis.references[hoveredReference.index]} resolver={resolver} values={referenceValues} />
     </FormulaEditorPopover> : null}
-    {completionOpen ? <FormulaEditorPopover anchor={() => input.current ? formulaEditorCaret(input.current) : undefined} className="formula-editor-completion-popover">
-      <ul aria-label="Formula completions" className="formula-editor-completions" id={completionsId} ref={completionsList} role="listbox">{completions.map((completion, index) => <li aria-selected={completionChosen && index === completionIndex} id={`${completionsId}-${index}`} key={`${completion.kind}-${completion.label}`} onMouseDown={(event) => { event.preventDefault(); acceptCompletion(index); }} role="option">{completion.label}</li>)}</ul>
+    {completionOpen ? <FormulaEditorPopover scrollRef={helpPopover} anchor={() => input.current ? { ...formulaEditorCaret(input.current), top: input.current.getBoundingClientRect().top, bottom: input.current.getBoundingClientRect().bottom } : undefined} className="formula-editor-completion-popover">
+      {help ? <HelpScrollHint /> : null}
+      <ul aria-label="Formula completions" className="formula-editor-completions" id={completionsId} ref={completionsList} role="listbox">{completions.map((completion, index) => <li aria-selected={completionChosen && index === completionIndex} id={`${completionsId}-${index}`} key={`${completion.kind}-${completion.label}`} onMouseEnter={() => { setCompletionIndex(index); setCompletionChosen(true); }} onMouseDown={(event) => { event.preventDefault(); acceptCompletion(index); }} role="option">{completion.label}</li>)}</ul>
+      {help ? <FunctionHelpView id={helpId} help={help} /> : null}
       <div className="formula-editor-completion-hint">{shortcutLabel('completion-previous')} / {shortcutLabel('completion-next')} select · {shortcutLabel('completion-accept')} accepts selection · {shortcutLabel('completion-dismiss')} dismisses</div>
+    </FormulaEditorPopover> : null}
+    {!completionOpen && help ? <FormulaEditorPopover scrollRef={helpPopover} anchor={() => input.current ? { ...formulaEditorCaret(input.current), top: input.current.getBoundingClientRect().top, bottom: input.current.getBoundingClientRect().bottom } : undefined} className="formula-editor-help-popover">
+      <HelpScrollHint />
+      <FunctionHelpView id={helpId} help={help} active={call?.parameter} />
     </FormulaEditorPopover> : null}
     {!cellMode && analysis.diagnostics.length > 0 ? <ul className="formula-editor-diagnostics" role="status">{analysis.diagnostics.map((diagnostic, index) => <li key={`${diagnostic.sourceSpan.start}-${index}`}>{diagnostic.code} at {diagnostic.sourceSpan.start + 1}–{diagnostic.sourceSpan.end}</li>)}</ul> : null}
     {cellMode !== 'light' ? <div className="formula-editor-actions" onMouseDown={(event) => event.preventDefault()}>
@@ -332,6 +369,21 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
       {!readOnly ? <button disabled={disabled} onClick={onApply} title={`Apply (${shortcutLabel('editor-apply')})`} type="button">Apply</button> : null}
     </div> : null}
   </section>;
+}
+
+function HelpScrollHint() {
+  return <div className="formula-editor-scroll-hint">{shortcutLabel('editor-help-scroll-up')} / {shortcutLabel('editor-help-scroll-down')} scroll help</div>;
+}
+
+function FunctionHelpView({ id, help, active }: { id: string; help: FunctionHelp; active?: HelpParameter }) {
+  return <div id={id} className="formula-function-help" role="status">
+    <div className="formula-function-signature"><strong>{help.name}</strong>({help.parameters.map((parameter, index) => <span key={index}>
+      {index ? ', ' : ''}<span className={parameter === active ? 'formula-function-active' : undefined} aria-current={parameter === active ? 'true' : undefined}>{parameter.optional ? '[' : ''}{parameter.name}{parameter.type ? `: ${parameter.type}` : ''}{parameter.optional ? ']' : ''}</span>{help.repeatFrom === index ? '…' : ''}
+    </span>)})</div>
+    <p>{help.description}</p>
+    {help.parameters.map((parameter, index) => <p key={index}><strong>{parameter === active ? 'Current: ' : ''}{parameter.name}</strong> — {parameter.description}</p>)}
+    <small>Esc dismisses · {shortcutLabel('editor-function-help')} reopens call help</small>
+  </div>;
 }
 
 function ReferenceHover({ modelOnly, reference, resolver, values }: { modelOnly: boolean; reference: Parameters<typeof formulaReferenceHover>[0]; resolver: FormulaReferenceResolver; values?: (identity: FormulaReferenceIdentity) => FormulaScalarValue | readonly FormulaScalarValue[] | undefined }) {
