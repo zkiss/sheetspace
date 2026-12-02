@@ -36,14 +36,14 @@ describe('contextual function help', () => {
     const { input, cancel, commit } = setup('=IF(TRUE, SUM(1, 2), 3)');
     input.setSelectionRange(16, 16);
     fireEvent.select(input);
-    expect(screen.getByRole('status')).toHaveTextContent('SUM');
+    expect(document.querySelector('.formula-function-help')).toHaveTextContent('SUM');
     expect(document.querySelector('[aria-current="true"]')).toHaveTextContent('value');
     input.setSelectionRange(22, 22);
     fireEvent.select(input);
     expect(screen.getByRole('status')).toHaveTextContent('IF');
     expect(document.querySelector('[aria-current="true"]')).toHaveTextContent('if_false');
     fireEvent.keyDown(input, { key: 'Escape' });
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(document.querySelector('.formula-function-help')).not.toBeInTheDocument();
     fireEvent.keyDown(input, { key: 'F1', shiftKey: true });
     expect(screen.getByRole('status')).toHaveTextContent('IF');
     expect(input).toHaveFocus();
@@ -89,5 +89,49 @@ describe('contextual function help', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(cancel).not.toHaveBeenCalled();
     expect(input).toHaveFocus();
+  });
+
+  it.each([['=@Bu', 'Budget'], ['=@Re', 'Revenue']])('clears function help when browsing %s references', (draft, label) => {
+    function Editor() {
+      const [raw, setRaw] = useState('=SU');
+      return <FormulaEditorPanel ariaLabel="Formula" autoFocus raw={raw} resolver={resolver} sheetNames={['Budget']} propertyNames={['Revenue']} onApply={vi.fn()} onCancel={vi.fn()} onRawChange={setRaw} />;
+    }
+    render(<Editor />);
+    const input = screen.getByLabelText('Formula');
+    fireEvent.keyDown(input, { key: ' ', code: 'Space', ctrlKey: true });
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(document.querySelector('.formula-function-help')).toHaveTextContent('SUM');
+    fireEvent.change(input, { target: { value: draft } });
+    fireEvent.keyDown(input, { key: ' ', code: 'Space', ctrlKey: true });
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent(label);
+    expect(document.querySelector('.formula-function-help')).not.toBeInTheDocument();
+  });
+
+  it('updates call help after programmatic indentation changes the caret', () => {
+    function Editor() {
+      const [raw, setRaw] = useState('=SUM(\n1, 2)');
+      return <FormulaEditorPanel ariaLabel="Formula" autoFocus cellMode="heavy" raw={raw} resolver={resolver} sheetNames={[]} onApply={vi.fn()} onCancel={vi.fn()} onRawChange={setRaw} />;
+    }
+    render(<Editor />);
+    const input = screen.getByLabelText('Formula') as HTMLTextAreaElement;
+    input.setSelectionRange(9, 9);
+    fireEvent.select(input);
+    expect(screen.getByRole('status')).toHaveTextContent('SUM');
+    fireEvent.keyDown(input, { key: 'Tab' });
+    expect(input).toHaveValue('=SUM(\n  1, 2)');
+    expect(input).toHaveFocus();
+    expect(screen.getByRole('status')).toHaveTextContent('SUM');
+    expect(document.querySelector('[aria-current="true"]')).toHaveTextContent('value');
+  });
+
+  it('preserves light navigation while call help is visible', () => {
+    const { input, commit, cancel } = setup('=SUM(1)');
+    input.setSelectionRange(6, 6);
+    fireEvent.select(input);
+    expect(screen.getByRole('status')).toHaveTextContent('SUM');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(commit).toHaveBeenCalledWith({ key: 'Enter', shift: false });
+    expect(cancel).not.toHaveBeenCalled();
   });
 });
