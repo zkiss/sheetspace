@@ -19,7 +19,7 @@ export function FormulaEditorPopover({ anchor, children, className, scrollRef }:
       const below = Math.max(0, window.innerHeight - target.bottom - 12);
       const above = Math.max(0, target.top - 12);
       const useBelow = height <= below || below >= above;
-      const maxHeight = useBelow ? below : above;
+      const maxHeight = Math.min(useBelow ? below : above, window.innerHeight * 0.6, 480);
       const top = useBelow ? target.bottom + 4 : Math.max(8, target.top - Math.min(height, maxHeight) - 4);
       setPosition((current) => current.ready && current.left === left && current.top === top && current.maxHeight === maxHeight
         ? current : { left, top, maxHeight, ready: true });
