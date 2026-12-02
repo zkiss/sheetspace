@@ -82,9 +82,7 @@ A Deliverable is the coherent set of changes that completes the requested work. 
 5. Push the completed Deliverable branch.
 6. Only when the user asks, close the associated Bead, if any, squash-merge the branch into `main`, and push `main`.
 
-When Devflow is selected, prepare the Deliverable branch before invoking `devflow-runner`. Devflow works entirely on that branch and stops when the work is complete. It does not create, switch, push, or merge branches.
-
-When `bead-runner` explicitly assigns a Bead and authorizes publication, the Devflow runner session owns the branch lifecycle for that Bead. It creates the Deliverable branch from refreshed `main`, pushes it, and squash-merges after assurance. Close and flush the Bead in the same squash commit. If `main` advanced, resolve and verify the integrated result before pushing; ask for input when a resolution requires a product decision. Leave the checkout on `main` after publication. Continuation of the same session retains this authorization.
+By default, prepare the Deliverable branch before invoking `devflow-runner`. Devflow works on that branch and stops when the work is complete. Devflow may create, switch, push, or merge branches only when the user explicitly authorizes those actions.
 
 Use a concise squash-merge commit message that summarizes what changed, not how or why it changed.
 For a Bead-backed Deliverable, start the message with `<bead-id>:`.

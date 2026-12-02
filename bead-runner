@@ -24,9 +24,10 @@ QUOTA_ERROR = re.compile(
     re.IGNORECASE,
 )
 PUBLICATION = """Work on this bead only. Delegate specialist work through Devflow.
-Use the Sheetspace bead-runner workflow in AGENTS.md. You are authorized to
-create or reuse the bead's Deliverable branch, push it, close and flush the
-bead, squash-merge with a commit subject starting '<bead-id>:', and push main.
+Follow the repository workflow in AGENTS.md. You are authorized to
+create or reuse the bead's Deliverable branch, push it, squash-merge, and push
+main. Close and flush the bead in the squash commit, with a commit subject
+starting '<bead-id>:'.
 Record the checkpoint with a summary starting '<bead-id>:' for recovery.
 On a new bead, import the refreshed Beads backlog and claim the assigned bead.
 Verify any integration with newer main before publishing; ask if a conflict
