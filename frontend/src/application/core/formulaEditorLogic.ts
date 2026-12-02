@@ -1,5 +1,6 @@
 import { builtInFormulaFunctions } from '@calculation/formulaBuiltins';
 import type { FormulaScalarValue } from '@calculation/formulaValue';
+import type { CustomFunction } from '@workbook/core/model';
 import { analyzeFormulaSyntax, type FormulaReferenceResolver } from '@workbook/formula/reference';
 import { rangeReferenceIdentity, type FormulaReferenceIdentity } from '@workbook/core/referenceIdentity';
 import { formatPropertyReferenceToken, formatSheetReferenceToken, parseFormulaSyntax, type FormulaReference, type FormulaSourceSpan, type FormulaSyntaxResult } from '@workbook/formula/syntax';
@@ -40,7 +41,7 @@ export function analyzeFormulaEditor(raw: string, resolver: FormulaReferenceReso
 export function formulaCompletions(
   raw: string,
   selection: FormulaEditorSelection,
-  options: { sheetNames: readonly string[]; propertyNames?: readonly string[]; propertyNamesForSheet?: (qualifier: string) => readonly string[]; automatic?: boolean },
+  options: { sheetNames: readonly string[]; propertyNames?: readonly string[]; propertyNamesForSheet?: (qualifier: string) => readonly string[]; automatic?: boolean; customFunctions?: readonly CustomFunction[] },
 ): FormulaCompletion[] {
   if (!raw.startsWith('=') || selection.start !== selection.end) return [];
   const cursor = clamp(selection.start, 0, raw.length);
@@ -58,8 +59,8 @@ export function formulaCompletions(
   const replacement = context.replacement;
   const query = raw.slice(replacement.start, cursor).toUpperCase();
   if (options.automatic && (query.length < 2 || !/^[A-Z][A-Z0-9_]*$/.test(query))) return [];
-  return [...builtInFormulaFunctions.keys()]
-    .filter((name) => name.startsWith(query))
+  return [...builtInFormulaFunctions.keys(), ...(options.customFunctions ?? []).map((item) => item.name)]
+    .filter((name) => name.toUpperCase().startsWith(query))
     .map((name) => ({ kind: 'function' as const, label: name, insertText: name, replacement }));
 }
 
