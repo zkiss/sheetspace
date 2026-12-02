@@ -1,5 +1,8 @@
 *.mcp.json
 .vscode
+.idea/
+node_modules/
+*.local.md
 
 # bv (beads viewer) local config and caches
 .bv/

@@ -1,0 +1,71 @@
+# Sheetspace development image for Agent Pod.
+ARG AGENT_POD_BASE
+FROM ${AGENT_POD_BASE}
+
+USER root
+RUN apk add --no-cache openjdk21-jdk nodejs npm make \
+    python3 jq coreutils util-linux \
+    chromium chromium-headless-shell ffmpeg font-dejavu
+
+ARG BV_VERSION=0.29.1
+ARG BR_VERSION=0.7.6
+ARG DEVFLOW_REV=9660e345141743f0a89818ddb056a4424873047f
+ARG RATCHET_REV=163c12253b0e1da00146a4954c892151b7d496d8
+ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk \
+    PLAYWRIGHT_BROWSERS_PATH=/opt/playwright-browsers
+
+# Sheetspace pins Playwright 1.64.1. Its default headless browser targets glibc;
+# populate those registry entries with the Alpine-native tools instead.
+RUN set -eu; \
+    case "$(apk --print-arch)" in \
+        x86_64) arch=amd64; browser_dir=chrome-headless-shell-linux64 ;; \
+        aarch64) arch=arm64; browser_dir=chrome-headless-shell-linux-arm64 ;; \
+        *) echo 'Sheetspace image supports amd64 and arm64' >&2; exit 1 ;; \
+    esac; \
+    work=$(mktemp -d); \
+    cd "$work"; \
+    for tool in bv br; do \
+        case "$tool" in \
+            bv) repo=beads_viewer; version=$BV_VERSION; archive="bv_${BV_VERSION}_linux_${arch}.tar.gz" ;; \
+            br) repo=beads_rust; version=$BR_VERSION; archive="br-${BR_VERSION}-linux_musl_${arch}.tar.gz" ;; \
+        esac; \
+        url="https://github.com/Dicklesworthstone/$repo/releases/download/v$version/$archive"; \
+        wget -q "$url" "$url.sha256"; \
+        sha256sum -c "$archive.sha256"; \
+        tar -xzf "$archive" "$tool"; \
+        install -m 0755 "$tool" "/usr/local/bin/$tool"; \
+    done; \
+    cd /; \
+    rm -r "$work"; \
+    headless="$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-1248"; \
+    ffmpeg="$PLAYWRIGHT_BROWSERS_PATH/ffmpeg-1013"; \
+    mkdir -p "$headless/$browser_dir" "$ffmpeg"; \
+    ln -s /usr/bin/chromium-headless-shell "$headless/$browser_dir/chrome-headless-shell"; \
+    ln -s /usr/bin/ffmpeg "$ffmpeg/ffmpeg-linux"; \
+    touch "$headless/INSTALLATION_COMPLETE" "$ffmpeg/INSTALLATION_COMPLETE"; \
+    chown agent:agent "$PLAYWRIGHT_BROWSERS_PATH"
+
+# Use the same ancestor discovery catalog as Agent Pod. The skill goes in the
+# compatibility catalog because Agent Pod can mount a user catalog over
+# /.opencode/skills. Neither location is hidden by the OpenCode profile mount.
+RUN set -eu; \
+    git init -q /opt/devflow; \
+    git -C /opt/devflow fetch --depth=1 https://github.com/zkiss/devflow.git "$DEVFLOW_REV"; \
+    git -C /opt/devflow checkout -q --detach FETCH_HEAD; \
+    DEVFLOW_INSTALL_ROOT=/opt/devflow-install bash /opt/devflow/install.sh opencode; \
+    mkdir -p /.agents/skills /.opencode/agents; \
+    cp -RL /opt/devflow-install/.agents/skills/devflow /.agents/skills/; \
+    cp /opt/devflow-install/.config/opencode/agents/*.md /.opencode/agents/; \
+    chown agent:agent /.opencode/agents; \
+    rm -r /opt/devflow /opt/devflow-install; \
+    git init -q /opt/ratchet; \
+    git -C /opt/ratchet fetch --depth=1 https://github.com/zkiss/ratchet.git "$RATCHET_REV"; \
+    git -C /opt/ratchet checkout -q --detach FETCH_HEAD; \
+    cd /opt/ratchet; \
+    npm ci; \
+    npm run compile; \
+    npm prune --omit=dev; \
+    ln -s /opt/ratchet/dist/main.js /usr/local/bin/ratchet; \
+    chmod +x /opt/ratchet/dist/main.js
+
+USER agent
