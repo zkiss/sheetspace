@@ -6,6 +6,21 @@ import { FormulaCalculation } from './formulaCalculation';
 import { validRecordValues } from './recordValidation';
 
 describe('record validation with workbook functions', () => {
+  it('validates everyday formulas with the same value and type rules', () => {
+    const sheet = sheetDocument({ id: 'records', name: 'Records' });
+    sheet.modelId = 'model';
+    sheet.modelColumnBindings = { value: sheet.content.columns[0] };
+    const validate = (type: 'int' | 'string' | 'boolean', formula: string) => validRecordValues({
+      ...workbookWithSheets([sheet]),
+      dataModels: { model: { id: 'model', name: 'Model', columns: [{ id: 'value', name: 'Value', kind: 'manual', type }] } },
+    }, sheet.id, { value: formula });
+    expect(validate('int', '=IF(ROUND(1.005,2)=1.01,3,1/0)')).toBe(true);
+    expect(validate('string', '="a"+UPPER("b")')).toBe(true);
+    expect(validate('boolean', '=ISLOGICAL(FALSE)')).toBe(true);
+    expect(validate('int', '=IFERROR(1/0,INT(-1.2))')).toBe(true);
+    expect(validate('int', '=CONCAT(1)')).toBe(false);
+    expect(validate('int', '=1+"2"')).toBe(false);
+  });
   it('uses the same bound body identity as workbook calculation after reordering', () => {
     const sheet = sheetDocument({ id: 'records', name: 'Records', cells: { A1: '3', A2: '0', B1: '=firstvalue()' } });
     sheet.modelId = 'model';

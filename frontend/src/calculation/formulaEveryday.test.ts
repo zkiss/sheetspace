@@ -30,6 +30,7 @@ describe('everyday scalar formulas', () => {
     ['UPPER("straße")', { kind: 'text', value: 'STRASSE' }],
     ['LOWER("ABC")', { kind: 'text', value: 'abc' }],
     ['TRIM(" a\t  b ")', { kind: 'text', value: 'a\t b' }],
+    ['TRIM(" a  \n")', { kind: 'text', value: 'a \n' }],
     ['LEFT("",9)', { kind: 'text', value: '' }],
     ['RIGHT("abc",99)', { kind: 'text', value: 'abc' }],
     ['LEN(1)', { kind: 'error', error: '#VALUE!' }],

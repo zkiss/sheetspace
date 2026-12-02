@@ -35,6 +35,14 @@ const workbook = {
 const resolver = workbookFormulaReferenceResolver(workbook, budget.id);
 
 describe('formula editor logic', () => {
+  it('offers and applies new built-ins case-insensitively', () => {
+    for (const name of ['CONCAT', 'LEN', 'LEFT', 'RIGHT', 'MID', 'TRIM', 'UPPER', 'LOWER', 'ROUND', 'ROUNDUP', 'ROUNDDOWN', 'INT', 'MOD', 'POWER', 'IFERROR', 'ISERROR', 'ISBLANK', 'ISNUMBER', 'ISTEXT', 'ISLOGICAL']) {
+      const raw = `=${name.toLowerCase()}`;
+      const completion = formulaCompletions(raw, { start: raw.length, end: raw.length }, { sheetNames: [] }).find((item) => item.label === name);
+      expect(completion).toBeDefined();
+      expect(applyFormulaCompletion(raw, completion!)).toBe(`=${name}`);
+    }
+  });
   it('never completes before the formula marker but allows an empty operand after it', () => {
     for (const raw of ['=', '=@Budget!Revenue', '=  ', ' =']) {
       for (const automatic of [false, true]) {

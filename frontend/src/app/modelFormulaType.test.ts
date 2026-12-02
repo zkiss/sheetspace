@@ -47,6 +47,29 @@ describe('model formula type inference', () => {
     expect(inferModelFormulaType('=UNKNOWN(1)', columns)).toBeUndefined();
   });
 
+  it('infers everyday formula results and conservatively joins error branches', () => {
+    expect(inferModelFormulaType('="a"+"b"', columns)).toBe('string');
+    for (const name of ['CONCAT', 'LEFT', 'RIGHT', 'MID', 'TRIM', 'UPPER', 'LOWER']) {
+      expect(inferModelFormulaType(`=${name}("x")`, columns)).toBe('string');
+    }
+    for (const name of ['ISERROR', 'ISBLANK', 'ISNUMBER', 'ISTEXT', 'ISLOGICAL']) {
+      expect(inferModelFormulaType(`=${name}(1)`, columns)).toBe('boolean');
+    }
+    expect(inferModelFormulaType('=LEN("x")', columns)).toBe('int');
+    expect(inferModelFormulaType('=INT(1.5)', columns)).toBe('int');
+    expect(inferModelFormulaType('=MOD(3,2)', columns)).toBe('int');
+    expect(inferModelFormulaType('=MOD(3.5,2)', columns)).toBe('float');
+    expect(inferModelFormulaType('=POWER(2,3)', columns)).toBe('float');
+    expect(inferModelFormulaType('=ROUND(1.5,-1)', columns)).toBe('int');
+    expect(inferModelFormulaType('=ROUNDUP(1.5,0)', columns)).toBe('int');
+    expect(inferModelFormulaType('=ROUNDDOWN(1.5,2)', columns)).toBe('float');
+    expect(inferModelFormulaType('=ROUND(1.5,@Quantity[1])', columns)).toBe('float');
+    expect(inferModelFormulaType('=IFERROR(1,2.5)', columns)).toBe('float');
+    expect(inferModelFormulaType('=IFERROR("a","b")', columns)).toBe('string');
+    expect(inferModelFormulaType('=IFERROR(1,"b")', columns)).toBeUndefined();
+    expect(inferModelFormulaType('=IFERROR(1,UNKNOWN())', columns)).toBeUndefined();
+  });
+
   it('infers local column references but not external or range references', () => {
     expect(inferModelFormulaType('=@A[1]', columns)).toBe('int');
     expect(inferModelFormulaType('=@B[1]', columns)).toBe('float');

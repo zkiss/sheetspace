@@ -11,6 +11,23 @@ class FunctionRecordAuthorityTest {
         workbook.copy(functions = assertNotNull(SharedFunctionAdmission.set(workbook, CustomFunction(name, parameters, body), null)))
 
     @Test
+    fun `new builtins are reserved and persisted function bodies execute in record admission`() {
+        var workbook = lifecycleBoundWorkbook(lifecycleWorkbook())
+        for (name in listOf("concat", "RoundUp", "iferror", "istext")) {
+            assertEquals(null, SharedFunctionAdmission.set(workbook, CustomFunction(name, emptyList(), "=1"), null))
+        }
+        workbook = define(workbook, "rounded", "=ROUND(1.005,2)")
+        SqliteWorkbookStore.inMemory().use { store ->
+            store.saveWorkbook(workbook)
+            val loaded = store.loadWorkbookBundle()
+            val sheet = loaded.sheetsInOrder.first()
+            assertEquals("=ROUND(1.005,2)", loaded.functions.single().body)
+            assertTrue(SharedRecordValueValidation.valid(loaded, sheet.id, mapOf(LIFECYCLE_INPUT to "=IF(rounded()=1.01,1,1/0)")))
+            assertFalse(SharedRecordValueValidation.valid(loaded, sheet.id, mapOf(LIFECYCLE_INPUT to "=CONCAT(rounded())")))
+        }
+    }
+
+    @Test
     fun `record admission evaluates nested functions in calculated cells with current definitions`() {
         SqliteWorkbookStore.inMemory().use { store ->
             var workbook = lifecycleBoundWorkbook(lifecycleWorkbook())

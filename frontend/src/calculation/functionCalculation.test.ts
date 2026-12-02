@@ -10,6 +10,19 @@ const fn = (name: string, body: string): CustomFunction => ({ name, body, parame
 const number = (value: number) => ({ kind: 'number', value });
 
 describe('function calculation dependencies', () => {
+  it('composes new functions across sheets and recalculates edited inputs', () => {
+    const source = sheetDocument({ id: 'source', name: 'Source', cells: { A1: '2', A2: '3' } });
+    const target = sheetDocument({ id: 'target', name: 'Target', cells: { A1: '=label()' } });
+    let workbook = workbookWithSheets([source, target]);
+    const admitted = setCustomFunction(workbook, fn('label', '=CONCAT("Total: ",ROUND(SUM(@Source!A[1]:A),0))'));
+    if (!admitted.ok) throw new Error(admitted.error);
+    workbook = admitted.workbook;
+    const calculation = new FormulaCalculation();
+    expect(calculation.update(calculationProjection(workbook), { kind: 'structure' }).target.A1).toMatchObject({ kind: 'text', value: 'Total: 5' });
+    workbook = commitCellRawContent(workbook, 'source', 'A2', '4');
+    expect(calculation.update(calculationProjection(workbook), { kind: 'cells', cells: [{ sheetId: 'source', key: 'A2' }] }).target.A1).toMatchObject({ kind: 'text', value: 'Total: 6' });
+    expect(workbook.functions![0].body).toBe('=CONCAT("Total: ",ROUND(SUM(@Source!A[1]:A),0))');
+  });
   it('retains committed body row identity after reordering', () => {
     const sheet = sheetDocument({ id: 'first', name: 'First', cells: { A1: '2', A2: '9', B1: '=value()' } });
     const result = setCustomFunction(workbookWithSheets([sheet]), fn('value', '=@A[1]'));

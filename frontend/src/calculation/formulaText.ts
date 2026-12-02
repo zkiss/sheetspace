@@ -47,7 +47,7 @@ export const textFormulaFunctions: [string, EagerFormulaFunction][] = [
   ['LEFT', textFunction('LEFT', 2, (characters, [count]) => text(characters.slice(0, count).join('')))],
   ['RIGHT', textFunction('RIGHT', 2, (characters, [count]) => text(count === 0 ? '' : characters.slice(-count).join('')))],
   ['MID', textFunction('MID', 3, (characters, [start, count]) => text(characters.slice(start - 1, start - 1 + count).join('')))],
-  ['TRIM', textFunction('TRIM', 1, (characters) => text(characters.join('').replace(/^ +| +$/g, '').replace(/ +/g, ' ')))],
+  ['TRIM', textFunction('TRIM', 1, (characters) => text(characters.join('').replace(/^ +| +(?![\s\S])/g, '').replace(/ +/g, ' ')))],
   ['UPPER', textFunction('UPPER', 1, (characters) => text(characters.join('').toUpperCase()))],
   ['LOWER', textFunction('LOWER', 1, (characters) => text(characters.join('').toLowerCase()))],
 ];
