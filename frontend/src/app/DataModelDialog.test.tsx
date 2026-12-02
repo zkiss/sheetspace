@@ -24,6 +24,17 @@ function setup(models: readonly DataModel[] = [], onSave = vi.fn().mockReturnVal
 }
 
 describe('DataModelDialog', () => {
+  it('passes workbook functions to calculated property help', () => {
+    const workbook = { ...workbookWithSheets([smallSheetDocument({ id: 'inputs', name: 'Inputs' })]), functions: [{ name: 'DoubleIt', parameters: [{ name: 'amount', type: 'int' as const }], body: '=@amount*2' }] };
+    render(<DataModelDialog models={[savedModel]} workbook={workbook} onCancel={vi.fn()} onSave={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: /@Amount/ }));
+    const formula = screen.getByLabelText('Property 2 formula');
+    fireEvent.focus(formula);
+    fireEvent.change(formula, { target: { value: '=DoubleIt(' } });
+    expect(screen.getByRole('status')).toHaveTextContent('amount');
+    expect(screen.getByRole('status')).toHaveTextContent('int');
+  });
   it('shows its empty state and creates ordered manual and calculated properties with inferred types', async () => {
     const { onSave } = setup();
     expect(screen.getByText('No data models yet. Create one to define reusable sheet properties.')).toBeInTheDocument();

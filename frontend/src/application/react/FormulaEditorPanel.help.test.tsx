@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { FormulaEditorPanel } from './FormulaEditorPanel';
 import type { CustomFunction } from '@workbook/core/model';
@@ -60,5 +60,34 @@ describe('contextual function help', () => {
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     expect(screen.getByText('IF')).toBeInTheDocument();
+  });
+
+  it('transitions from name-only keyboard acceptance to custom call help', () => {
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => { frames.push(callback); return 1; });
+    const { input, commit } = setup('=Do');
+    fireEvent.keyDown(input, { key: ' ', code: 'Space', ctrlKey: true });
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    act(() => { for (const frame of frames.splice(0)) frame(0); });
+    expect(input).toHaveValue('=DoubleIt');
+    expect(input).toHaveFocus();
+    expect(commit).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: '=DoubleIt(' } });
+    expect(screen.getByRole('status')).toHaveTextContent('amount');
+    raf.mockRestore();
+  });
+
+  it.each(['light', 'heavy'] as const)('dismisses help before cancellation in %s mode', (mode) => {
+    const cancel = vi.fn();
+    render(<FormulaEditorPanel ariaLabel="Formula" autoFocus cellMode={mode} raw="=SUM(" resolver={resolver} sheetNames={[]} onApply={vi.fn()} onCancel={cancel} onCommitAndNavigate={vi.fn()} onRawChange={vi.fn()} />);
+    const input = screen.getByLabelText('Formula') as HTMLTextAreaElement;
+    input.setSelectionRange(5, 5);
+    fireEvent.select(input);
+    expect(screen.getByRole('status')).toHaveTextContent('SUM');
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(cancel).not.toHaveBeenCalled();
+    expect(input).toHaveFocus();
   });
 });
