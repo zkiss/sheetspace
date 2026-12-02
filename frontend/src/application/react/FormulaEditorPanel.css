@@ -22,3 +22,10 @@
 .cell-temporal-picker label { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 .cell-temporal-picker input { max-width: 100%; box-sizing: border-box; }
 .cell-temporal-picker button { justify-self: start; padding: .2rem .45rem; color: #526572; background: #fff; border: 1px solid #aebcc5; }
+.formula-editor-help-popover { width: 24rem; }
+.formula-editor-completion-popover, .formula-editor-help-popover { max-height: min(60vh, 30rem); overflow-y: auto; }
+.formula-function-help { padding: .55rem .65rem; border-top: 1px solid #d6dee3; overflow-wrap: anywhere; font: 12px/1.45 system-ui, sans-serif; color: #293b47; }
+.formula-function-signature { font: 13px/1.5 ui-monospace, SFMono-Regular, monospace; }
+.formula-function-active { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.formula-function-help p { margin: .4rem 0; }
+.formula-function-help small { color: #526572; }

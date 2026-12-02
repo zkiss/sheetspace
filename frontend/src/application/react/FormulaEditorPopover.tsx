@@ -7,17 +7,21 @@ export function FormulaEditorPopover({ anchor, children, className }: {
   className: string;
 }) {
   const element = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState({ left: 0, top: 0, ready: false });
+  const [position, setPosition] = useState({ left: 0, top: 0, maxHeight: 0, ready: false });
   useLayoutEffect(() => {
     const place = () => {
       const target = anchor();
       if (!target || !element.current) return;
-      const { width, height } = element.current.getBoundingClientRect();
+      const { width } = element.current.getBoundingClientRect();
+      const height = Math.min(element.current.scrollHeight, window.innerHeight * 0.6, 480);
       const left = Math.max(8, Math.min(target.left, window.innerWidth - width - 8));
-      const top = target.bottom + height + 8 <= window.innerHeight
-        ? target.bottom + 4 : Math.max(8, target.top - height - 4);
-      setPosition((current) => current.ready && current.left === left && current.top === top
-        ? current : { left, top, ready: true });
+      const below = Math.max(0, window.innerHeight - target.bottom - 12);
+      const above = Math.max(0, target.top - 12);
+      const useBelow = height <= below || below >= above;
+      const maxHeight = useBelow ? below : above;
+      const top = useBelow ? target.bottom + 4 : Math.max(8, target.top - Math.min(height, maxHeight) - 4);
+      setPosition((current) => current.ready && current.left === left && current.top === top && current.maxHeight === maxHeight
+        ? current : { left, top, maxHeight, ready: true });
     };
     place();
     window.addEventListener('scroll', place, true);
@@ -31,7 +35,7 @@ export function FormulaEditorPopover({ anchor, children, className }: {
     };
   }, [anchor]);
   return <BodyPortal><div className={`formula-editor-popover ${className}`} data-workspace-navigation
-    ref={element} style={{ left: position.left, top: position.top, visibility: position.ready ? 'visible' : 'hidden' }}>
+    ref={element} style={{ left: position.left, top: position.top, maxHeight: position.ready ? position.maxHeight : undefined, visibility: position.ready ? 'visible' : 'hidden' }}>
     {children}
   </div></BodyPortal>;
 }

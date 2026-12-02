@@ -7,6 +7,7 @@ import type { FormulaScalarValue } from '@calculation/formulaValue';
 import type { CellEditSession, CellNavigationRequest } from './cellInteractionContracts';
 import type { CellWriteResult } from '@application/core/userActions';
 import type { CellInputMode } from '@application/core/cellInputPreparation';
+import type { CustomFunction } from '@workbook/core/model';
 import './SheetGridCell.css';
 
 export const CELL_EDITOR_MAX_WIDTH = '28rem';
@@ -16,6 +17,7 @@ type FormulaContext = {
   resolver: FormulaReferenceResolver;
   sheetNames: readonly string[];
   propertyNames?: readonly string[];
+  customFunctions?: readonly CustomFunction[];
   referenceValues?: (identity: FormulaReferenceIdentity) => FormulaScalarValue | readonly FormulaScalarValue[] | undefined;
   inspectionReferences?: readonly FormulaInspectionReference[];
   referenceColors?: ReadonlyMap<number, string>;
@@ -151,6 +153,7 @@ export function SheetGridCellEditor({ anchor, cellKey, editingCell, interaction,
     resolver={interaction.formulaContext?.resolver ?? { currentSheetId: editingCell.target.sheetId, sheetByQualifier: () => undefined, coordinateAt: () => undefined, addressOf: () => undefined }}
     sheetNames={interaction.formulaContext?.sheetNames ?? []}
     propertyNames={interaction.formulaContext?.propertyNames}
+    customFunctions={interaction.formulaContext?.customFunctions}
     referenceValues={interaction.formulaContext?.referenceValues}
     inspectionReferences={interaction.formulaContext?.inspectionReferences}
     referenceColors={interaction.formulaContext?.referenceColors}
