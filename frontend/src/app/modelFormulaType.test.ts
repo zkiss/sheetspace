@@ -70,6 +70,18 @@ describe('model formula type inference', () => {
     expect(inferModelFormulaType('=IFERROR(1,UNKNOWN())', columns)).toBeUndefined();
   });
 
+  it('infers integer rounding from integer operands or grouped nonpositive precision', () => {
+    for (const name of ['ROUND', 'ROUNDUP', 'ROUNDDOWN']) {
+      expect(inferModelFormulaType(`=${name}(2,2)`, columns)).toBe('int');
+      expect(inferModelFormulaType(`=${name}(@Quantity[1],@Quantity[1])`, columns)).toBe('int');
+      expect(inferModelFormulaType(`=${name}(1.5,(0))`, columns)).toBe('int');
+      expect(inferModelFormulaType(`=${name}(1.5,-(1))`, columns)).toBe('int');
+      expect(inferModelFormulaType(`=${name}(1.5,(2))`, columns)).toBe('float');
+      expect(inferModelFormulaType(`=${name}(1.5,(-0.5))`, columns)).toBe('float');
+      expect(inferModelFormulaType(`=${name}(1.5,@Quantity[1])`, columns)).toBe('float');
+    }
+  });
+
   it('infers local column references but not external or range references', () => {
     expect(inferModelFormulaType('=@A[1]', columns)).toBe('int');
     expect(inferModelFormulaType('=@B[1]', columns)).toBe('float');
