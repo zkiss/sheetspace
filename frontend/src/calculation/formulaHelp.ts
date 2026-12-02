@@ -23,7 +23,7 @@ const number = 'A number or cell containing a number; ranges are not accepted.';
 const collection = 'A value, cell, or range. Errors propagate.';
 const text = 'Text or a cell containing text; ranges are not accepted.';
 const count = 'A nonnegative integer or cell containing one.';
-const criterion = 'A scalar criterion: a number, boolean, blank, or text with an optional comparison operator (=, <>, <, <=, >, >=). Comparisons are type-sensitive; wildcards are not supported.';
+const criterion = 'A scalar criterion: a number, boolean, blank, or text with an optional comparison operator (=, <>, <, <=, >, >=). Text operands such as 1 and TRUE are parsed as numbers and booleans; enclose the operand in double quotes to force text (in a formula, """1""" matches text 1). The text criteria "=" and "<>" match blank and nonblank cells respectively. Comparisons are type-sensitive; wildcards are not supported.';
 const reference = 'A cell or rectangular range reference, not a computed value.';
 const p = parameter;
 
@@ -51,8 +51,8 @@ const catalog: Record<string, Omit<FunctionHelp, 'name'>> = {
   UPPER: { description: 'Converts text to uppercase.', parameters: [p('text', text)] },
   LOWER: { description: 'Converts text to lowercase.', parameters: [p('text', text)] },
   IF: { description: 'Returns the selected scalar branch. Only the selected branch is evaluated; the condition must be boolean.', parameters: [p('condition', 'A boolean or cell containing a boolean.'), p('if_true', scalar), p('if_false', scalar)] },
-  AND: { description: 'Returns FALSE on the first FALSE, otherwise TRUE. Blanks are ignored; other nonbooleans or no booleans give #VALUE!. Stops at the first decisive value or error.', parameters: [p('value', collection)], repeatFrom: 0 },
-  OR: { description: 'Returns TRUE on the first TRUE, otherwise FALSE. Blanks are ignored; other nonbooleans or no booleans give #VALUE!. Stops at the first decisive value or error.', parameters: [p('value', collection)], repeatFrom: 0 },
+  AND: { description: 'Returns FALSE on the first FALSE, otherwise TRUE. Blanks are ignored; other nonbooleans or no booleans give #VALUE!. Stops at the first decisive value or error.', parameters: [p('value', 'A value, cell, or range. Errors propagate only if reached before a decisive value.')], repeatFrom: 0 },
+  OR: { description: 'Returns TRUE on the first TRUE, otherwise FALSE. Blanks are ignored; other nonbooleans or no booleans give #VALUE!. Stops at the first decisive value or error.', parameters: [p('value', 'A value, cell, or range. Errors propagate only if reached before a decisive value.')], repeatFrom: 0 },
   NOT: { description: 'Inverts a boolean; other types give #VALUE!.', parameters: [p('value', 'A boolean or cell containing a boolean.')] },
   IFERROR: { description: 'Returns the fallback only if value is an error other than #CYCLE!; otherwise returns value. The fallback is evaluated lazily.', parameters: [p('value', scalar), p('fallback', scalar)] },
   ISERROR: { description: 'Returns TRUE for an error except #CYCLE!, which propagates.', parameters: [p('value', scalar)] },
