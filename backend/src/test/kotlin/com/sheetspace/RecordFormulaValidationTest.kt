@@ -40,8 +40,14 @@ class RecordFormulaValidationTest {
             Triple(ModelColumnType.INT, "=ABS()", false),
             Triple(ModelColumnType.INT, "=ABS(1,2)", false),
             Triple(ModelColumnType.INT, "=UNKNOWN(1)", false),
-            Triple(ModelColumnType.INT, "=IFERROR(1/0,1)", false),
+            Triple(ModelColumnType.INT, "=IFERROR(1/0,1)", true),
+            Triple(ModelColumnType.BOOLEAN, "=ISERROR(1/0)", true),
             Triple(ModelColumnType.INT, "=1+\"2\"", false),
+            Triple(ModelColumnType.STRING, "=\"a\"+UPPER(\"b\")", true),
+            Triple(ModelColumnType.INT, "=IF(ROUND(1.005,2)=1.01,3,1/0)", true),
+            Triple(ModelColumnType.BOOLEAN, "=ISLOGICAL(FALSE)", true),
+            Triple(ModelColumnType.INT, "=IFERROR(1/0,INT(-1.2))", true),
+            Triple(ModelColumnType.INT, "=CONCAT(1)", false),
             Triple(ModelColumnType.INT, "=SQRT(-1)", false),
             Triple(ModelColumnType.INT, "=IF(TRUE,2,1/0)", true),
             Triple(ModelColumnType.INT, "=IF(FALSE,1/0,2)", true),
@@ -84,7 +90,10 @@ class RecordFormulaValidationTest {
         assertFalse(valid("=@${source.id.value}!${columns[0].value}[${RowId.generate().value}]"))
         val cyclic = workbook.replaceSheet(source.copy(content = TabularContent(rows, columns, inputs + (CellCoordinate(rows[0], columns[0]) to "=${reference(0, 1)}"))))
         assertFalse(valid("=${reference(0)}", cyclic))
+        assertFalse(valid("=IFERROR(${reference(0)},1)", cyclic))
         assertTrue(valid("=IF(TRUE,1,${reference(0)})", cyclic))
+        val lazyCycle = workbook.replaceSheet(source.copy(content = TabularContent(rows, columns, inputs + (CellCoordinate(rows[0], columns[0]) to "=IFERROR(2,${reference(0)})"))))
+        assertFalse(valid("=IFERROR(${reference(0)},1)", lazyCycle))
         val reordered = workbook.replaceSheet(source.copy(content = TabularContent(rows.reversed(), columns, inputs)))
         assertTrue(valid("=SUM($range)", reordered))
     }

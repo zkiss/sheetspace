@@ -1,6 +1,16 @@
 import type { ModelColumn, ModelColumnType } from '@workbook/core/model';
 import { parseFormulaSyntax, type FormulaExpression } from '@workbook/formula/syntax';
 
+function literalNumber(expression: FormulaExpression): number | undefined {
+  if (expression.kind === 'number') return expression.value;
+  if (expression.kind === 'group') return literalNumber(expression.expression);
+  if (expression.kind === 'unary') {
+    const value = literalNumber(expression.operand);
+    return value === undefined ? undefined : expression.operator === '-' ? -value : value;
+  }
+  return undefined;
+}
+
 export function inferModelFormulaType(raw: string, columns: readonly ModelColumn[], visited = new Set<string>()): ModelColumnType | undefined {
   const parsed = parseFormulaSyntax(raw, { isNamedColumn: (sheet, name) => !sheet && columns.some((column) => column.name === name) });
   if (parsed.result.kind !== 'formula') return undefined;
@@ -22,18 +32,28 @@ export function inferModelFormulaType(raw: string, columns: readonly ModelColumn
       case 'binary': {
         if (['=', '<>', '<', '<=', '>', '>='].includes(expression.operator)) return 'boolean';
         const left = infer(expression.left); const right = infer(expression.right);
+        if (expression.operator === '+' && left === 'string' && right === 'string') return 'string';
         if ((left !== 'int' && left !== 'float') || (right !== 'int' && right !== 'float')) return undefined;
         return expression.operator === '/' || left === 'float' || right === 'float' ? 'float' : 'int';
       }
       case 'function': {
         const name = expression.functionName.toUpperCase();
-        if (['AND', 'OR', 'NOT'].includes(name)) return 'boolean';
-        if (['COUNT', 'COUNTA', 'COUNTIF'].includes(name)) return 'int';
-        if (['AVERAGE', 'SQRT'].includes(name)) return 'float';
-        if (name === 'IF') {
-          const first = expression.arguments[1] && infer(expression.arguments[1]);
-          const second = expression.arguments[2] && infer(expression.arguments[2]);
+        if (['AND', 'OR', 'NOT', 'ISERROR', 'ISBLANK', 'ISNUMBER', 'ISTEXT', 'ISLOGICAL'].includes(name)) return 'boolean';
+        if (['COUNT', 'COUNTA', 'COUNTIF', 'LEN', 'INT'].includes(name)) return 'int';
+        if (['CONCAT', 'LEFT', 'RIGHT', 'MID', 'TRIM', 'UPPER', 'LOWER'].includes(name)) return 'string';
+        if (['AVERAGE', 'SQRT', 'POWER'].includes(name)) return 'float';
+        if (name === 'IF' || name === 'IFERROR') {
+          const offset = name === 'IF' ? 1 : 0;
+          const first = expression.arguments[offset] && infer(expression.arguments[offset]);
+          const second = expression.arguments[offset + 1] && infer(expression.arguments[offset + 1]);
           return first && first === second ? first : first && second && ['int', 'float'].includes(first) && ['int', 'float'].includes(second) ? 'float' : undefined;
+        }
+        if (name === 'MOD') return expression.arguments.every((argument) => infer(argument) === 'int') && expression.arguments.length === 2 ? 'int' : 'float';
+        if (['ROUND', 'ROUNDUP', 'ROUNDDOWN'].includes(name)) {
+          const operand = expression.arguments[0];
+          const precision = expression.arguments[1];
+          const digits = precision && literalNumber(precision);
+          return (operand && infer(operand) === 'int') || (digits !== undefined && Number.isInteger(digits) && digits <= 0) ? 'int' : 'float';
         }
         if (['SUM', 'SUMIF', 'MIN', 'MAX', 'ABS'].includes(name)) return 'float';
         return undefined;

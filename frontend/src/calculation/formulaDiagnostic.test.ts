@@ -33,7 +33,7 @@ describe('calculation diagnostics', () => {
     expect(formulaDiagnostic(evaluator.evaluateExpressionContent('=1+', 'inputs'))?.message).toContain('parse');
     expect(formulaDiagnostic(evaluator.evaluateExpressionContent('=MISSING(1)', 'inputs'))?.message).toBe('Unknown function MISSING.');
     expect(formulaDiagnostic(evaluator.evaluateExpressionContent('=ABS(1,2)', 'inputs'))?.message).toBe('ABS expected 1 arguments, got 2.');
-    expect(formulaDiagnostic(evaluator.evaluateExpressionContent('=1+"three"', 'inputs'))?.message).toBe('Cannot apply + to number 1 and text "three": expected numbers.');
+    expect(formulaDiagnostic(evaluator.evaluateExpressionContent('=1+"three"', 'inputs'))?.message).toBe('Cannot apply + to number 1 and text "three": expected two numbers or two text values.');
     expect(formulaDiagnostic(evaluator.evaluateExpressionContent('=1="one"', 'inputs'))?.message).toBe('Cannot compare number 1 with text "one": expected matching types.');
   });
   it('preserves failures from unary and right-hand operands and explains invalid ranges', () => {

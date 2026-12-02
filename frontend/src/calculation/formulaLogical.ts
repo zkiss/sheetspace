@@ -44,11 +44,44 @@ const not: EagerFormulaFunction = {
   },
 };
 
+const ifError: LazyFormulaFunction = {
+  evaluation: 'lazy',
+  resolveScalarSyntax: true,
+  arity: { min: 2, max: 2 },
+  argumentKind: () => 'scalar',
+  invoke: (arguments_, context) => {
+    const value = formulaScalarValue(context.evaluateArgument(arguments_[0], 'scalar'));
+    return value.kind === 'error' && value.error !== '#CYCLE!'
+      ? formulaScalarValue(context.evaluateArgument(arguments_[1], 'scalar'))
+      : value;
+  },
+};
+
+function predicate(kind: FormulaScalarValue['kind']): LazyFormulaFunction {
+  return {
+    evaluation: 'lazy',
+    resolveScalarSyntax: true,
+    arity: { min: 1, max: 1 },
+    argumentKind: () => 'scalar',
+    invoke: (arguments_, context) => {
+      const value = formulaScalarValue(context.evaluateArgument(arguments_[0], 'scalar'));
+      if (value.kind === 'error' && value.error === '#CYCLE!') return value;
+      return { kind: 'boolean', value: value.kind === kind };
+    },
+  };
+}
+
 export const logicalFormulaFunctions: readonly [string, FormulaFunctionDefinition][] = [
   ['IF', conditional],
   ['AND', and],
   ['OR', or],
   ['NOT', not],
+  ['IFERROR', ifError],
+  ['ISERROR', predicate('error')],
+  ['ISNUMBER', predicate('number')],
+  ['ISTEXT', predicate('text')],
+  ['ISLOGICAL', predicate('boolean')],
+  ['ISBLANK', predicate('blank')],
 ];
 
 function logicalCollectionFunction(decisiveValue: boolean): LazyFormulaFunction {

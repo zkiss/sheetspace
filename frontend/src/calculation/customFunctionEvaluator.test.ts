@@ -23,15 +23,15 @@ describe('custom function evaluation', () => {
     expect(engine.evaluateExpressionContent(`=many(${many.map((_, i) => i).join(',')})`, 'first')).toEqual(number(49));
   });
   it('validates used arguments according to declared types and preserves errors', () => {
-    const engine = evaluator((['int', 'float', 'string', 'boolean'] as ModelColumnType[]).map((type) => definition(type, '=@x', [['x', type]])));
-    expect(engine.evaluateExpressionContent('=int(1.5)', 'first')).toEqual(error('#VALUE!'));
-    expect(engine.evaluateExpressionContent('=float(1.5)', 'first')).toEqual(number(1.5));
-    expect(engine.evaluateExpressionContent('=string("x")', 'first')).toEqual({ kind: 'text', value: 'x' });
-    expect(engine.evaluateExpressionContent('=boolean(TRUE)', 'first')).toEqual({ kind: 'boolean', value: true });
-    expect(engine.evaluateExpressionContent('=string(1)', 'first')).toEqual(error('#VALUE!'));
-    expect(engine.evaluateExpressionContent('=boolean(1)', 'first')).toEqual(error('#VALUE!'));
-    expect(engine.evaluateExpressionContent('=int(1/0)', 'first')).toEqual(error('#DIV/0!'));
-    expect(engine.evaluateExpressionContent('=int()', 'first')).toEqual(error('#VALUE!'));
+    const engine = evaluator((['int', 'float', 'string', 'boolean'] as ModelColumnType[]).map((type) => definition(`typed_${type}`, '=@x', [['x', type]])));
+    expect(engine.evaluateExpressionContent('=typed_int(1.5)', 'first')).toEqual(error('#VALUE!'));
+    expect(engine.evaluateExpressionContent('=typed_float(1.5)', 'first')).toEqual(number(1.5));
+    expect(engine.evaluateExpressionContent('=typed_string("x")', 'first')).toEqual({ kind: 'text', value: 'x' });
+    expect(engine.evaluateExpressionContent('=typed_boolean(TRUE)', 'first')).toEqual({ kind: 'boolean', value: true });
+    expect(engine.evaluateExpressionContent('=typed_string(1)', 'first')).toEqual(error('#VALUE!'));
+    expect(engine.evaluateExpressionContent('=typed_boolean(1)', 'first')).toEqual(error('#VALUE!'));
+    expect(engine.evaluateExpressionContent('=typed_int(1/0)', 'first')).toEqual(error('#DIV/0!'));
+    expect(engine.evaluateExpressionContent('=typed_int()', 'first')).toEqual(error('#VALUE!'));
   });
   it('preserves lexical contexts and evaluates only demanded arguments', () => {
     const engine = evaluator([definition('inc', '=@x+1', [['x', 'int']]), definition('outer', '=inner(@x+1)', [['x', 'int']]), definition('inner', '=@x*2', [['x', 'int']]), definition('choose', '=IF(@flag,@x,42)', [['flag', 'boolean'], ['x', 'int']])]);
@@ -67,6 +67,19 @@ describe('custom function evaluation', () => {
     expect(engine.evaluateExpressionContent('=outer(@second!A[1])', 'first')).toEqual(number(0));
     expect(engine.evaluateExpressionContent('=outer(7)', 'first')).toEqual(error('#VALUE!'));
     expect(evaluator([definition('counttext', '=COUNTIF(@x,7)', [['x', 'string']])]).evaluateExpressionContent('=counttext(@A[1])', 'first')).toEqual(error('#VALUE!'));
+  });
+  it('rejects forwarded range syntax before inspecting or selecting arguments', () => {
+    const engine = evaluator([
+      definition('inspect', '=ISERROR(@x)', [['x', 'int']]),
+      definition('fallback', '=IFERROR(1,@x)', [['x', 'int']]),
+      definition('outerinspect', '=inspect(@x)', [['x', 'int']]),
+    ]);
+    expect(engine.evaluateExpressionContent('=inspect((@A[1]:A[2]))', 'first')).toEqual(error('#VALUE!'));
+    expect(engine.evaluateExpressionContent('=outerinspect(@A[1]:A[2])', 'first')).toEqual(error('#VALUE!'));
+    expect(engine.evaluateExpressionContent('=fallback(@A[1]:A[2])', 'first')).toEqual(error('#VALUE!'));
+    expect(engine.evaluateExpressionContent('=outerinspect((@first:column:1[first:row:1]:first:column:1[first:row:2]))', 'first')).toEqual(error('#VALUE!'));
+    expect(engine.evaluateExpressionContent('=fallback((@A[#1]:A[#2]))', 'first')).toEqual(error('#VALUE!'));
+    expect(engine.evaluateExpressionContent('=fallback(1/0)', 'first')).toEqual(number(1));
   });
   it('validates reference values only when conditional aggregates consume them', () => {
     const sheet = sheetDocument({ id: 'first', name: 'First', cells: { A1: '7', A2: '8', B1: '=1/0', B2: '4', C1: 'wrong', C2: '2' } });

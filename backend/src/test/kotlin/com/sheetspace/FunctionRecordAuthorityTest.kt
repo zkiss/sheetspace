@@ -11,6 +11,23 @@ class FunctionRecordAuthorityTest {
         workbook.copy(functions = assertNotNull(SharedFunctionAdmission.set(workbook, CustomFunction(name, parameters, body), null)))
 
     @Test
+    fun `new builtins are reserved and persisted function bodies execute in record admission`() {
+        var workbook = lifecycleBoundWorkbook(lifecycleWorkbook())
+        for (name in listOf("concat", "RoundUp", "iferror", "istext")) {
+            assertEquals(null, SharedFunctionAdmission.set(workbook, CustomFunction(name, emptyList(), "=1"), null))
+        }
+        workbook = define(workbook, "rounded", "=ROUND(1.005,2)")
+        SqliteWorkbookStore.inMemory().use { store ->
+            store.saveWorkbook(workbook)
+            val loaded = store.loadWorkbookBundle()
+            val sheet = loaded.sheetsInOrder.first()
+            assertEquals("=ROUND(1.005,2)", loaded.functions.single().body)
+            assertTrue(SharedRecordValueValidation.valid(loaded, sheet.id, mapOf(LIFECYCLE_INPUT to "=IF(rounded()=1.01,1,1/0)")))
+            assertFalse(SharedRecordValueValidation.valid(loaded, sheet.id, mapOf(LIFECYCLE_INPUT to "=CONCAT(rounded())")))
+        }
+    }
+
+    @Test
     fun `record admission evaluates nested functions in calculated cells with current definitions`() {
         SqliteWorkbookStore.inMemory().use { store ->
             var workbook = lifecycleBoundWorkbook(lifecycleWorkbook())
@@ -20,7 +37,7 @@ class FunctionRecordAuthorityTest {
             val sheet = workbook.sheetsInOrder.first()
             val output = sheet.modelColumnBindings.getValue(LIFECYCLE_OUTPUT)
             val first = sheet.tabularContent.rows.first()
-            val declaration = "=outer(@A[1])"
+            val declaration = "=ROUND(outer(@A[1]),0)"
             val model = workbook.dataModels.getValue(LIFECYCLE_MODEL)
             workbook = workbook.copy(dataModels = workbook.dataModels + (model.id to model.copy(columns = model.columns.map {
                 if (it.id == LIFECYCLE_OUTPUT) CalculatedModelColumn(it.id, it.name, ModelColumnType.FLOAT, declaration) else it
@@ -35,6 +52,18 @@ class FunctionRecordAuthorityTest {
             assertFalse(SharedRecordValueValidation.valid(workbook, sheet.id, mapOf(LIFECYCLE_INPUT to "=outer(\"bad\")")))
             assertFalse(SharedRecordValueValidation.valid(workbook, sheet.id, mapOf(LIFECYCLE_INPUT to "=outer()")))
             store.saveWorkbook(workbook)
+            val loaded = store.loadWorkbookBundle()
+            val loadedSheet = loaded.sheetsInOrder.first()
+            assertEquals(declaration, (loaded.dataModels.getValue(LIFECYCLE_MODEL).columns.single { it.id == LIFECYCLE_OUTPUT } as CalculatedModelColumn).formula)
+            assertEquals(template, loadedSheet.modelFormulaBindings!!.getValue(LIFECYCLE_OUTPUT))
+            assertEquals(content.cellContents, loadedSheet.tabularContent.cellContents)
+            assertEquals(workbook.functions, loaded.functions)
+            fun validatesExpected(current: WorkbookState, expected: Int) =
+                SharedRecordValueValidation.valid(current, sheet.id, mapOf(LIFECYCLE_INPUT to "=IF(${expression.drop(1)}=$expected,1,1/0)"))
+            assertTrue(validatesExpected(loaded, 7))
+            val edited = loaded.replaceSheet(loadedSheet.copy(content = loadedSheet.tabularContent.updateCell("A1", "4")))
+            assertTrue(validatesExpected(edited, 9))
+            assertFalse(validatesExpected(edited, 7))
             val result = DefaultWorkbookApplication(store).admitRecord(sheet.id.value, sheet.revision, RowId.generate().value, mapOf(LIFECYCLE_INPUT to expression), WorkbookReadTransportAdapter.bundle(workbook))
             assertEquals(3, result.sheet.tabularContent.rowCount)
             val changed = workbook.copy(functions = workbook.functions.map { if (it.name == "inner") it.copy(body = "=1/0", bodyBindings = emptyMap()) else it })

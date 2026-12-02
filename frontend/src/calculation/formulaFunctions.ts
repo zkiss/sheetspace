@@ -17,6 +17,7 @@ export type FormulaFunctionArity = {
 type FormulaFunctionDefinitionBase = {
   arity: FormulaFunctionArity;
   argumentKind: (index: number) => FormulaFunctionArgumentKind;
+  resolveScalarSyntax?: boolean;
   validateArguments?: (arguments_: readonly FormulaExpression[]) => { error: FormulaErrorCode; message: string } | undefined;
 };
 
@@ -75,10 +76,10 @@ export function evaluateFunctionCall(
     return diagnosticError('#VALUE!', `${expression.functionName} expected ${expected} arguments, got ${expression.arguments.length}.`);
   }
 
-  const syntaxArguments = expression.arguments.map((argument, index) => definition.argumentKind(index) === 'reference' && context.resolveSyntax ? context.resolveSyntax(argument) : argument);
+  const syntaxArguments = expression.arguments.map((argument, index) => (definition.argumentKind(index) === 'reference' || (definition.resolveScalarSyntax && definition.argumentKind(index) === 'scalar')) && context.resolveSyntax ? context.resolveSyntax(argument) : argument);
   for (let index = 0; index < expression.arguments.length; index += 1) {
     const kind = definition.argumentKind(index);
-    if (kind === 'scalar' && isSyntacticRange(syntaxArguments[index])) {
+    if (kind === 'scalar' && isSyntacticRange(syntaxArguments[index], definition.resolveScalarSyntax)) {
       return diagnosticError('#VALUE!', `${expression.functionName} argument ${index + 1} expected a scalar, got a range.`);
     }
     if (kind === 'reference' && !isSyntacticReference(syntaxArguments[index])) {
@@ -126,10 +127,11 @@ function acceptsArity(arity: FormulaFunctionArity, argumentCount: number): boole
   return argumentCount >= arity.min && (arity.max === undefined || argumentCount <= arity.max);
 }
 
-function isSyntacticRange(expression: FormulaExpression): boolean {
+function isSyntacticRange(expression: FormulaExpression, includeRowRanges = false): boolean {
   return expression.kind === 'range'
     || (expression.kind === 'canonical' && expression.range !== undefined)
-    || (expression.kind === 'group' && isSyntacticRange(expression.expression));
+    || (includeRowRanges && expression.kind === 'row-reference' && expression.endpoints.length > 1)
+    || (expression.kind === 'group' && isSyntacticRange(expression.expression, includeRowRanges));
 }
 
 function isSyntacticReference(expression: FormulaExpression): boolean {

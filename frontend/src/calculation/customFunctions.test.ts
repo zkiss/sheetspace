@@ -30,6 +30,12 @@ describe('custom function declarations', () => {
     expect(validateCustomFunction({ ...definition, parameters: [{ name: 'x', type: 'unknown' as 'int' }] }, [])).toBe('invalid-parameter-type');
   });
 
+  it('reserves everyday built-in names without regard to case', () => {
+    for (const name of ['concat', 'len', 'left', 'right', 'mid', 'trim', 'upper', 'lower', 'round', 'roundup', 'rounddown', 'int', 'mod', 'power', 'iferror', 'iserror', 'isblank', 'isnumber', 'istext', 'islogical']) {
+      expect(validateCustomFunction({ ...definition, name }, [])).toBe('built-in-name');
+    }
+  });
+
   it('renames and deletes definitions case-insensitively without mutating the original', () => {
     const original = { ...workbook, functions: [definition] };
     const result = setCustomFunction(original, { ...definition, name: 'next' }, 'FIBONACCI');

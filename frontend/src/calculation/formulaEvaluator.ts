@@ -244,8 +244,12 @@ export class FormulaEvaluator {
         : { kind: 'boolean', value: applyComparisonOperator(comparison, expression.operator) };
     }
 
+    if (expression.operator === '+' && left.kind === 'text' && right.kind === 'text') {
+      return { kind: 'text', value: left.value + right.value };
+    }
     if (left.kind !== 'number' || right.kind !== 'number') {
-      return diagnosticError('#VALUE!', `Cannot apply ${expression.operator} to ${describeValue(left)} and ${describeValue(right)}: expected numbers.`);
+      const expected = expression.operator === '+' ? 'two numbers or two text values' : 'numbers';
+      return diagnosticError('#VALUE!', `Cannot apply ${expression.operator} to ${describeValue(left)} and ${describeValue(right)}: expected ${expected}.`);
     }
     if (expression.operator === '/' && right.value === 0) {
       return diagnosticError('#DIV/0!', `Cannot divide ${left.value} by zero.`);
