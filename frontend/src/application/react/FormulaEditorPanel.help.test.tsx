@@ -19,6 +19,30 @@ function setup(initial: string) {
 }
 
 describe('contextual function help', () => {
+  it.each(['call', 'suggestion'])('scrolls %s help with the keyboard without changing the editor', (kind) => {
+    const { input, cancel, commit } = setup(kind === 'call' ? '=COUNTIF(' : '=COUNTIF');
+    input.setSelectionRange(input.value.length, input.value.length);
+    fireEvent.select(input);
+    if (kind === 'suggestion') {
+      fireEvent.keyDown(input, { key: ' ', code: 'Space', ctrlKey: true });
+      fireEvent.keyDown(input, { key: 'ArrowDown' });
+    }
+    const popover = document.querySelector<HTMLDivElement>(kind === 'call' ? '.formula-editor-help-popover' : '.formula-editor-completion-popover')!;
+    Object.defineProperty(popover, 'clientHeight', { value: 100 });
+    const value = input.value;
+    const caret = input.selectionStart;
+    expect(screen.getByText(/Alt\+PageUp \/ Alt\+PageDown scroll help/)).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: 'PageDown', altKey: true });
+    expect(popover.scrollTop).toBe(80);
+    fireEvent.keyDown(input, { key: 'PageUp', altKey: true });
+    expect(popover.scrollTop).toBe(0);
+    expect(input).toHaveValue(value);
+    expect(input.selectionStart).toBe(caret);
+    expect(input).toHaveFocus();
+    expect(cancel).not.toHaveBeenCalled();
+    expect(commit).not.toHaveBeenCalled();
+  });
+
   it('browses custom completions without mutation and accepts only the name', () => {
     const { input } = setup('=Do');
     fireEvent.keyDown(input, { key: ' ', code: 'Space', ctrlKey: true });

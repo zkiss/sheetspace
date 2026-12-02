@@ -1,12 +1,13 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode, type MutableRefObject } from 'react';
 import { BodyPortal } from '@shared/ui/BodyPortal';
 
-export function FormulaEditorPopover({ anchor, children, className }: {
+export function FormulaEditorPopover({ anchor, children, className, scrollRef }: {
   anchor: () => { left: number; top: number; bottom: number } | undefined;
   children: ReactNode;
   className: string;
+  scrollRef?: MutableRefObject<HTMLDivElement | null>;
 }) {
-  const element = useRef<HTMLDivElement>(null);
+  const element = useRef<HTMLDivElement | null>(null);
   const [position, setPosition] = useState({ left: 0, top: 0, maxHeight: 0, ready: false });
   useLayoutEffect(() => {
     const place = () => {
@@ -35,7 +36,7 @@ export function FormulaEditorPopover({ anchor, children, className }: {
     };
   }, [anchor]);
   return <BodyPortal><div className={`formula-editor-popover ${className}`} data-workspace-navigation
-    ref={element} style={{ left: position.left, top: position.top, maxHeight: position.ready ? position.maxHeight : undefined, visibility: position.ready ? 'visible' : 'hidden' }}>
+    ref={(node) => { element.current = node; if (scrollRef) scrollRef.current = node; }} style={{ left: position.left, top: position.top, maxHeight: position.ready ? position.maxHeight : undefined, visibility: position.ready ? 'visible' : 'hidden' }}>
     {children}
   </div></BodyPortal>;
 }

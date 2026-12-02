@@ -69,6 +69,7 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
   const pickerKind = inputMode === 'date' || inputMode === 'datetime' ? inputMode : undefined;
   const picker = pickerKind ? temporalPickerProjection(raw, pickerKind) : undefined;
   const completionsList = useRef<HTMLUListElement>(null);
+  const helpPopover = useRef<HTMLDivElement | null>(null);
   const openingView = useRef(initialView);
   const openingRawLength = useRef(raw.length);
   const selection = () => ({ start: input.current?.selectionStart ?? raw.length, end: input.current?.selectionEnd ?? raw.length });
@@ -159,6 +160,13 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     setReferenceModifier(event.ctrlKey || event.metaKey);
     if (event.nativeEvent.isComposing) return;
+    const scrollHelpDown = matchesShortcut(event, 'editor-help-scroll-down');
+    const scrollHelpUp = matchesShortcut(event, 'editor-help-scroll-up');
+    if (help && helpPopover.current && (scrollHelpDown || scrollHelpUp)) {
+      event.preventDefault(); event.stopPropagation();
+      helpPopover.current.scrollTop += (scrollHelpDown ? 1 : -1) * Math.max(40, helpPopover.current.clientHeight * 0.8);
+      return;
+    }
     if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === 'ArrowUp' && inputModeSelect.current && !inputModeSelect.current.disabled) {
       event.preventDefault(); event.stopPropagation();
       setCompletionRequest(null); inputModeSelect.current.focus(); return;
@@ -344,12 +352,14 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
     {!onReferenceNavigate && hoveredReference && analysis.references[hoveredReference.index] ? <FormulaEditorPopover anchor={() => hoveredReference.element.getBoundingClientRect()} className="formula-editor-hover-popover">
       <ReferenceHover modelOnly={modelOnly} reference={analysis.references[hoveredReference.index]} resolver={resolver} values={referenceValues} />
     </FormulaEditorPopover> : null}
-    {completionOpen ? <FormulaEditorPopover anchor={() => input.current ? { ...formulaEditorCaret(input.current), top: input.current.getBoundingClientRect().top, bottom: input.current.getBoundingClientRect().bottom } : undefined} className="formula-editor-completion-popover">
+    {completionOpen ? <FormulaEditorPopover scrollRef={helpPopover} anchor={() => input.current ? { ...formulaEditorCaret(input.current), top: input.current.getBoundingClientRect().top, bottom: input.current.getBoundingClientRect().bottom } : undefined} className="formula-editor-completion-popover">
+      {help ? <HelpScrollHint /> : null}
       <ul aria-label="Formula completions" className="formula-editor-completions" id={completionsId} ref={completionsList} role="listbox">{completions.map((completion, index) => <li aria-selected={completionChosen && index === completionIndex} id={`${completionsId}-${index}`} key={`${completion.kind}-${completion.label}`} onMouseEnter={() => { setCompletionIndex(index); setCompletionChosen(true); }} onMouseDown={(event) => { event.preventDefault(); acceptCompletion(index); }} role="option">{completion.label}</li>)}</ul>
       {help ? <FunctionHelpView id={helpId} help={help} /> : null}
       <div className="formula-editor-completion-hint">{shortcutLabel('completion-previous')} / {shortcutLabel('completion-next')} select · {shortcutLabel('completion-accept')} accepts selection · {shortcutLabel('completion-dismiss')} dismisses</div>
     </FormulaEditorPopover> : null}
-    {!completionOpen && help ? <FormulaEditorPopover anchor={() => input.current ? { ...formulaEditorCaret(input.current), top: input.current.getBoundingClientRect().top, bottom: input.current.getBoundingClientRect().bottom } : undefined} className="formula-editor-help-popover">
+    {!completionOpen && help ? <FormulaEditorPopover scrollRef={helpPopover} anchor={() => input.current ? { ...formulaEditorCaret(input.current), top: input.current.getBoundingClientRect().top, bottom: input.current.getBoundingClientRect().bottom } : undefined} className="formula-editor-help-popover">
+      <HelpScrollHint />
       <FunctionHelpView id={helpId} help={help} active={call?.parameter} />
     </FormulaEditorPopover> : null}
     {!cellMode && analysis.diagnostics.length > 0 ? <ul className="formula-editor-diagnostics" role="status">{analysis.diagnostics.map((diagnostic, index) => <li key={`${diagnostic.sourceSpan.start}-${index}`}>{diagnostic.code} at {diagnostic.sourceSpan.start + 1}–{diagnostic.sourceSpan.end}</li>)}</ul> : null}
@@ -359,6 +369,10 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
       {!readOnly ? <button disabled={disabled} onClick={onApply} title={`Apply (${shortcutLabel('editor-apply')})`} type="button">Apply</button> : null}
     </div> : null}
   </section>;
+}
+
+function HelpScrollHint() {
+  return <div className="formula-editor-scroll-hint">{shortcutLabel('editor-help-scroll-up')} / {shortcutLabel('editor-help-scroll-down')} scroll help</div>;
 }
 
 function FunctionHelpView({ id, help, active }: { id: string; help: FunctionHelp; active?: HelpParameter }) {
