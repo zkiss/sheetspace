@@ -1,16 +1,28 @@
 .DEFAULT_GOAL := build
 
-.PHONY: build frontend backend
+.PHONY: build test compile test-tools fix setup frontend backend
 
-.PHONY: setup
+build: test-tools
+	$(MAKE) -C frontend build
+	$(MAKE) -C backend build
+
+test: test-tools
+	$(MAKE) -C frontend test
+	$(MAKE) -C backend test
+
+compile:
+	$(MAKE) -C frontend compile
+	$(MAKE) -C backend compile
+
+test-tools:
+	python3 -B -m unittest discover -s tests
+
+fix:
+	$(MAKE) -C frontend fix
+	$(MAKE) -C backend fix
+
 setup:
 	$(MAKE) -C frontend install
-
-build: setup
-	python3 -B -m unittest discover -s tests
-	$(MAKE) -C backend test compile
-	$(MAKE) -C frontend test build
-	$(MAKE) -C backend sync-frontend
 
 frontend:
 	$(MAKE) -C frontend dev

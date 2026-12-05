@@ -12,7 +12,7 @@
     "preview": "vite preview",
     "lint": "eslint src",
     "test": "vitest run",
-    "test:coverage": "npm run lint && vitest run --coverage"
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@tanstack/react-virtual": "^3.14.10",

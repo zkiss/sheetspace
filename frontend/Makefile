@@ -1,15 +1,29 @@
 .PHONY: install
-install:
-	npm install
+install: dependencies
 	npm run setup:browser
 
+.PHONY: dependencies
+dependencies:
+	npm install
+
 .PHONY: build
-build: install
-	npm run build
+build: test compile
+
+.PHONY: compile
+compile: lint
+	npm run build:assets
 
 .PHONY: test
 test: install
 	npm run test:coverage
+
+.PHONY: lint
+lint: dependencies
+	npm run lint
+
+.PHONY: fix
+fix: dependencies
+	npm run lint -- --fix
 
 .PHONY: dev
 dev:

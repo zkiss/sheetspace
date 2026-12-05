@@ -96,6 +96,7 @@ tasks.jacocoTestReport {
 }
 
 tasks.jacocoTestCoverageVerification {
+    dependsOn(tasks.test)
     classDirectories.setFrom(
         files(classDirectories.files.map { fileTree(it) { exclude(coverageClassFilter) } })
     )
@@ -128,7 +129,7 @@ tasks.named<Checkstyle>("checkstyleTest") {
     classpath = files()
 }
 
-tasks.register<Copy>("copyFrontendDist") {
+tasks.register<Sync>("copyFrontendDist") {
     from("../frontend/dist")
     into("src/main/resources/static")
 }
