@@ -2,6 +2,7 @@ import json
 import os
 import shutil
 import signal
+import signal
 import subprocess
 import tempfile
 import unittest
@@ -45,7 +46,6 @@ if mode == "quota" and "--session" not in args and bead == beads[0]:
                       "error": {"type": "provider.quota", "message": "usage limit"}}), flush=True)
     sys.exit(1)
 if mode == "interrupt":
-    os.kill(os.getppid(), signal.SIGINT)
     signal.pause()
 if mode == "failure":
     print(json.dumps({"type": "error", "sessionID": session,
@@ -168,11 +168,18 @@ class BeadRunnerTests(unittest.TestCase):
         self.publish_backlog()
         self.fixture("mode", "interrupt")
 
-        stopped = self.run_runner(succeeds=False)
+        with subprocess.Popen(
+            [RUNNER], cwd=self.repo, env=self.env, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        ) as runner:
+            self.assertIn(self.first, runner.stdout.readline())
+            self.assertIn("Session: ses_fixture", runner.stdout.readline())
+            runner.send_signal(signal.SIGINT)
+            _, stderr = runner.communicate(timeout=10)
         self.fixture("mode", "success")
         self.run_runner("--session", "ses_fixture")
 
-        self.assertIn("ses_fixture", stopped.stdout)
+        self.assertNotEqual(runner.returncode, 0, stderr)
         self.assertEqual(self.prompts(), [f"Complete the assigned bead: {self.first}.", "Continue."])
 
     def test_failed_run_can_resume_from_branch_without_session_id(self):

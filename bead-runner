@@ -2,15 +2,12 @@
 """Drain Sheetspace's ready Beads through one Devflow session at a time."""
 
 import argparse
-import fcntl
 import json
 import os
 import re
 import signal
 import subprocess
 import sys
-import time
-from datetime import datetime
 from pathlib import Path
 
 
@@ -18,11 +15,6 @@ BEADS_FILE = ".beads/issues.jsonl"
 SESSION_ID = re.compile(r"ses[a-zA-Z0-9_]+")
 BEAD_ID = re.compile(r"sheetspace-[a-zA-Z0-9]+(?:\.[a-zA-Z0-9]+)*")
 TITLE_PREFIX = "Sheetspace bead "
-QUOTA_ERROR = re.compile(
-    r"provider\.quota|usage_limit_reached|insufficient_quota|quota_exceeded|"
-    r"usage limit|quota exhausted|quota exceeded|exceeded your current quota",
-    re.IGNORECASE,
-)
 PUBLICATION = """Work on this bead only. Delegate specialist work through Devflow.
 Follow the repository workflow in AGENTS.md. You are authorized to
 create or reuse the bead's Deliverable branch, push it, squash-merge, and push
@@ -44,9 +36,9 @@ def report(message):
     print(message, flush=True)
 
 
-def output(*command, timeout=None):
+def output(*command):
     try:
-        return subprocess.check_output(command, text=True, timeout=timeout).strip()
+        return subprocess.check_output(command, text=True).strip()
     except subprocess.CalledProcessError as error:
         if error.output:
             raise RunnerError(f"{command[0]} failed: {error.output.strip()}") from error
@@ -156,117 +148,46 @@ class Workspace:
         return None
 
 
-class AgentPod:
-    def __init__(self, workspace, options, lock):
-        self.lock = lock
-        self.command = ["agent-pod", "--workspace", str(workspace.root), "--image", options.image,
+class QuotaRunner:
+    def __init__(self, workspace, options):
+        self.command = [str(Path(__file__).resolve().with_name("quota-run")),
+                        "--workspace", str(workspace.root), "--image", options.image,
                         "--opencode-profile", options.opencode_profile, "--git-profile", options.git_profile,
-                        "--ssh-profile", options.ssh_profile]
-        self.directory = f"/workspace/{workspace.root.name}"
+                        "--ssh-profile", options.ssh_profile, "--checker", str(options.checker)]
         for flag, paths in (("--skills-dir", options.skills_dir), ("--agents-dir", options.agents_dir)):
             for path in paths:
                 self.command.extend([flag, str(path)])
 
     def session_bead(self, session_id):
-        sessions = json.loads(output(*self.command, "sessions", "--format", "json", "--max-count", "100000"))
-        for session in sessions:
-            if session["id"] == session_id and session["directory"] == self.directory:
-                title = session.get("title", "")
-                bead = title.removeprefix(TITLE_PREFIX)
-                return bead if title.startswith(TITLE_PREFIX) and BEAD_ID.fullmatch(bead) else None
-        raise RunnerError(f"Session {session_id} was not found in this workspace and OpenCode profile.")
+        session = json.loads(output(*self.command, "--session-info", session_id))
+        title = session.get("title", "")
+        bead = title.removeprefix(TITLE_PREFIX)
+        return bead if title.startswith(TITLE_PREFIX) and BEAD_ID.fullmatch(bead) else None
 
     def run(self, bead, session_id, recovering):
-        command = [*self.command, "run", "--format", "json"]
+        command = self.command.copy()
         if session_id:
-            command.extend(["--session", session_id, "Continue."])
+            command.extend(["--session", session_id])
         else:
             instruction = "Continue the current bead" if recovering else "Complete the assigned bead"
             command.extend(["--agent", "devflow-runner", "--title", TITLE_PREFIX + bead,
                             f"{instruction}: {bead}.\n\n{PUBLICATION}"])
-        quota = failed = False
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, text=True, start_new_session=True,
-                                   pass_fds=(self.lock,))
-        try:
-            with process.stdout:
-                for line in process.stdout:
-                    try:
-                        event = json.loads(line)
-                    except json.JSONDecodeError:
-                        print(line, end="", flush=True)
-                        continue
-                    event_session = event.get("sessionID", "")
-                    if not session_id and SESSION_ID.fullmatch(event_session):
-                        session_id = event_session
-                        report(f"Session: {session_id} (resume with --session {session_id})")
-                    if event.get("type") == "text":
-                        report(event.get("part", {}).get("text", ""))
-                    if event.get("type") == "error":
-                        failed = True
-                        report(json.dumps(event["error"]))
-                        if QUOTA_ERROR.search(json.dumps(event["error"])):
-                            quota = True
-                            self.stop(process)
-                            break
-            status = process.wait()
-        except BaseException:
-            self.stop(process)
-            raise
-        if quota and not session_id:
-            raise RunnerError("Quota exhausted before OpenCode returned a session ID.")
-        if not quota and (status or failed):
-            raise RunnerError(f"OpenCode failed (exit status {status})."
-                              + (f" Resume with --session {session_id}." if session_id else ""))
-        return session_id, quota
-
-    @staticmethod
-    def stop(process):
-        if process.poll() is not None:
-            return
-        try:
-            os.killpg(process.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-        try:
-            process.wait(timeout=30)
-        except subprocess.TimeoutExpired:
+        with subprocess.Popen(command, start_new_session=True) as process:
             try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            process.wait()
+                status = process.wait()
+            except KeyboardInterrupt:
+                process.terminate()
+                process.wait()
+                raise
+        if status == 130:
+            raise KeyboardInterrupt
+        if status:
+            raise RunnerError(f"quota-run exited with status {status}.")
 
 
-def wait_for_quota(checker):
-    waited = False
-    while True:
-        limits = json.loads(output("bash", str(checker), timeout=60))
-        resets = []
-        for name in ("five_hour", "weekly"):
-            remaining = limits[name]["remaining_percent"]
-            if not isinstance(remaining, (float, int)) or not 0 <= remaining <= 100:
-                raise RunnerError(f"Invalid remaining quota for {name}.")
-            if remaining < 1:
-                reset = datetime.fromisoformat(limits[name]["resetsAt"].replace("Z", "+00:00"))
-                if reset.tzinfo is None:
-                    raise RunnerError(f"Quota reset for {name} needs a timezone.")
-                resets.append(reset.timestamp())
-        if not resets:
-            if not waited:
-                raise RunnerError("OpenCode reported quota exhaustion but the checker reports available quota.")
-            return
-        delay = max(resets) + 30 - time.time()
-        if delay <= 0:
-            raise RunnerError("Quota checker reports exhausted quota with a stale reset time.")
-        delay = min(delay, 300)
-        report(f"Quota exhausted. Checking both windows again in {delay:.0f}s.")
-        time.sleep(delay)
-        waited = True
-
-
-def drain(workspace, pod, options):
+def drain(workspace, runner, options):
     session_id = options.session
-    bead = pod.session_bead(session_id) if session_id else None
+    bead = runner.session_bead(session_id) if session_id else None
     if bead:
         branch = workspace.branch()
         on_bead_branch = re.match(rf"({BEAD_ID.pattern})-", branch)
@@ -288,18 +209,13 @@ def drain(workspace, pod, options):
             raise RunnerError(f"Invalid Sheetspace bead ID: {bead}")
         report(f"{'Continuing' if recovering else 'Starting'} {bead or session_id}.")
         previous_checkpoint = workspace.ledger_bead() if not bead else None
-        while True:
-            session_id, quota = pod.run(bead, session_id, recovering)
-            if not quota:
-                break
-            wait_for_quota(options.checker)
+        runner.run(bead, session_id, recovering)
         workspace.fetch_main()
         checkpoint = workspace.ledger_bead() if not bead else None
         if not bead and checkpoint != previous_checkpoint:
             bead = checkpoint
         if not bead or not workspace.published(bead) or not workspace.clean_main():
-            hint = f" Resume with --session {session_id}." if session_id else ""
-            raise RunnerError(f"Devflow stopped before confirming publication on clean main.{hint}")
+            raise RunnerError("Devflow stopped before confirming publication on clean main.")
         report(f"Published {bead}.")
         bead = session_id = None
 
@@ -324,15 +240,7 @@ def main():
     signal.signal(signal.SIGTERM, interrupt)
     signal.signal(signal.SIGHUP, interrupt)
     workspace = Workspace()
-    lock = os.open(workspace.git_dir, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
-            raise RunnerError("Another bead-runner already holds this checkout.") from error
-        drain(workspace, AgentPod(workspace, options, lock), options)
-    finally:
-        os.close(lock)
+    drain(workspace, QuotaRunner(workspace, options), options)
 
 
 def interrupt(signum, frame):
