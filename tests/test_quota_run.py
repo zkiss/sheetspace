@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -17,13 +18,16 @@ from pathlib import Path
 
 root = Path(os.environ["QUOTA_SCENARIO"])
 args = sys.argv[1:]
+if args == ["build"]:
+    print("localhost/agent-pod-base:test")
+    sys.exit()
 if "sessions" in args:
     print(json.dumps([{"id": "ses_test", "directory": f"/workspace/{root.name}"}]))
     sys.exit()
 
 runs = root / "runs"
 modes = json.loads((root / "modes").read_text())
-index = len(runs.read_text().splitlines()) if runs.exists() else 0
+index = (len(runs.read_text().splitlines()) if runs.exists() else 0) % len(modes)
 with runs.open("a") as log:
     print(json.dumps(args), file=log)
 
@@ -47,6 +51,28 @@ elif mode == "interrupt":
 else:
     emit("text", part={"text": "Work complete"})
     emit("step_finish")
+"""
+
+FAKE_PODMAN = """#!/usr/bin/env python3
+import os
+import sys
+from pathlib import Path
+
+root = Path(os.environ["QUOTA_SCENARIO"])
+args = sys.argv[2:]
+if args[:2] == ["image", "inspect"]:
+    print((root / "base-id").read_text())
+elif args[:2] == ["image", "exists"]:
+    sys.exit(0 if (root / args[2].split(":")[-1]).exists() else 1)
+elif args[0] == "build":
+    assert args[args.index("--build-arg") + 1] == "AGENT_POD_BASE=localhost/agent-pod-base:test"
+    assert Path(args[args.index("--file") + 1]).name == "Containerfile.sheetspace"
+    image = args[args.index("--tag") + 1]
+    (root / image.split(":")[-1]).touch()
+    with (root / "builds").open("a") as log:
+        print(image, file=log)
+else:
+    sys.exit(2)
 """
 
 CHECKER = """#!/usr/bin/env bash
@@ -73,9 +99,14 @@ class QuotaRunTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        pod = self.root / "agent-pod"
-        pod.write_text(FAKE_POD)
-        pod.chmod(0o755)
+        for name, contents in (("agent-pod", FAKE_POD), ("podman", FAKE_PODMAN)):
+            path = self.root / name
+            path.write_text(contents)
+            path.chmod(0o755)
+        self.runner = Path(shutil.copy2(RUNNER, self.root))
+        self.recipe = self.root / "Containerfile.sheetspace"
+        self.recipe.write_text("ARG AGENT_POD_BASE\nFROM ${AGENT_POD_BASE}\n")
+        (self.root / "base-id").write_text("test-base")
         self.checker = self.root / "checker"
         self.checker.write_text(CHECKER)
         self.env = os.environ | {
@@ -86,7 +117,7 @@ class QuotaRunTests(unittest.TestCase):
     def run_quota(self, *args, modes=("success",)):
         (self.root / "modes").write_text(json.dumps(modes))
         return subprocess.run(
-            [RUNNER, "--checker", self.checker, "--buffer", "0", *args],
+            [self.runner, "--checker", self.checker, "--buffer", "0", *args],
             cwd=self.root, env=self.env, text=True, capture_output=True, timeout=8,
         )
 
@@ -95,15 +126,33 @@ class QuotaRunTests(unittest.TestCase):
         return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
 
     def test_new_turn_runs_only_in_pod_with_default_model(self):
-        result = self.run_quota("--image", "my-image", "Do the work")
+        result = self.run_quota("Do the work")
 
         self.assertEqual(result.returncode, 0, result.stderr)
         run, = self.runs()
-        self.assertEqual(run[run.index("--image") + 1], "my-image")
-        self.assertEqual(run[run.index("--model") + 1], "openai/gpt-6.1-sol#medium")
+        self.assertEqual(run[run.index("--image") + 1], (self.root / "builds").read_text().strip())
+        self.assertEqual(run[run.index("--model") + 1], "openai/gpt-6.2-sol#medium")
         self.assertEqual(run[-1], "Do the work")
         self.assertIn("Session: ses_test", result.stdout)
         self.assertIn("Work complete", result.stdout)
+
+    def test_image_is_reused_until_recipe_or_base_changes(self):
+        for _ in range(2):
+            result = self.run_quota("Do the work")
+            self.assertEqual(result.returncode, 0, result.stderr)
+        builds = self.root / "builds"
+        first, = builds.read_text().splitlines()
+
+        self.recipe.write_text(self.recipe.read_text() + "RUN true\n")
+        result = self.run_quota("Do the work")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        _, second = builds.read_text().splitlines()
+
+        (self.root / "base-id").write_text("updated-base")
+        result = self.run_quota("Do the work")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        _, _, third = builds.read_text().splitlines()
+        self.assertEqual(len({first, second, third}), 3)
 
     def test_quota_stops_active_pod_before_waiting_and_resumes_same_session(self):
         result = self.run_quota("--agent", "devflow-runner", "Do the work", modes=("quota", "success"))
@@ -154,7 +203,7 @@ class QuotaRunTests(unittest.TestCase):
     def test_interrupt_stops_pod_and_reports_session(self):
         (self.root / "modes").write_text(json.dumps(["interrupt"]))
         with subprocess.Popen(
-            [RUNNER, "Do the work"], cwd=self.root, env=self.env, text=True,
+            [self.runner, "Do the work"], cwd=self.root, env=self.env, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         ) as runner:
             self.assertIn("Session: ses_test", runner.stdout.readline())

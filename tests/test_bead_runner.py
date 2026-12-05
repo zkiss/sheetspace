@@ -2,7 +2,6 @@ import json
 import os
 import shutil
 import signal
-import signal
 import subprocess
 import tempfile
 import unittest
@@ -26,6 +25,9 @@ beads = json.loads((scenario / "beads.json").read_text())
 mode = (scenario / "mode").read_text()
 args = sys.argv[1:]
 session = "ses_fixture"
+if args == ["build"]:
+    print("localhost/agent-pod-base:test")
+    sys.exit()
 if "sessions" in args:
     print(json.dumps([{"id": session, "directory": f"/workspace/{Path.cwd().name}",
                        "title": f"Sheetspace bead {beads[0]}"}]))
@@ -112,6 +114,7 @@ class BeadRunnerTests(unittest.TestCase):
             "GIT_CONFIG_NOSYSTEM": "1",
         }
         self.fixture("agent-pod", FAKE_POD).chmod(0o755)
+        self.fixture("podman", '#!/bin/sh\ncase "$3" in inspect) echo test-base;; exists) exit 0;; *) exit 2;; esac\n').chmod(0o755)
         self.checker = self.fixture("checker", QUOTA_CHECKER)
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.name", "Runner Test")

@@ -151,7 +151,7 @@ class Workspace:
 class QuotaRunner:
     def __init__(self, workspace, options):
         self.command = [str(Path(__file__).resolve().with_name("quota-run")),
-                        "--workspace", str(workspace.root), "--image", options.image,
+                        "--workspace", str(workspace.root),
                         "--opencode-profile", options.opencode_profile, "--git-profile", options.git_profile,
                         "--ssh-profile", options.ssh_profile, "--checker", str(options.checker)]
         for flag, paths in (("--skills-dir", options.skills_dir), ("--agents-dir", options.agents_dir)):
@@ -223,7 +223,6 @@ def drain(workspace, runner, options):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--session", help="continue an existing OpenCode session")
-    parser.add_argument("--image", default="localhost/sheetspace-agent:dev")
     parser.add_argument("--opencode-profile", default="default")
     parser.add_argument("--git-profile", default="default")
     parser.add_argument("--ssh-profile", default="default")

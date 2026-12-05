@@ -2,6 +2,7 @@
 """Run one OpenCode prompt in Agent Pod, resuming the session after quota resets."""
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -19,7 +20,7 @@ QUOTA_ERROR = re.compile(
     r"usage limit|quota exhausted|quota exceeded|exceeded your current quota",
     re.IGNORECASE,
 )
-DEFAULT_MODEL = "openai/gpt-6.1-sol#medium"
+DEFAULT_MODEL = "openai/gpt-6.2-sol#medium"
 
 
 class QuotaRunError(Exception):
@@ -30,11 +31,32 @@ def report(message):
     print(message, flush=True)
 
 
+def sheetspace_image():
+    recipe = Path(__file__).resolve().with_name("Containerfile.sheetspace")
+    contents = recipe.read_bytes()
+    base = subprocess.check_output(["agent-pod", "build"], text=True).strip()
+    podman = ["podman", "--remote=false"]
+    base_id = subprocess.check_output(
+        [*podman, "image", "inspect", "--format", "{{.Id}}", "--", base], text=True,
+    ).strip()
+    key = hashlib.sha256(base_id.encode() + b"\n" + contents).hexdigest()
+    image = f"localhost/sheetspace-agent:{key}"
+    exists = subprocess.run([*podman, "image", "exists", image])
+    if exists.returncode == 1:
+        subprocess.run(
+            [*podman, "build", "--build-arg", f"AGENT_POD_BASE={base}", "--tag", image,
+             "--file", str(recipe), str(recipe.parent)], stdout=sys.stderr, check=True,
+        )
+    else:
+        exists.check_returncode()
+    return image
+
+
 class AgentPod:
     def __init__(self, options):
         workspace = options.workspace.expanduser().resolve()
         self.directory = f"/workspace/{workspace.name}"
-        self.command = ["agent-pod", "--workspace", str(workspace), "--image", options.image,
+        self.command = ["agent-pod", "--workspace", str(workspace), "--image", sheetspace_image(),
                         "--opencode-profile", options.opencode_profile, "--git-profile", options.git_profile,
                         "--ssh-profile", options.ssh_profile]
         for flag, paths in (("--skills-dir", options.skills_dir), ("--agents-dir", options.agents_dir)):
@@ -181,7 +203,6 @@ def main():
     parser.add_argument("--agent", help="OpenCode agent to run")
     parser.add_argument("--model", help="override the model; new runs without an agent default to " + DEFAULT_MODEL)
     parser.add_argument("--workspace", type=Path, default=Path.cwd())
-    parser.add_argument("--image", default="localhost/sheetspace-agent:dev")
     parser.add_argument("--opencode-profile", default="default")
     parser.add_argument("--git-profile", default="default")
     parser.add_argument("--ssh-profile", default="default")
@@ -201,18 +222,19 @@ def main():
         parser.error("threshold must be in (0, 100] and buffer must be nonnegative")
     signal.signal(signal.SIGTERM, interrupt)
     signal.signal(signal.SIGHUP, interrupt)
-    pod = AgentPod(options)
-    run = QuotaRun(pod, options)
+    run = None
     try:
+        pod = AgentPod(options)
+        run = QuotaRun(pod, options)
         if options.session_info:
             report(json.dumps(pod.session_info(options.session_info)))
         else:
             run.run()
     except KeyboardInterrupt:
-        print("Stopped." + resume_hint(run.session), file=sys.stderr)
+        print("Stopped." + resume_hint(run.session if run else options.session), file=sys.stderr)
         return 130
     except (QuotaRunError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
-        print(f"Stopped: {error}" + resume_hint(run.session), file=sys.stderr)
+        print(f"Stopped: {error}" + resume_hint(run.session if run else options.session), file=sys.stderr)
         return 1
     return 0
 
