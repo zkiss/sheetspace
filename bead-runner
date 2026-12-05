@@ -1,0 +1,256 @@
+#!/usr/bin/env python3
+"""Drain Sheetspace's ready Beads through one Devflow session at a time."""
+
+import argparse
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+
+BEADS_FILE = ".beads/issues.jsonl"
+SESSION_ID = re.compile(r"ses[a-zA-Z0-9_]+")
+BEAD_ID = re.compile(r"sheetspace-[a-zA-Z0-9]+(?:\.[a-zA-Z0-9]+)*")
+TITLE_PREFIX = "Sheetspace bead "
+PUBLICATION = """Work on this bead only. Delegate specialist work through Devflow.
+Follow the repository workflow in AGENTS.md. You are authorized to
+create or reuse the bead's Deliverable branch, push it, squash-merge, and push
+main. Close and flush the bead in the squash commit, with a commit subject
+starting '<bead-id>:'.
+Record the checkpoint with a summary starting '<bead-id>:' for recovery.
+On a new bead, import the refreshed Beads backlog and claim the assigned bead.
+Verify any integration with newer main before publishing; ask if a conflict
+requires a product decision. Use a normal, non-force push.
+Preserve unrelated local files.
+Leave the checkout on clean main after publication and stop after this bead."""
+
+
+class RunnerError(Exception):
+    pass
+
+
+def report(message):
+    print(message, flush=True)
+
+
+def output(*command):
+    try:
+        return subprocess.check_output(command, text=True).strip()
+    except subprocess.CalledProcessError as error:
+        if error.output:
+            raise RunnerError(f"{command[0]} failed: {error.output.strip()}") from error
+        raise
+
+
+def git(*arguments):
+    return output("git", *arguments)
+
+
+def rows(contents):
+    return [json.loads(line) for line in contents.splitlines() if line.strip()]
+
+
+class Workspace:
+    def __init__(self):
+        self.root = Path(git("rev-parse", "--show-toplevel")).resolve()
+        os.chdir(self.root)
+        self.git_dir = Path(git("rev-parse", "--absolute-git-dir")).resolve()
+        if not self.git_dir.is_relative_to(self.root):
+            raise RunnerError("Agent Pod needs a checkout with its Git directory inside the workspace.")
+
+    def fetch_main(self):
+        git("fetch", "--no-tags", "origin", "refs/heads/main:refs/remotes/origin/main")
+
+    def branch(self):
+        return git("branch", "--show-current")
+
+    def git_operation(self):
+        return any(
+            (self.git_dir / name).exists()
+            for name in ("MERGE_HEAD", "SQUASH_MSG", "CHERRY_PICK_HEAD", "REVERT_HEAD",
+                         "rebase-merge", "rebase-apply", "sequencer")
+        )
+
+    def clean_main(self):
+        return (self.branch() == "main" and not self.git_operation()
+                and not git("-c", "core.excludesFile=/dev/null", "status", "--porcelain"))
+
+    def published(self, bead):
+        if not self.bead_closed_at(bead, "origin/main"):
+            return False
+        commits = git("log", "--first-parent", "--no-merges", "--format=%H %s", "--fixed-strings",
+                      f"--grep={bead}:", "origin/main", "--", BEADS_FILE)
+        for line in commits.splitlines():
+            commit, _, subject = line.partition(" ")
+            if (subject.startswith(f"{bead}: ") and self.bead_closed_at(bead, commit)
+                    and not self.bead_closed_at(bead, f"{commit}^")):
+                return True
+        return False
+
+    def bead_closed_at(self, bead, revision):
+        return any(issue["id"] == bead and issue["status"] == "closed"
+                   for issue in rows(git("show", f"{revision}:{BEADS_FILE}")))
+
+    def ledger_bead(self):
+        ledger = Path(".ratchet/events.jsonl")
+        if not ledger.is_file():
+            return None
+        checkpoint = next(
+            (event for event in reversed(rows(ledger.read_text()))
+             if event["type"] == "task.add" and re.fullmatch(r"deliverable-\d+", event["taskId"])),
+            None,
+        )
+        if checkpoint:
+            match = BEAD_ID.match(checkpoint["summary"])
+            if match and checkpoint["summary"][match.end():].startswith(":"):
+                return match[0]
+        return None
+
+    def active_bead(self):
+        unmerged = git("diff", "--name-only", "--diff-filter=U", "--", BEADS_FILE)
+        contents = git("show", f"HEAD:{BEADS_FILE}") if unmerged else Path(BEADS_FILE).read_text()
+        issues = rows(contents)
+        branch = self.branch()
+        branched = [issue["id"] for issue in issues if branch.startswith(issue["id"] + "-")]
+        if len(branched) == 1:
+            return branched[0]
+        if branch and branch != "main":
+            raise RunnerError("Current branch does not identify a bead. Resume with --session.")
+        candidates = {issue["id"] for issue in issues if issue["status"] == "in_progress"}
+        metadata = json.loads(Path(".beads/metadata.json").read_text())
+        if (Path(".beads") / metadata.get("database", "beads.db")).is_file():
+            local = json.loads(output("br", "list", "--status", "in_progress", "--limit", "0",
+                                      "--json", "--no-auto-import", "--no-auto-flush", "--allow-stale"))
+            candidates.update(issue["id"] for issue in local["issues"])
+        ledger_bead = self.ledger_bead()
+        if ledger_bead:
+            candidates.add(ledger_bead)
+        candidates = {bead for bead in candidates if not self.bead_closed_at(bead, "origin/main")}
+        if len(candidates) > 1:
+            raise RunnerError("Multiple unfinished beads; pass the OpenCode session ID with --session.")
+        return next(iter(candidates), None)
+
+    def next_bead(self):
+        if not self.clean_main():
+            raise RunnerError("Cannot identify an active bead. Resume with --session or restore clean main.")
+        git("merge", "--ff-only", "origin/main")
+        if git("rev-parse", "HEAD") != git("rev-parse", "origin/main"):
+            raise RunnerError("Local main has unpublished commits. Resume with --session or inspect main.")
+        ready = json.loads(output("br", "ready", "--no-db", "--json", "--limit", "1"))
+        if ready:
+            return ready[0]["id"]
+        issues = rows(Path(BEADS_FILE).read_text())
+        outstanding = sum(issue["status"] not in {"closed", "tombstone"} for issue in issues)
+        report(f"No ready beads. {outstanding} unfinished bead(s)." if outstanding else "No ready beads.")
+        return None
+
+
+class QuotaRunner:
+    def __init__(self, workspace, options):
+        self.command = [str(Path(__file__).resolve().with_name("quota-run")),
+                        "--workspace", str(workspace.root), "--image", options.image,
+                        "--opencode-profile", options.opencode_profile, "--git-profile", options.git_profile,
+                        "--ssh-profile", options.ssh_profile, "--checker", str(options.checker)]
+        for flag, paths in (("--skills-dir", options.skills_dir), ("--agents-dir", options.agents_dir)):
+            for path in paths:
+                self.command.extend([flag, str(path)])
+
+    def session_bead(self, session_id):
+        session = json.loads(output(*self.command, "--session-info", session_id))
+        title = session.get("title", "")
+        bead = title.removeprefix(TITLE_PREFIX)
+        return bead if title.startswith(TITLE_PREFIX) and BEAD_ID.fullmatch(bead) else None
+
+    def run(self, bead, session_id, recovering):
+        command = self.command.copy()
+        if session_id:
+            command.extend(["--session", session_id])
+        else:
+            instruction = "Continue the current bead" if recovering else "Complete the assigned bead"
+            command.extend(["--agent", "devflow-runner", "--title", TITLE_PREFIX + bead,
+                            f"{instruction}: {bead}.\n\n{PUBLICATION}"])
+        with subprocess.Popen(command, start_new_session=True) as process:
+            try:
+                status = process.wait()
+            except KeyboardInterrupt:
+                process.terminate()
+                process.wait()
+                raise
+        if status == 130:
+            raise KeyboardInterrupt
+        if status:
+            raise RunnerError(f"quota-run exited with status {status}.")
+
+
+def drain(workspace, runner, options):
+    session_id = options.session
+    bead = runner.session_bead(session_id) if session_id else None
+    if bead:
+        branch = workspace.branch()
+        on_bead_branch = re.match(rf"({BEAD_ID.pattern})-", branch)
+        if on_bead_branch and on_bead_branch[1] != bead:
+            raise RunnerError(f"Session is for {bead}, but the checkout is on {branch}.")
+    workspace.fetch_main()
+    while True:
+        if bead and workspace.published(bead) and workspace.clean_main():
+            report(f"Published {bead}.")
+            bead = session_id = None
+        if not bead:
+            bead = workspace.active_bead()
+        recovering = bool(session_id or bead)
+        if not recovering:
+            bead = workspace.next_bead()
+            if not bead:
+                return
+        if bead and not BEAD_ID.fullmatch(bead):
+            raise RunnerError(f"Invalid Sheetspace bead ID: {bead}")
+        report(f"{'Continuing' if recovering else 'Starting'} {bead or session_id}.")
+        previous_checkpoint = workspace.ledger_bead() if not bead else None
+        runner.run(bead, session_id, recovering)
+        workspace.fetch_main()
+        checkpoint = workspace.ledger_bead() if not bead else None
+        if not bead and checkpoint != previous_checkpoint:
+            bead = checkpoint
+        if not bead or not workspace.published(bead) or not workspace.clean_main():
+            raise RunnerError("Devflow stopped before confirming publication on clean main.")
+        report(f"Published {bead}.")
+        bead = session_id = None
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--session", help="continue an existing OpenCode session")
+    parser.add_argument("--image", default="localhost/sheetspace-agent:dev")
+    parser.add_argument("--opencode-profile", default="default")
+    parser.add_argument("--git-profile", default="default")
+    parser.add_argument("--ssh-profile", default="default")
+    parser.add_argument("--skills-dir", action="append", type=Path, default=[])
+    parser.add_argument("--agents-dir", action="append", type=Path, default=[])
+    parser.add_argument("--checker", type=Path, default=Path.home() / "Work/codex-usage.sh",
+                        help="quota checker for the same OpenAI account as the pod")
+    options = parser.parse_args()
+    if options.session and not SESSION_ID.fullmatch(options.session):
+        parser.error("invalid OpenCode session ID")
+    options.checker = options.checker.expanduser().resolve()
+    options.skills_dir = [path.expanduser().resolve() for path in options.skills_dir]
+    options.agents_dir = [path.expanduser().resolve() for path in options.agents_dir]
+    signal.signal(signal.SIGTERM, interrupt)
+    signal.signal(signal.SIGHUP, interrupt)
+    workspace = Workspace()
+    drain(workspace, QuotaRunner(workspace, options), options)
+
+
+def interrupt(signum, frame):
+    raise KeyboardInterrupt
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit("Stopped. Rerun bead-runner or pass the printed session ID with --session.")
+    except (RunnerError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        sys.exit(f"Stopped: {error}")

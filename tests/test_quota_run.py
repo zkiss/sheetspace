@@ -1,146 +1,166 @@
 import json
+import os
 import signal
+import subprocess
+import tempfile
 import unittest
-
-from quota_run_support import QuotaRunTestCase
-
-DEFAULT_MODEL = "openai/gpt-6.1-sol#medium"
+from pathlib import Path
 
 
-class QuotaRunModelTests(QuotaRunTestCase):
-    def assert_last_model(self, expected):
-        runs = self.runs()
-        args = runs[-1]["args"]
-        self.assertEqual(args[args.index("--model") + 1], expected)
-        state_file, = (self.root / "state").rglob("ses_test.json")
-        self.assertEqual(json.loads(state_file.read_text())["options"]["model"], expected)
-        return runs[-1]
+RUNNER = Path(__file__).resolve().parents[1] / "quota-run"
+FAKE_POD = """#!/usr/bin/env python3
+import json
+import os
+import signal
+import sys
+from pathlib import Path
 
-    def test_new_session_uses_default_model(self):
-        self.run_wrapper("first prompt")
-        self.assertEqual(self.assert_last_model(DEFAULT_MODEL)["prompt"], "first prompt\n")
+root = Path(os.environ["QUOTA_SCENARIO"])
+args = sys.argv[1:]
+if "sessions" in args:
+    print(json.dumps([{"id": "ses_test", "directory": f"/workspace/{root.name}"}]))
+    sys.exit()
 
-    def test_explicit_model_overrides_default(self):
-        self.run_wrapper("--model", "provider/custom#high", "first prompt")
-        self.assert_last_model("provider/custom#high")
+runs = root / "runs"
+modes = json.loads((root / "modes").read_text())
+index = len(runs.read_text().splitlines()) if runs.exists() else 0
+with runs.open("a") as log:
+    print(json.dumps(args), file=log)
 
-    def test_resume_preserves_saved_model_and_explicit_override_replaces_it(self):
-        self.run_wrapper("--model", "provider/saved", "first prompt")
-        self.run_wrapper("--session", "ses_test")
-        self.assertIn("Continue the original requested work", self.assert_last_model("provider/saved")["prompt"])
-        self.run_wrapper("--session", "ses_test", "--model", "provider/new", "new prompt")
-        self.assertEqual(self.assert_last_model("provider/new")["prompt"], "new prompt\n")
-        self.run_wrapper("--session", "ses_test")
-        self.assert_last_model("provider/new")
+def emit(kind, **fields):
+    print(json.dumps({"type": kind, "sessionID": "ses_test", **fields}), flush=True)
 
-    def test_resume_without_saved_state_uses_default(self):
-        self.run_wrapper("--session", "ses_test")
-        self.assert_last_model(DEFAULT_MODEL)
+def cleanup(signum, frame):
+    (root / "terminated").touch()
+    sys.exit(1)
 
-    def test_missing_model_value_fails_without_running_opencode(self):
-        result = self.run_wrapper("--model", success=False)
-        self.assertIn("Missing value for --model", result.stderr)
-        self.assertFalse((self.root / "runs.jsonl").exists())
+signal.signal(signal.SIGTERM, cleanup)
+mode = modes[index]
+emit("step_start")
+if mode == "quota":
+    emit("error", error={"type": "provider.quota"})
+    signal.pause()
+elif mode == "failure":
+    emit("error", error={"type": "provider.transport", "message": "Network failed"})
+elif mode == "interrupt":
+    signal.pause()
+else:
+    emit("text", part={"text": "Work complete"})
+    emit("step_finish")
+"""
+
+CHECKER = """#!/usr/bin/env bash
+exec python3 -c '
+import json
+import os
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+root = Path(os.environ["QUOTA_SCENARIO"])
+checked = root / "checked"
+remaining = 100 if checked.exists() or (root / "available").exists() else 0
+assert (root / "terminated").exists()
+checked.touch()
+reset = datetime.now(timezone.utc) + timedelta(seconds=0.5)
+print(json.dumps({"five_hour": {"remaining_percent": 100},
+                  "weekly": {"remaining_percent": remaining, "resetsAt": reset.isoformat()}}))
+'
+"""
 
 
-class QuotaRunMonitoringTests(QuotaRunTestCase):
-    def assert_continued_after_quota(self, result):
+class QuotaRunTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        pod = self.root / "agent-pod"
+        pod.write_text(FAKE_POD)
+        pod.chmod(0o755)
+        self.checker = self.root / "checker"
+        self.checker.write_text(CHECKER)
+        self.env = os.environ | {
+            "PATH": f"{self.root}:{os.environ['PATH']}",
+            "QUOTA_SCENARIO": str(self.root),
+        }
+
+    def run_quota(self, *args, modes=("success",)):
+        (self.root / "modes").write_text(json.dumps(modes))
+        return subprocess.run(
+            [RUNNER, "--checker", self.checker, "--buffer", "0", *args],
+            cwd=self.root, env=self.env, text=True, capture_output=True, timeout=8,
+        )
+
+    def runs(self):
+        log = self.root / "runs"
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    def test_new_turn_runs_only_in_pod_with_default_model(self):
+        result = self.run_quota("--image", "my-image", "Do the work")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        run, = self.runs()
+        self.assertEqual(run[run.index("--image") + 1], "my-image")
+        self.assertEqual(run[run.index("--model") + 1], "openai/gpt-6.1-sol#medium")
+        self.assertEqual(run[-1], "Do the work")
+        self.assertIn("Session: ses_test", result.stdout)
+        self.assertIn("Work complete", result.stdout)
+
+    def test_quota_stops_active_pod_before_waiting_and_resumes_same_session(self):
+        result = self.run_quota("--agent", "devflow-runner", "Do the work", modes=("quota", "success"))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        first, resumed = self.runs()
+        self.assertNotIn("--model", first)
+        self.assertEqual(resumed[-5:], ["--session", "ses_test", "--agent", "devflow-runner", "Continue."])
         self.assertIn("Quota exhausted", result.stdout)
-        self.assertIn("Quota blocked", result.stdout)
-        self.assertIn("Requested work completed.", result.stdout)
-        self.assertEqual(len(self.runs()), 2)
-        self.assertEqual(self.runs()[0]["prompt"], "original scope\n")
-        self.assertIn("Continue the original requested work", self.runs()[1]["prompt"])
-        self.assertEqual(self.state()["phase"], "done")
 
-    def test_live_quota_is_saved_before_cleanup_and_resumes_after_reset(self):
-        self.configure_runs("quota-hang", "success")
-        result = self.run_wrapper("original scope")
-        self.assert_continued_after_quota(result)
-        termination, = [event for event in self.events() if event["kind"] == "signal"]
-        self.assertEqual(termination, {"kind": "signal", "signal": signal.SIGTERM, "phase": "quota"})
-        events = self.events()
-        self.assertLess(events.index(termination), events.index({"kind": "check", "blocked": True}))
+    def test_manual_resume_reuses_session_model_when_no_override_is_given(self):
+        result = self.run_quota("--session", "ses_test")
 
-    def test_successful_intermediate_turn_does_not_end_background_monitoring(self):
-        self.configure_runs("success-then-quota", "success")
-        result = self.run_wrapper("original scope")
-        self.assert_continued_after_quota(result)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        run, = self.runs()
+        self.assertNotIn("--model", run)
+        self.assertEqual(run[-3:], ["--session", "ses_test", "Continue."])
 
-    def test_quota_cli_that_exits_without_cleanup_still_resumes(self):
-        self.configure_runs("quota-exit", "success")
-        result = self.run_wrapper("original scope")
-        self.assert_continued_after_quota(result)
-        self.assertFalse(any(event["kind"] == "signal" for event in self.events()))
+    def test_missing_session_is_rejected_before_running(self):
+        result = self.run_quota("--session", "ses_missing")
 
-    def test_quota_checker_is_recalled_periodically_and_early_reset_resumes_work(self):
-        self.configure_runs("quota-hang", "success")
-        (self.root / "blocked-checks.json").write_text(json.dumps([2, 3, 4]))
-        result = self.run_wrapper("original scope")
-        self.assert_continued_after_quota(result)
-        checks = [event["blocked"] for event in self.events() if event["kind"] == "check"]
-        self.assertEqual(checks, [False, True, True, True, False])
-        quota_waits = [event["seconds"] for event in self.events()
-                       if event["kind"] == "sleep" and event["seconds"] > 2]
-        self.assertEqual(quota_waits, [300, 300, 300])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not found in this workspace", result.stderr)
+        self.assertEqual(self.runs(), [])
 
-    def test_quota_wait_uses_shorter_buffered_reset_deadline(self):
-        self.configure_runs("quota-hang", "success")
-        (self.root / "reset-at").write_text("2026-11-16T17:26:50Z")
-        result = self.run_wrapper("original scope")
-        self.assert_continued_after_quota(result)
-        quota_waits = [event["seconds"] for event in self.events()
-                       if event["kind"] == "sleep" and event["seconds"] > 2]
-        self.assertEqual(quota_waits, [40])
+    def test_explicit_model_and_continuation_prompt_are_supported(self):
+        result = self.run_quota("--session", "ses_test", "--model", "provider/chosen", "Finish checks")
 
-    def test_stale_quota_marker_does_not_terminate_new_work(self):
-        self.configure_runs("stale-quota", blocked=False)
-        stale = {"id": "old-quota", "type": "idle", "outcome": "failed",
-                 "error": {"type": "provider.quota", "message": "Limit reached"}}
-        (self.root / "idle.json").write_text(json.dumps(stale))
-        result = self.run_wrapper("original scope")
-        self.assertNotIn("Quota exhausted", result.stdout)
-        self.assertEqual(len(self.runs()), 1)
-        signals = [event["signal"] for event in self.events() if event["kind"] == "signal"]
-        self.assertEqual(signals, [signal.SIGUSR1])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        run, = self.runs()
+        self.assertEqual(run[-3:], ["--model", "provider/chosen", "Finish checks"])
 
-    def test_monitor_failure_stops_cli_without_retrying(self):
-        self.configure_runs("api-failure", blocked=False)
-        result = self.run_wrapper("original scope", success=False)
-        self.assertIn("Cannot read session outcome", result.stderr)
-        self.assertEqual(len(self.runs()), 1)
-        self.assertTrue(any(event["kind"] == "signal" for event in self.events()))
+    def test_nonquota_error_stops_even_if_pod_exits_successfully(self):
+        result = self.run_quota("Do the work", modes=("failure",))
 
-    def test_nonquota_failure_does_not_retry(self):
-        self.configure_runs("failure-exit", blocked=False)
-        result = self.run_wrapper("original scope", success=False)
+        self.assertNotEqual(result.returncode, 0)
         self.assertIn("Network failed", result.stderr)
         self.assertEqual(len(self.runs()), 1)
 
-    def test_user_interrupt_still_cleans_up_without_retrying(self):
-        self.configure_runs("wrapper-interrupt", blocked=False)
-        result = self.run_wrapper("original scope", success=False)
-        self.assertEqual(result.returncode, 130)
-        self.assertIn("Stopped. Resume with:", result.stderr)
-        self.assertEqual(len(self.runs()), 1)
-        self.assertIn({"kind": "interrupt"}, self.events())
-        self.assertTrue(any(event["kind"] == "signal" for event in self.events()))
+    def test_quota_disagreement_does_not_retry(self):
+        (self.root / "available").touch()
+        result = self.run_quota("Do the work", modes=("quota",))
 
-    def test_live_quota_disagreement_stops_after_cleanup(self):
-        self.configure_runs("quota-hang", blocked=False)
-        result = self.run_wrapper("original scope", success=False)
-        self.assertIn("quota failure contradicts checker", result.stderr)
-        self.assertEqual(self.state()["phase"], "quota")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("checker reports available quota", result.stderr)
         self.assertEqual(len(self.runs()), 1)
 
-    def test_unresponsive_cli_cleanup_is_bounded_before_quota_wait(self):
-        self.configure_runs("quota-ignore-term", "success")
-        result = self.run_wrapper("original scope")
-        self.assert_continued_after_quota(result)
-        cleanup_waits = [event for event in self.events()
-                         if event["kind"] == "sleep" and event["seconds"] == 1]
-        self.assertEqual(len(cleanup_waits), 30)
+    def test_interrupt_stops_pod_and_reports_session(self):
+        (self.root / "modes").write_text(json.dumps(["interrupt"]))
+        with subprocess.Popen(
+            [RUNNER, "Do the work"], cwd=self.root, env=self.env, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        ) as runner:
+            self.assertIn("Session: ses_test", runner.stdout.readline())
+            runner.send_signal(signal.SIGINT)
+            _, stderr = runner.communicate(timeout=8)
 
-
-if __name__ == "__main__":
-    unittest.main()
+        self.assertEqual(runner.returncode, 130, stderr)
+        self.assertIn("Resume with --session ses_test", stderr)
+        self.assertTrue((self.root / "terminated").exists())

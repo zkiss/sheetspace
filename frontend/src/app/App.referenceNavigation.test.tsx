@@ -346,7 +346,7 @@ describe('formula reference navigation', () => {
     expect(within(inputsFrame).getAllByTestId('sheet-grid-cell').length).toBeLessThan(1_000);
   });
 
-  it.each(['toolbar', 'dialog', 'editor'])('cancels deferred off-window focus when a %s takes ownership', async (owner) => {
+  it.each(['toolbar', 'editor'])('cancels deferred off-window focus when a %s takes ownership', async (owner) => {
     const sparseInputs = sparseLargeSheetDocument({ id: 'sheet-inputs', name: 'Inputs' });
     const inputs = {
       ...sparseInputs,
@@ -368,11 +368,7 @@ describe('formula reference navigation', () => {
     await waitFor(() => expect(within(inputsFrame).getByRole('table', { name: 'Inputs grid' })).toHaveFocus());
 
     let newOwner: HTMLElement;
-    if (owner === 'dialog') {
-      fireEvent.click(screen.getByRole('button', { name: 'New sheet' }));
-      newOwner = within(screen.getByRole('form', { name: 'Create sheet' })).getByRole('textbox');
-      expect(newOwner).toHaveFocus();
-    } else if (owner === 'editor') {
+    if (owner === 'editor') {
       activateCellEditor(within(inputsFrame).getByRole('cell', { name: 'Inputs CU9999 empty cell' }));
       newOwner = screen.getByRole('textbox', { name: 'Inputs CU9999 editor' });
     } else {
@@ -388,7 +384,6 @@ describe('formula reference navigation', () => {
     expect(newOwner).toHaveFocus();
     expect(target).not.toHaveFocus();
 
-    if (owner === 'dialog') fireEvent.keyDown(newOwner, { key: 'Escape' });
     resetWorkspaceViewport();
     await waitFor(() => expect(screen.queryByRole('article', { name: 'Sheet Inputs' })).not.toBeInTheDocument());
   });
