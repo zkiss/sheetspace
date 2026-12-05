@@ -5,9 +5,16 @@ script_dir="$(CDPATH= cd "$(dirname "$0")" && pwd -P)" || exit 1
 repo_root="$(git -C "$script_dir" rev-parse --show-toplevel)" || exit 1
 gradle_root="${GRADLE_USER_HOME:-$HOME/.gradle}"
 
-log="$(mktemp "${TMPDIR:-/tmp}/codex-implement.XXXXXX.jsonl")"
-last="$(mktemp "${TMPDIR:-/tmp}/codex-implement.XXXXXX.last")"
-error="$(mktemp "${TMPDIR:-/tmp}/codex-implement.XXXXXX.error")"
+temp_dir="${TMPDIR:-/tmp}"
+log="$(mktemp "$temp_dir/codex-implement.XXXXXX.jsonl")" || exit 1
+last="$(mktemp "$temp_dir/codex-implement.XXXXXX.last")" || {
+  rm -f "$log"
+  exit 1
+}
+error="$(mktemp "$temp_dir/codex-implement.XXXXXX.error")" || {
+  rm -f "$log" "$last"
+  exit 1
+}
 
 cleanup() {
   rm -f "$log" "$last" "$error"

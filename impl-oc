@@ -5,19 +5,28 @@ script_dir="$(CDPATH= cd "$(dirname "$0")" && pwd -P)" || exit 1
 repo_root="$(git -C "$script_dir" rev-parse --show-toplevel)" || exit 1
 cd "$repo_root" || exit 1
 
-if ratchet status 2>/dev/null | head -n 1 | grep -q '^INCOMPLETE'; then
-  prompt='Continue loop. Caveman ultra.'
-else
+ratchet_state="$(ratchet status 2>/dev/null | sed -n '1p')"
+
+case "$ratchet_state" in
+  INCOMPLETE*)
+    prompt='Continue loop. Caveman ultra.'
+    ;;
+  *)
   prompt='Do next bead. Subagents allowed. Caveman ultra.'
-fi
+    ;;
+esac
 
 opencode run --agent devflow-runner "$prompt"
 oc_status=$?
 
-if ratchet status 2>/dev/null | head -n 1 | grep -q '^COMPLETE'; then
-  printf 'Loop finished.\n'
-  exit 0
-fi
+ratchet_state="$(ratchet status 2>/dev/null | sed -n '1p')"
+
+case "$ratchet_state" in
+  COMPLETE*)
+    printf 'Loop finished.\n'
+    exit 0
+    ;;
+esac
 
 printf 'Loop unfinished.\n' >&2
 if [ "$oc_status" -ne 0 ]; then
