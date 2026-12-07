@@ -38,14 +38,11 @@ Write test function bodies so they read like English sentences describing the se
 
 ### Test scope and cost
 
-- Choose tests based on the confidence they add relative to their execution and maintenance cost. Prefer the cheapest test that provides sufficient confidence in the behaviour under test.
-- Select the test level according to the behaviour and failure modes being verified, not the entry point through which the feature is exposed.
-- Avoid redundant coverage within and across test levels. Repeat coverage at a higher level only when it addresses a distinct, meaningful failure mode.
-- Use representative scenarios for expensive tests. Cover variations, edge cases and combinations at cheaper levels wherever practical.
-- Minimise test setup, fixture size, rendered scope and interaction sequences to what is necessary to prove the intended behaviour.
-- Consider existing coverage before adding tests. Extend, replace or consolidate existing tests where this provides equivalent or better assurance at lower cost.
-- Consider the cumulative execution cost of the test suite. Broader or more expensive tests must provide meaningful additional assurance that cheaper alternatives cannot reasonably provide.
-- Review unnecessarily expensive or redundant tests encountered during feature work and simplify them where practical without weakening meaningful coverage.
+- Choose the cheapest test level and scope that provide sufficient confidence in the behavior and relevant failure modes. Consider both execution and maintenance costs.
+- Avoid redundant coverage within and across test levels. Higher-level tests must provide meaningful additional assurance.
+- Use representative scenarios for expensive tests. Cover variations, edge cases, and combinations at cheaper levels wherever practical.
+- Minimize test setup, fixture size, rendered scope, and interaction sequences to what is necessary to prove the intended behavior.
+- Consider existing coverage and cumulative suite cost when adding or modifying tests. Prefer extending, replacing, consolidating, or simplifying tests where this preserves meaningful regression protection at lower cost.
 
 ### Unit and integration tests
 
