@@ -36,6 +36,17 @@ Follow these rules for all coding and testing work in Sheetspace. Repository wor
 
 Write test function bodies so they read like English sentences describing the setup, action, and expected outcome. Extract setup or assertion logic into clearly named helpers when it obscures that narrative, keeping the behavior under test visible in the test body.
 
+### Test scope and cost
+
+- Choose tests based on the confidence they add relative to their execution and maintenance cost. Prefer the cheapest test that provides sufficient confidence in the behaviour under test.
+- Select the test level according to the behaviour and failure modes being verified, not the entry point through which the feature is exposed.
+- Avoid redundant coverage within and across test levels. Repeat coverage at a higher level only when it addresses a distinct, meaningful failure mode.
+- Use representative scenarios for expensive tests. Cover variations, edge cases and combinations at cheaper levels wherever practical.
+- Minimise test setup, fixture size, rendered scope and interaction sequences to what is necessary to prove the intended behaviour.
+- Consider existing coverage before adding tests. Extend, replace or consolidate existing tests where this provides equivalent or better assurance at lower cost.
+- Consider the cumulative execution cost of the test suite. Broader or more expensive tests must provide meaningful additional assurance that cheaper alternatives cannot reasonably provide.
+- Review unnecessarily expensive or redundant tests encountered during feature work and simplify them where practical without weakening meaningful coverage.
+
 ### Unit and integration tests
 
 - Prefer fast, isolated unit tests at the lowest practical level. Cover functional rules extensively, including edge cases, error paths, and interactions between rules.
