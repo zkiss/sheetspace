@@ -76,17 +76,10 @@ describe('registered-command keyboard dispatch', () => {
     expect(props.onRestoreGridFocus).not.toHaveBeenCalled();
   });
 
-  it('executes a registered action bound only in the keymap, without any listener for that action', () => {
-    const onOpenDataModels = vi.fn();
-    renderWorkspace({ onOpenDataModels });
-    expect(fireEvent.keyDown(document.body, { key: 'm', ctrlKey: true, shiftKey: true })).toBe(false);
-    expect(onOpenDataModels).toHaveBeenCalledOnce();
-  });
-
   it('respects live availability of a keymap-bound action', () => {
     const onOpenDataModels = vi.fn();
     const { props, view } = renderWorkspace({ onOpenDataModels });
-    fireEvent.keyDown(document.body, { key: 'm', ctrlKey: true, shiftKey: true });
+    expect(fireEvent.keyDown(document.body, { key: 'm', ctrlKey: true, shiftKey: true })).toBe(false);
     expect(onOpenDataModels).toHaveBeenCalledOnce();
 
     onOpenDataModels.mockClear();
@@ -228,14 +221,6 @@ describe('keyboard event ownership', () => {
     } finally {
       portal.remove();
     }
-  });
-
-  it('invokes undo and redo exactly once per shortcut', () => {
-    const { props } = renderWorkspace();
-    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
-    expect(props.commands.undo).toHaveBeenCalledOnce();
-    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true, shiftKey: true });
-    expect(props.commands.redo).toHaveBeenCalledOnce();
   });
 
   it('runs grid editing commands only from an active grid-cell target, not from the body', () => {

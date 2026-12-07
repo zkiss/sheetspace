@@ -56,6 +56,7 @@ it.each(['light', 'heavy'])('dismisses completion then the %s editor in order', 
   expect(screen.getByRole('region', { name: 'Formula body editor' })).toHaveAttribute('data-editor-mode', mode);
   escape(input);
   if (mode === 'heavy') {
+    expect(screen.getByRole('region', { name: 'Formula body editor' })).toHaveAttribute('data-editor-mode', 'light');
     expectDraft();
     escape(input);
   }

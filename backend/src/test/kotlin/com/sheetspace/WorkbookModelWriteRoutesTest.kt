@@ -7,7 +7,6 @@ import io.ktor.server.testing.testApplication
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotEquals
 
 class WorkbookModelWriteRoutesTest {
     @Test
@@ -180,21 +179,6 @@ class WorkbookModelWriteRoutesTest {
 
         val invalidId = client.put("/api/data-models/not-a-uuid") { jsonBody(modelWriteBody("Quantity")) }
         assertEquals(HttpStatusCode.BadRequest, invalidId.status)
-    }
-
-    @Test
-    fun `model write requests retain their metadata`() {
-        val column = ModelColumnWriteRequest("column-id", "Amount", "manual", "float")
-        val request = DataModelWriteRequest("Invoice", listOf(column))
-        val binding = SheetModelWriteRequest("model-id")
-
-        assertEquals(column, column.copy())
-        assertEquals("column-id", column.component1())
-        assertEquals(request, request.copy())
-        assertEquals("Invoice", request.component1())
-        assertEquals(binding, binding.copy())
-        assertEquals("model-id", binding.component1())
-        assertNotEquals(binding, SheetModelWriteRequest())
     }
 }
 

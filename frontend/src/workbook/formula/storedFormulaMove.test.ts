@@ -54,7 +54,11 @@ describe('stored formula move', () => {
   });
 
   it('retains stable open range membership restrictions', () => {
-    expect(moveStoredFormula(prepare('=SUM(@A[1]:B)'), workbook, source.id, source.id, [mapping('B2', 'C2')])).toEqual({ ok: false, reason: 'unrepresentable-range' });
+    const content = prepare('=SUM(@A[1]:B)');
+    for (const [from, to] of [['A3', 'C3'], ['B2', 'C2']] as const) {
+      expect(moveStoredFormula(content, workbook, source.id, source.id, [mapping(from, to)]))
+        .toEqual({ ok: false, reason: 'unrepresentable-range' });
+    }
   });
 
   it('retains a positional start and open end during formula relocation', () => {

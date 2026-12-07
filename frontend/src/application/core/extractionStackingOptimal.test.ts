@@ -34,9 +34,14 @@ function minimumChanges(old: number[], source: number) {
 describe('optimal extraction stacking', () => {
   it('leaves higher tied neighbors and an unrelated frame unchanged when the target can tie the source', () => {
     const sheets = [1, 2, 2, 4].map((z, i) => sheet(`s${i}`, z));
-    const result = insertExtractionStacking(workbookWithSheets(sheets), 's0', sheet('target', 99));
-    expect(sheets.map(({ id }) => result.documents[id]!.frame.zIndex)).toEqual([1, 2, 2, 4]);
-    expect(result.documents.target!.frame.zIndex).toBe(1);
+    const workbook = workbookWithSheets(sheets);
+    for (const initialTargetZ of [1, 99]) {
+      const result = insertExtractionStacking(workbook, 's0', sheet('target', initialTargetZ));
+      const ids = result.manifest.sheetIds;
+      const values = ids.map((id) => result.documents[id]!.frame.zIndex);
+      expect(values).toEqual([1, 2, 2, 4, 1]);
+      expect(effective(ids, values)).toEqual(['s0', 'target', 's1', 's2', 's3']);
+    }
   });
 
   it('minimizes changed frames against an independent exhaustive oracle', () => {
@@ -57,7 +62,7 @@ describe('optimal extraction stacking', () => {
   });
 
   it.each([
-    [[1, 2, 2, 4], 0], [[2147483647, 2147483647, 2147483646], 0],
+    [[2147483647, 2147483647, 2147483646], 0],
     [[1, 1, 2], 0], [[2147483647], 0], [[3, 1, 2], 1],
   ])('preserves effective order and bounds for %s', (old, source) => {
     const sheets = old.map((z, i) => sheet(`s${i}`, z));

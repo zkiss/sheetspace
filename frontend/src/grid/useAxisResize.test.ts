@@ -177,13 +177,13 @@ describe('useAxisResize sessions', () => {
     expect(handle.setPointerCapture).not.toHaveBeenCalled();
   });
 
-  it.each(['pointer cancel', 'lost capture', 'Escape', 'blur'] as const)('cancels without committing on %s', (interruption) => {
+  it.each(['pointer interruption', 'Escape', 'blur'] as const)('cancels without committing on %s', (interruption) => {
     const commit = vi.fn(), handle = mountedHandle();
     const hook = renderHook(() => useAxisResize({ sheet, commit }));
     act(() => { hook.result.current.start(event(handle), 'row', row, 26.4); hook.result.current.move(event(handle, { clientY: 60 })); });
     expect(hook.result.current.preview).toMatchObject({ axis: 'row', size: 76.4 });
     act(() => {
-      if (interruption === 'pointer cancel' || interruption === 'lost capture') hook.result.current.interrupt(event(handle));
+      if (interruption === 'pointer interruption') hook.result.current.interrupt(event(handle));
       else if (interruption === 'Escape') window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
       else if (interruption === 'blur') window.dispatchEvent(new Event('blur'));
       hook.result.current.stop(event(handle, { clientY: 60 })); });

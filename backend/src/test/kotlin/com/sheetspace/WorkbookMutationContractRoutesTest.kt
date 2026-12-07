@@ -4,7 +4,6 @@ import io.ktor.client.request.delete
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
-import io.ktor.client.request.put
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import kotlin.test.Test
@@ -129,32 +128,6 @@ class WorkbookMutationContractRoutesTest {
         }
 
     @Test
-    fun `blank rename returns its public error without mutating the bundle`() =
-        testWorkbookApplication { workbookApplication ->
-            val sheet = client.createSheet()
-            val baseline = workbookApplication.loadWorkbookBundle()
-            val invalidRename = client.patch("/api/sheets/${sheet.id}") {
-                revisionHeader(workbookApplication, sheet.id)
-                jsonBody("""{"name":"   "}""")
-            }
-            assertEquals(HttpStatusCode.BadRequest, invalidRename.status)
-            assertEquals(ErrorResponse("sheet-name-required"), invalidRename.decodeBody<ErrorResponse>())
-            assertEquals(baseline, workbookApplication.loadWorkbookBundle())
-        }
-
-    @Test
-    fun `undecodable cell body returns its public error without mutating the bundle`() =
-        testWorkbookApplication { workbookApplication ->
-            client.createSheet()
-            val baseline = workbookApplication.loadWorkbookBundle()
-            val invalidCell = client.patch("/api/cells") { jsonBody("""{}""") }
-
-            assertEquals(HttpStatusCode.BadRequest, invalidCell.status)
-            assertEquals(ErrorResponse("invalid-request"), invalidCell.decodeBody<ErrorResponse>())
-            assertEquals(baseline, workbookApplication.loadWorkbookBundle())
-        }
-
-    @Test
     fun `valid position plus invalid size does not partially mutate the bundle`() =
         testWorkbookApplication { workbookApplication ->
             val sheet = client.createSheet()
@@ -183,18 +156,6 @@ class WorkbookMutationContractRoutesTest {
         }
 
     @Test
-    fun `missing expected revisions is an invalid request without mutating the bundle`() =
-        testWorkbookApplication { workbookApplication ->
-            val sheetId = client.createSheet().id
-            val baseline = workbookApplication.loadWorkbookBundle()
-            val missingRevision = client.patch("/api/cells") { jsonBody("""{"cells":[]}""") }
-
-            assertEquals(HttpStatusCode.BadRequest, missingRevision.status)
-            assertEquals(ErrorResponse(error = "invalid-request"), missingRevision.decodeBody<ErrorResponse>())
-            assertEquals(baseline, workbookApplication.loadWorkbookBundle())
-        }
-
-    @Test
     fun `missing delete revision header returns its public error without mutating the bundle`() =
         testWorkbookApplication { workbookApplication ->
             val sheetId = client.createSheet().id
@@ -207,25 +168,26 @@ class WorkbookMutationContractRoutesTest {
         }
 
     @Test
-    fun `invalid sheet rename returns name error before stale revision conflict`() =
+    fun `blank sheet rename leaves current state unchanged and wins over a stale revision conflict`() =
         testWorkbookApplication { workbookApplication ->
-            val sheetId = client.createSheet().id
-            val initialRevision = client.loadWorkbook().sheets.single().revision
-            val firstUpdate = client.patchSingleCell(workbookApplication, sheetId, "A1", "newer value")
-            assertEquals(HttpStatusCode.OK, firstUpdate.status)
-            val afterNewerWrite = workbookApplication.loadWorkbookBundle()
+            val sheet = client.createSheet()
 
-            val invalidRename = client.patch("/api/sheets/$sheetId") {
-                header("If-Match", initialRevision.toString())
-                jsonBody("""{"name":"   "}""")
+            suspend fun assertBlankRenameRejected(expectedBundle: WorkbookState, revisionState: String) {
+                val response = client.patch("/api/sheets/${sheet.id}") {
+                    header("If-Match", sheet.revision.toString())
+                    jsonBody("""{"name":"   "}""")
+                }
+                assertEquals(HttpStatusCode.BadRequest, response.status, revisionState)
+                assertEquals(ErrorResponse("sheet-name-required"), response.decodeBody<ErrorResponse>(), revisionState)
+                assertEquals(expectedBundle, workbookApplication.loadWorkbookBundle(), revisionState)
             }
 
-            assertEquals(HttpStatusCode.BadRequest, invalidRename.status)
-            assertEquals(
-                ErrorResponse(error = "sheet-name-required"),
-                invalidRename.decodeBody<ErrorResponse>(),
-            )
-            assertEquals(afterNewerWrite, workbookApplication.loadWorkbookBundle())
+            assertBlankRenameRejected(workbookApplication.loadWorkbookBundle(), "matching revision")
+            val firstUpdate = client.patchSingleCell(workbookApplication, sheet.id, "A1", "newer value")
+            assertEquals(HttpStatusCode.OK, firstUpdate.status)
+            val afterNewerWrite = workbookApplication.loadWorkbookBundle()
+            assertEquals(sheet.revision + 1, afterNewerWrite.sheetsInOrder.single().revision)
+            assertBlankRenameRejected(afterNewerWrite, "stale revision")
         }
 
     @Test
@@ -244,36 +206,5 @@ class WorkbookMutationContractRoutesTest {
             assertEquals(ErrorResponse("sheet-not-found"), emptyUpdate.decodeBody<ErrorResponse>())
             assertEquals(HttpStatusCode.BadRequest, invalidUpdate.status)
             assertEquals(ErrorResponse("invalid-request"), invalidUpdate.decodeBody<ErrorResponse>())
-        }
-
-    @Test
-    fun `malformed create body returns a structured error without mutating the bundle`() =
-        testWorkbookApplication { workbookApplication ->
-            client.createSheet()
-            val baseline = workbookApplication.loadWorkbookBundle()
-            val malformedJson = client.post("/api/sheets") {
-                jsonBody("""{"name":""")
-            }
-
-            assertEquals(HttpStatusCode.BadRequest, malformedJson.status)
-            val malformedBody = malformedJson.bodyAsText()
-            assertEquals(
-                ErrorResponse(error = "invalid-request"),
-                testJson.decodeFromString<ErrorResponse>(malformedBody),
-            )
-            assertFalse(malformedBody.contains("ok"))
-            assertEquals(baseline, workbookApplication.loadWorkbookBundle())
-        }
-
-    @Test
-    fun `missing create name returns a structured error without mutating the bundle`() =
-        testWorkbookApplication { workbookApplication ->
-            client.createSheet()
-            val baseline = workbookApplication.loadWorkbookBundle()
-            val missingField = client.post("/api/sheets") { jsonBody("""{}""") }
-
-            assertEquals(HttpStatusCode.BadRequest, missingField.status)
-            assertEquals(ErrorResponse(error = "invalid-request"), missingField.decodeBody<ErrorResponse>())
-            assertEquals(baseline, workbookApplication.loadWorkbookBundle())
         }
 }

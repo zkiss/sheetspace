@@ -97,30 +97,6 @@ describe('formula parser', () => {
     expect(formulaRawForDisplay('="sheet-1!A1"', workbook)).toBe('="sheet-1!A1"');
   });
 
-  it('keeps canonical ids in parsed formula references', () => {
-    const { workbook, inputs } = formulaWorkbook();
-    const raw = '=SUM(@sheet-1!A[1], @sheet-3!A[1]:B[2])';
-
-    expect(parseFormula(raw, workbook, inputs)).toMatchObject({
-      kind: 'formula',
-      expression: {
-        arguments: [
-          { kind: 'cell', sheetId: 'sheet-1' },
-          { kind: 'range', sheetId: 'sheet-3' },
-        ],
-      },
-    });
-  });
-
-  it('retains unsupported functions as general call nodes for evaluator dispatch', () => {
-    const { workbook, inputs } = formulaWorkbook();
-
-    expect(parseFormula('=MEDIAN(@A[1]:A[3])', workbook, inputs)).toMatchObject({
-      kind: 'formula',
-      expression: { kind: 'function', functionName: 'MEDIAN' },
-    });
-  });
-
   it('reports malformed unknown function calls as #PARSE! before name resolution', () => {
     const { workbook, inputs } = formulaWorkbook();
 

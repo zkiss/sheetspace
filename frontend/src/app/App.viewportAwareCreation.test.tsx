@@ -1,6 +1,7 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import * as sheetDialogs from './SheetDialogs';
 import { autosaveClient, deferred } from '@test-support/apiClients';
 import { openCellEditor, workspaceSurface } from '@test-support/appScreen';
 import { workspaceRect } from '@test-support/domGeometry';
@@ -11,23 +12,42 @@ import userEvent from '@testing-library/user-event';
 import { panWorkspace, zoomWorkspace, setSheetScale } from '@test-support/workspaceActions';
 import { navigateFirstReference } from '@test-support/referenceNavigation';
 
+afterEach(() => vi.restoreAllMocks());
+
 describe('viewport-aware sheet creation', () => {
-  it.each(['toolbar', 'empty action', 'Shift+N'])('creates only once at the visible center via %s after pan/zoom', async (intent) => {
+  it('opens each empty-workspace creation route and persists the toolbar creation at the visible center', async () => {
+    const createDialog = vi.spyOn(sheetDialogs, 'CreateSheetDialog');
     const apiClient = persistedWorkbookClient();
     render(<App apiClient={apiClient} initialWorkbook={workbookWithLegacyFormulaFixtures([])} />);
     const surface = workspaceSurface();
     surface.getBoundingClientRect = workspaceRect;
     panWorkspace(-120, 60);
     zoomWorkspace('in');
-    if (intent === 'toolbar') fireEvent.click(screen.getByRole('button', { name: 'New sheet' }));
-    else if (intent === 'empty action') fireEvent.click(screen.getByRole('button', { name: 'Create your first sheet' }));
-    else fireEvent.keyDown(document.body, { key: 'N', shiftKey: true });
+    const placement = { position: { x: 520, y: 273.33333333333337 }, viewportScale: 1.2 };
+
+    expect(fireEvent.keyDown(document.body, { key: 'N', shiftKey: true })).toBe(false);
+    const keyboardDialog = expectViewportCreationDialog();
+    expect(createDialog.mock.lastCall?.[0].pendingCreation).toMatchObject(placement);
+    fireEvent.click(within(keyboardDialog).getByRole('button', { name: 'Cancel' }));
+    expect(keyboardDialog).not.toBeInTheDocument();
+    expect(apiClient.createSheet).not.toHaveBeenCalled();
+
+    createDialog.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Create your first sheet' }));
+    const emptyWorkspaceDialog = expectViewportCreationDialog();
+    expect(createDialog.mock.lastCall?.[0].pendingCreation).toMatchObject(placement);
+    fireEvent.click(within(emptyWorkspaceDialog).getByRole('button', { name: 'Cancel' }));
+    expect(emptyWorkspaceDialog).not.toBeInTheDocument();
+    expect(apiClient.createSheet).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'New sheet' }));
+    expectViewportCreationDialog();
     expect(apiClient.createSheet).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Sheet name'), { target: { value: 'Centered' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(apiClient.createSheet).toHaveBeenCalledOnce());
     expect(apiClient.createSheet).toHaveBeenCalledWith(expect.objectContaining({
-      position: { x: 520, y: 273.33333333333337 }, visualScale: 1 / 1.2,
+      position: placement.position, visualScale: 1 / placement.viewportScale,
     }));
     expect(screen.queryByRole('form')).not.toBeInTheDocument();
   });
@@ -184,6 +204,13 @@ describe('viewport-aware sheet creation', () => {
     expect(cellAt(reloadedOutputs, 'A1')).toHaveTextContent('10');
   });
 });
+
+function expectViewportCreationDialog() {
+  const dialog = screen.getByRole('form', { name: 'Create sheet' });
+  expect(within(dialog).getByRole('heading', { name: 'Create sheet at viewport center' })).toBeInTheDocument();
+  expect(within(dialog).getByRole('textbox', { name: 'Sheet name' })).toHaveFocus();
+  return dialog;
+}
 
 function cellAt(frame: HTMLElement, cellKey: string) {
   const cell = frame.querySelector<HTMLElement>(`[data-cell-key="${cellKey}"]`);

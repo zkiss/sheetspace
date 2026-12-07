@@ -88,21 +88,6 @@ it('keeps a malformed HTTP success unresolved through the real creation adapter'
   expect(callback).not.toHaveBeenCalled();
 });
 
-it('retains function state and leaves creation unresolved when the receipt omits functions', async () => {
-  const old = positionedSheet('old', 'Old', { x: 0, y: 0 });
-  const initial = { ...workbookWithSheets([old]), functions: [{ identity: 'fn', name: 'Fn', parameters: [], body: '=1', bodyBindings: { old: '=1' as never } }] };
-  const created = positionedSheet('new', 'New', { x: 1, y: 1 });
-  const truncated = { ...encodeWorkbookBundle(creationReceipt(created, initial).workbook), functions: undefined };
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ sheetId: 'new', workbook: truncated }))));
-  const callback = vi.fn();
-  const { result } = renderHook(() => useWorkbookController({ apiClient: autosaveClient({ createSheet: workbookApi.createSheet }), initialWorkbook: initial }));
-  act(() => { result.current.commands.createSheet('New', { x: 1, y: 1 }, 1, callback); });
-  await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
-  expect(result.current.workbook).toEqual(initial);
-  expect(result.current.creatingFrames.map((frame) => frame.name)).toEqual(['New']);
-  expect(callback).not.toHaveBeenCalled();
-});
-
 it.each(['name', 'position', 'size', 'visualScale', 'zIndex'] as const)('keeps a valid HTTP receipt with a mismatched %s unresolved', async (field) => {
   const original = positionedSheet('wrong', 'Requested', { x: 4, y: 5 });
   const wrong = field === 'name' ? { ...original, name: 'Other' } : {

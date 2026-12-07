@@ -9,9 +9,11 @@ import {
 import { analyzeFormulaSyntax, type FormulaReferenceResolver } from '@workbook/formula/reference';
 
 describe('formula syntax', () => {
-  it.each(['Revenue', '123', 'hello world', '  text\nwith whitespace  '])('preserves ordinary input %j as neutral text without formula errors', (raw) => {
+  it.each(['Revenue', '123', 'hello world', '  text\nwith whitespace  ', 'SUM(A1)'])('preserves ordinary input %j as neutral text without formula errors', (raw) => {
+    const result = { kind: 'not-formula', raw };
+    expect(parseFormula(raw)).toEqual(result);
     expect(parseFormulaSyntax(raw)).toEqual({
-      result: { kind: 'not-formula', raw }, references: [], referenceLexemes: [],
+      result, references: [], referenceLexemes: [],
       tokens: [{ kind: 'text', sourceSpan: { start: 0, end: raw.length } }], diagnostics: [],
     });
   });
@@ -28,6 +30,10 @@ describe('formula syntax', () => {
     expect(parseFormula('=unknown(@A[1])')).toMatchObject({
       kind: 'formula',
       expression: { kind: 'function', functionName: 'UNKNOWN' },
+    });
+    expect(parseFormula('=MEDIAN(@A[1]:A[3])')).toMatchObject({
+      kind: 'formula',
+      expression: { kind: 'function', functionName: 'MEDIAN' },
     });
     expect(parseFormulaForInspection('=unknown(@A[1])')).toMatchObject({
       kind: 'formula',

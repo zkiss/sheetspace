@@ -25,7 +25,7 @@ describe('useWorkbookController sheet creation', () => {
     act(() => { result.current.commands.createSheet('New', { x: 0, y: 0 }, 1, callback); });
     await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
     expect(result.current.workbook).toEqual(initial);
-    expect(result.current.creatingFrames).toHaveLength(1);
+    expect(result.current.creatingFrames.map((frame) => frame.name)).toEqual(['New']);
     expect(callback).not.toHaveBeenCalled();
   });
   it('rejects invalid and reserved names before issuing another create request', () => {

@@ -257,23 +257,6 @@ describe('App model binding workflow', () => {
     await waitFor(() => expect(columnLabels()).toEqual(['Tax', 'Total']));
   });
 
-  it('reports a rejected binding persistence and restores the unbound sheet with its selection', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    const { workbook } = inputsWorkbook();
-    const apiClient = autosaveClient({ admitModelLifecycle: vi.fn().mockRejectedValue(new Error('offline')) });
-    render(<App initialWorkbook={{ ...workbook, dataModels: { invoice: declaredModel } }} apiClient={apiClient} />);
-
-    fireEvent.click(cellAt('A1'));
-    fireEvent.change(modelSelect(), { target: { value: 'invoice' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Bind model' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm bind' }));
-
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('The data model change was not saved.'));
-    expect(screen.queryByLabelText('Bound to Invoice')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Bind model' })).toBeEnabled();
-    expect(cellAt('A1')).toHaveAttribute('aria-selected', 'true');
-  });
-
   it.each(['owned', 'newer selection'] as const)('settles a delayed rejected binding with %s', async (ownership) => {
     const { sheet } = inputsWorkbook();
     const other = positionedSheet('other', 'Other', { x: 500, y: 96 });
@@ -290,8 +273,11 @@ describe('App model binding workflow', () => {
     if (ownership === 'newer selection') fireEvent.click(otherCell);
     await act(async () => { save.reject(new Error('offline')); });
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('The data model change was not saved.'));
-    if (ownership === 'owned') expect(cellAt('A1')).toHaveAttribute('aria-selected', 'true');
-    else {
+    if (ownership === 'owned') {
+      expect(screen.queryByLabelText('Bound to Invoice')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Bind model' })).toBeEnabled();
+      expect(cellAt('A1')).toHaveAttribute('aria-selected', 'true');
+    } else {
       expect(otherCell).toHaveAttribute('aria-selected', 'true');
       expect(cellAt('A1')).not.toHaveAttribute('aria-selected', 'true');
     }

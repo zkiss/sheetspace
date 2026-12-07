@@ -49,33 +49,37 @@ class RecordAdmissionTest {
     }
 
     @Test
-    fun `noncanonical row identity is normalized and retried using original revision and payload`() = withSqliteStore { store ->
-        store.saveWorkbook(workbook())
-        val app = DefaultWorkbookApplication(store)
-        val row = "ABCDEFAB-CDEF-4ABC-8DEF-ABCDEFABCDEF"
-        val before = WorkbookReadTransportAdapter.bundle(store.loadWorkbookBundle())
-        val first = app.admitRecord(sheetId.value, 0, row, mapOf(propertyId to "42"), before)
-        assertEquals(row.lowercase(), first.rowId.value)
-        assertEquals(first.rowId, first.sheet.tabularContent.rows.single())
-        assertEquals(first.sheet, app.admitRecord(sheetId.value, 0, row.lowercase(), mapOf(propertyId to "42"), before).sheet)
-        assertFailsWith<WorkbookApplicationException> { app.admitRecord(sheetId.value, first.sheet.revision, row, mapOf(propertyId to "42"), before) }
-    }
-
-    @Test
-    fun `admission receipt survives reopening the database`() {
+    fun `manual admission normalizes a new row identity and retries only the original command after reopening SQLite`() {
         val directory = Files.createTempDirectory("record-admission")
         val path = directory.resolve("workbook.db")
-        val row = RowId.generate().value
+        val noncanonicalRow = "ABCDEFAB-CDEF-4ABC-8DEF-ABCDEFABCDEF"
+        val row = RowId("abcdefab-cdef-4abc-8def-abcdefabcdef")
         val original = workbook()
         val before = WorkbookReadTransportAdapter.bundle(original)
+        val values = mapOf(propertyId to "42")
         try {
-            SqliteWorkbookStore(path).use { store ->
+            val committed = SqliteWorkbookStore(path).use { store ->
                 store.saveWorkbook(original)
-                DefaultWorkbookApplication(store).admitRecord(sheetId.value, 0, row, mapOf(propertyId to "42"), before)
+                val result = DefaultWorkbookApplication(store).admitRecord(sheetId.value, 0, noncanonicalRow, values, before)
+                assertEquals(row, result.rowId)
+                assertEquals(listOf(row), result.sheet.tabularContent.rows)
+                assertEquals("42", result.sheet.tabularContent.cells["A1"])
+                assertEquals(result.workbook, store.loadWorkbookBundle())
+                result
             }
+
             SqliteWorkbookStore(path).use { store ->
-                val result = DefaultWorkbookApplication(store).admitRecord(sheetId.value, 0, row, mapOf(propertyId to "42"), before)
-                assertEquals(listOf(RowId(row)), result.sheet.tabularContent.rows)
+                val app = DefaultWorkbookApplication(store)
+                val retried = app.admitRecord(sheetId.value, 0, row.value, values, before)
+                assertEquals(committed.copy(alreadyCommitted = true), retried)
+                assertEquals(committed.workbook, store.loadWorkbookBundle())
+                assertEquals(1, admissionReceipts(store))
+
+                assertFailsWith<WorkbookApplicationException> {
+                    app.admitRecord(sheetId.value, committed.sheet.revision, noncanonicalRow, values, before)
+                }
+                assertEquals(committed.workbook, store.loadWorkbookBundle())
+                assertEquals(1, admissionReceipts(store))
             }
         } finally {
             directory.toFile().deleteRecursively()

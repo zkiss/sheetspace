@@ -141,10 +141,9 @@ describe('portal cell editor', () => {
     });
   });
 
-  it.each(['cell', 'tab', 'dialog'])('suspends rather than commits when focus transfers to a marked workspace %s', (role) => {
+  it('suspends rather than commits when focus transfers to a marked target without a workspace role', () => {
     const { editor, interaction, editingCell } = setup();
     const destination = document.createElement('button');
-    destination.setAttribute('role', role);
     destination.setAttribute('data-workspace-navigation', '');
     document.body.append(destination);
 

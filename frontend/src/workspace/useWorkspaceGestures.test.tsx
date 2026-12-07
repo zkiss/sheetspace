@@ -98,11 +98,14 @@ describe('workspace wheel and gesture routing', () => {
     draw.mockRestore();
   });
 
-  it.each([[0, 32, 0], [1, 0, 3], [2, 0.04, 0.08]])('keeps ordinary mode %s scrolling inert on the background', (deltaMode, deltaX, deltaY) => {
+  it('keeps ordinary pixel, line and page wheel input inert on the background', () => {
     const { surface, state } = setup();
-    expect(wheel(surface, { deltaMode, deltaX, deltaY }).defaultPrevented).toBe(true);
-    expect(state().viewport).toEqual({ x: 0, y: 0, scale: 1 });
-    expect(state().navigationInterrupted).toBe(false);
+    for (const [deltaMode, deltaX, deltaY] of [[0, 32, 0], [1, 0, 3], [2, 0.04, 0.08]]) {
+      const wheelMode = `wheel deltaMode ${deltaMode}`;
+      expect(wheel(surface, { deltaMode, deltaX, deltaY }).defaultPrevented, wheelMode).toBe(true);
+      expect(state().viewport, wheelMode).toEqual({ x: 0, y: 0, scale: 1 });
+      expect(state().navigationInterrupted, wheelMode).toBe(false);
+    }
   });
 
   it('leaves ordinary grid, editor and control wheel defaults alone, including grid edges', () => {

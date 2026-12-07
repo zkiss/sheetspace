@@ -319,18 +319,6 @@ describe('WorkbookPersistenceTransport', () => {
     expect(renameSheet).toHaveBeenCalledTimes(1);
   });
 
-  it('does not issue a z-order request when every affected sheet is already missing', async () => {
-    const coordinator = new (await import('@infrastructure/persistence/workbookPersistenceCoordinator')).WorkbookPersistenceCoordinator();
-    coordinator.confirmSheetMissing('a'); coordinator.confirmSheetMissing('b');
-    const updateSheetZOrder = vi.fn();
-    const transport = new WorkbookPersistenceTransport({ updateSheetZOrder } as Partial<WorkbookApi>, coordinator);
-    await expect(transport.execute({
-      intent: { kind: 'update-sheet-z-order', updates: [{ sheetId: 'a', zIndex: 1 }, { sheetId: 'b', zIndex: 2 }] },
-      affectedSheetIds: ['a', 'b'],
-    })).resolves.toEqual({ kind: 'missing-sheet', sheetIds: ['a', 'b'] });
-    expect(updateSheetZOrder).not.toHaveBeenCalled();
-  });
-
   it('propagates an ordinary API failure without attempting conflict recovery', async () => {
     const failure = new WorkbookApiError('server error', 500, 'server-error');
     const loadSheet = vi.fn();

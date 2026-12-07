@@ -17,7 +17,9 @@ describe('cell input modes', () => {
   it.each(['"hello"', '@date:bad', '@datetime:bad', '@date:2024-02-29'])('escapes untrusted storage spelling %s', (text) => {
     const result = prepare(text, 'auto');
     expect(result.ok).toBe(true);
-    if (result.ok) expect(openCellInput(result.raw, workbook, sheet.id)).toEqual({ text, mode: 'text' });
+    if (!result.ok) return;
+    if (text === '@date:2024-02-29') expect(result.raw).toBe('"@date:2024-02-29"');
+    expect(openCellInput(result.raw, workbook, sheet.id)).toEqual({ text, mode: 'text' });
   });
   it.each([
     ['2024/02/29', 'auto', '@date:2024-02-29'],
@@ -25,7 +27,6 @@ describe('cell input modes', () => {
     ['03/04/2026', 'auto', '03/04/2026'],
     ['2024-02-29', 'text', '"2024-02-29"'],
     ['=1+2', 'text', '"=1+2"'],
-    ['@date:2024-02-29', 'auto', '"@date:2024-02-29"'],
     ['', 'date', ''],
   ] as const)('prepares %s as %s', (text, mode, raw) => {
     expect(prepare(text, mode)).toEqual({ ok: true, raw });

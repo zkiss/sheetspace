@@ -9,8 +9,9 @@ import type { SparseFormattingMetrics } from './formattingSummarySparse';
 afterEach(() => vi.restoreAllMocks());
 
 describe.each([{ R: 20, C: 20 }, { R: 100, C: 100 }, { R: 10_000, C: 100 }])('sparse counters on $R x $C axes', ({ R, C }) => {
+  const recordCases = [{ count: 0, properties: 5 }, ...[1, 10].flatMap((count) => [{ count, properties: 5 }, { count, properties: 1 }])];
   for (const mode of ['cells', 'rows', 'columns'] as const) {
-    it.each([0, 1, 10].flatMap((count) => [{ count, properties: 5 }, { count, properties: 1 }]))(`${mode}: $count records with $properties properties (blank, late, sparse)`, ({ count, properties }) => {
+    it.each(recordCases)(`${mode}: $count records with $properties properties (blank, late, sparse)`, ({ count, properties }) => {
       const { selection } = formattingFixture(mode, R, C, mode === 'columns' ? 1 : mode === 'rows' ? 2 : R, mode === 'rows' ? 1 : mode === 'columns' ? 2 : C);
       const source = emptySheetFormatOverrides();
       const a = selection.effectiveRowEnd - selection.effectiveRowStart + 1;

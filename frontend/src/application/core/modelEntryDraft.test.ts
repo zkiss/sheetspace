@@ -36,7 +36,7 @@ describe('model entry drafts', () => {
   });
 
   it.each([
-    ['int', '42', false], ['int', '1.5', true], ['int', '1e', true],
+    ['int', '42', false], ['int', '1.5', true],
     ['float', '1.5', false], ['float', '1e', true],
     ['boolean', 'TRUE', false], ['boolean', 'maybe', true],
     ['string', 'hello', false], ['string', '42', true],

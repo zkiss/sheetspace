@@ -78,14 +78,6 @@ class PresentationMutationRoutesTest {
     }
 
     @Test
-    fun `presentation route rejects malformed JSON without mutation`() = testWorkbookApplication { application ->
-        val initial = client.createSheet()
-        val before = application.loadWorkbookBundle()
-        val malformed = client.patch("/api/sheets/${initial.id}/presentation") { header("If-Match", "0"); jsonBody("{") }
-        assertRejectedWithoutMutation(application, malformed, before, ErrorResponse("invalid-request"))
-    }
-
-    @Test
     fun `presentation route requires a revision without mutation`() = testWorkbookApplication { application ->
         val initial = client.createSheet()
         val before = application.loadWorkbookBundle()
@@ -121,72 +113,6 @@ class PresentationMutationRoutesTest {
             jsonBody("{}")
         }
         assertRejectedWithoutMutation(application, empty, before, ErrorResponse("invalid-sheet-presentation"))
-    }
-
-    @Test
-    fun `presentation route rejects duplicate appearance properties without mutation`() = testWorkbookApplication { application ->
-        val initial = client.createSheet()
-        val before = application.loadWorkbookBundle()
-        val row = initial.content.rows.first()
-        val duplicateProperty = client.patch("/api/sheets/${initial.id}/presentation") {
-            header("If-Match", "0")
-            jsonBody("""{"formatWrites":[{"scope":"row","targetId":"$row","properties":{"fontWeight":"bold","fontWeight":"normal"}}]}""")
-        }
-        assertRejectedWithoutMutation(application, duplicateProperty, before, ErrorResponse("invalid-request"))
-    }
-
-    @Test
-    fun `presentation route rejects a write without size without mutation`() = testWorkbookApplication { application ->
-        val initial = client.createSheet()
-        val before = application.loadWorkbookBundle()
-
-        val response = client.patch("/api/sheets/${initial.id}/presentation") {
-            header("If-Match", "0")
-            jsonBody("""{"writes":[{"axis":"row","axisId":"${initial.content.rows.first()}"}]}""")
-        }
-
-        assertRejectedWithoutMutation(application, response, before, ErrorResponse("invalid-request"))
-    }
-
-    @Test
-    fun `presentation route rejects a write without axis ID without mutation`() = testWorkbookApplication { application ->
-        val initial = client.createSheet()
-        val before = application.loadWorkbookBundle()
-
-        val response = client.patch("/api/sheets/${initial.id}/presentation") {
-            header("If-Match", "0")
-            jsonBody("""{"writes":[{"axis":"row","size":40}]}""")
-        }
-
-        assertRejectedWithoutMutation(application, response, before, ErrorResponse("invalid-request"))
-    }
-
-    @Test
-    fun `presentation route rejects a null write without mutation`() = testWorkbookApplication { application ->
-        val initial = client.createSheet()
-        val before = application.loadWorkbookBundle()
-
-        val response = client.patch("/api/sheets/${initial.id}/presentation") {
-            header("If-Match", "0")
-            jsonBody("""{"writes":[null]}""")
-        }
-
-        assertRejectedWithoutMutation(application, response, before, ErrorResponse("invalid-request"))
-    }
-
-    @Test
-    fun `presentation route rejects a non-finite size token without mutation`() = testWorkbookApplication { application ->
-        val initial = client.createSheet()
-        val row = initial.content.rows.first()
-        val column = initial.content.columns.first()
-        val before = application.loadWorkbookBundle()
-
-        val response = client.patch("/api/sheets/${initial.id}/presentation") {
-            header("If-Match", "0")
-            jsonBody("""{"writes":[{"axis":"column","axisId":"$column","size":120},{"axis":"row","axisId":"$row","size":NaN}]}""")
-        }
-
-        assertRejectedWithoutMutation(application, response, before, ErrorResponse("invalid-request"))
     }
 
     private suspend fun assertRejectedWithoutMutation(

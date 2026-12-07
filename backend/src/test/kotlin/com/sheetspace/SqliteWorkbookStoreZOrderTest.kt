@@ -34,18 +34,6 @@ class SqliteWorkbookStoreZOrderTest {
     }
 
     @Test
-    fun `z order writes reject a stale revision without persisting`() = withSqliteStore { store ->
-        val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
-        val conflict = assertRejectedWithoutPersisting<SheetRevisionConflict>(store) {
-            store.updateSheetZOrder(listOf(SheetZOrderWrite(ExpectedSheetRevision(TEST_SHEET_1, 1), 1)))
-        }
-        assertEquals(TEST_SHEET_1, conflict.sheetId)
-        assertEquals(1, conflict.expectedRevision)
-        assertEquals(0, conflict.actualRevision)
-    }
-
-    @Test
     fun `z-order write updates all affected revisions in one transaction`() = withSqliteStore { store ->
         store.saveWorkbook(
             testWorkbookOf(
@@ -68,7 +56,7 @@ class SqliteWorkbookStoreZOrderTest {
     }
 
     @Test
-    fun `stale affected revision rolls back every z-order write`() = withSqliteStore { store ->
+    fun `older and newer revision mismatches both leave z-order unchanged`() = withSqliteStore { store ->
         store.saveWorkbook(
             testWorkbookOf(
                 testDocument(TEST_SHEET_1, "Inputs", FrameState(zIndex = 1)),
@@ -81,7 +69,7 @@ class SqliteWorkbookStoreZOrderTest {
         }
 
         val before = store.loadWorkbookBundle()
-        val conflict = assertFailsWith<SheetRevisionConflict> {
+        val stale = assertFailsWith<SheetRevisionConflict> {
             store.updateSheetZOrder(
                 listOf(
                     SheetZOrderWrite(ExpectedSheetRevision(TEST_SHEET_1, 0), 2),
@@ -90,9 +78,18 @@ class SqliteWorkbookStoreZOrderTest {
             )
         }
 
-        assertEquals(TEST_SHEET_2, conflict.sheetId)
-        assertEquals(0, conflict.expectedRevision)
-        assertEquals(1, conflict.actualRevision)
+        assertEquals(TEST_SHEET_2, stale.sheetId)
+        assertEquals(0, stale.expectedRevision)
+        assertEquals(1, stale.actualRevision)
+        assertEquals(before, store.loadWorkbookBundle())
+
+        val future = assertFailsWith<SheetRevisionConflict> {
+            store.updateSheetZOrder(listOf(SheetZOrderWrite(ExpectedSheetRevision(TEST_SHEET_1, 1), 4)))
+        }
+
+        assertEquals(TEST_SHEET_1, future.sheetId)
+        assertEquals(1, future.expectedRevision)
+        assertEquals(0, future.actualRevision)
         assertEquals(before, store.loadWorkbookBundle())
     }
 }

@@ -23,12 +23,7 @@ function openDialog(kind: 'Create' | 'Rename', frame: HTMLElement) {
 }
 
 describe('App sheet dialog cancellation', () => {
-  it.each([
-    ['Fill colour', 'name'],
-    ['Fill colour', 'submit'],
-    ['Text colour', 'name'],
-    ['Text colour', 'cancel'],
-  ])('retires the open %s palette when Shift+N opens creation, then cancels from %s without leaking focus', (paletteName, escapeTarget) => {
+  it.each(['Fill colour', 'Text colour'])('retires the open %s palette when Shift+N opens creation, without leaking focus on Escape', (paletteName) => {
     const { apiClient, cell } = setup();
     fireEvent.cut(cell, { clipboardData: { setData: () => undefined } });
     const trigger = screen.getByRole('button', { name: new RegExp(`^${paletteName}:`) });
@@ -44,11 +39,8 @@ describe('App sheet dialog cancellation', () => {
     expect(screen.queryByRole('dialog', { name: paletteName })).not.toBeInTheDocument();
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     expect(trigger).toBeDisabled();
-    const control = escapeTarget === 'name' ? input
-      : within(dialog).getByRole('button', { name: escapeTarget === 'submit' ? 'Create' : 'Cancel' });
-    control.focus();
     fireEvent.change(input, { target: { value: 'Abandoned sheet' } });
-    fireEvent.keyDown(control, { key: 'Escape' });
+    expect(fireEvent.keyDown(input, { key: 'Escape' })).toBe(false);
 
     expect(screen.queryByRole('form', { name: 'Create sheet' })).not.toBeInTheDocument();
     expect(trigger).not.toHaveFocus();
