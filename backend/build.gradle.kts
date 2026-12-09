@@ -2,8 +2,8 @@ import org.gradle.api.tasks.compile.JavaCompile
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    kotlin("jvm") version "2.2.21"
-    kotlin("plugin.serialization") version "2.2.21"
+    kotlin("jvm") version "2.5.0"
+    kotlin("plugin.serialization") version "2.5.0"
     application
     jacoco
     checkstyle
@@ -16,23 +16,27 @@ repositories {
     mavenCentral()
 }
 
+jacoco {
+    toolVersion = "0.8.16"
+}
+
 checkstyle {
-    toolVersion = "10.26.1"
+    toolVersion = "14.5.0"
 }
 
 dependencies {
-    implementation("org.graalvm.polyglot:polyglot:24.1.2")
-    runtimeOnly("org.graalvm.polyglot:js-community:24.1.2")
-    implementation("io.ktor:ktor-server-core-jvm:2.3.13")
-    implementation("io.ktor:ktor-server-netty-jvm:2.3.13")
-    implementation("io.ktor:ktor-server-content-negotiation-jvm:2.3.13")
-    implementation("io.ktor:ktor-serialization-kotlinx-json-jvm:2.3.13")
-    implementation("org.flywaydb:flyway-core:12.3.0")
-    implementation("org.flywaydb:flyway-database-nc-sqlite:12.3.0")
-    implementation("org.xerial:sqlite-jdbc:3.50.3.0")
+    implementation("org.graalvm.polyglot:polyglot:25.6.5.1")
+    runtimeOnly("org.graalvm.polyglot:js-community:25.6.5.1")
+    implementation("io.ktor:ktor-server-core-jvm:3.6.2")
+    implementation("io.ktor:ktor-server-netty-jvm:3.6.2")
+    implementation("io.ktor:ktor-server-content-negotiation-jvm:3.6.2")
+    implementation("io.ktor:ktor-serialization-kotlinx-json-jvm:3.6.2")
+    implementation("org.flywaydb:flyway-core:13.13.0")
+    implementation("org.flywaydb:flyway-database-nc-sqlite:13.13.0")
+    implementation("org.xerial:sqlite-jdbc:3.55.0.0")
 
     testImplementation(kotlin("test"))
-    testImplementation("io.ktor:ktor-server-test-host-jvm:2.3.13")
+    testImplementation("io.ktor:ktor-server-test-host-jvm:3.6.2")
 }
 
 kotlin {
@@ -53,11 +57,11 @@ sourceSets.test {
     resources.srcDir(file("../test-fixtures"))
 }
 
-val checkCalculation by tasks.registering(Exec::class) {
-    commandLine("node", "../frontend/node_modules/typescript/bin/tsc", "--project", "src/main/typescript/tsconfig.json")
+val checkCalculation = tasks.register<Exec>("checkCalculation") {
+    commandLine("node", "../frontend/node_modules/typescript-native/bin/tsc", "--project", "src/main/typescript/tsconfig.json")
 }
 
-val bundleCalculation by tasks.registering(Exec::class) {
+val bundleCalculation = tasks.register<Exec>("bundleCalculation") {
     dependsOn(checkCalculation)
     inputs.dir("../frontend/src/calculation")
     inputs.dir("../frontend/src/workbook")
@@ -71,8 +75,17 @@ val bundleCalculation by tasks.registering(Exec::class) {
         "--tsconfig=../frontend/tsconfig.json", "--outfile=${output.get().asFile}")
 }
 
-sourceSets.main { resources.srcDir(layout.buildDirectory.dir("generated-resources")) }
-tasks.processResources { dependsOn(bundleCalculation) }
+val frontendResources = layout.buildDirectory.dir("frontend-resources")
+val copyFrontendDist = tasks.register<Sync>("copyFrontendDist") {
+    from("../frontend/dist")
+    into(frontendResources.map { it.dir("static") })
+}
+
+sourceSets.main {
+    resources.srcDir(layout.buildDirectory.dir("generated-resources"))
+    resources.srcDir(frontendResources)
+}
+tasks.processResources { dependsOn(bundleCalculation, copyFrontendDist) }
 
 tasks.test {
     useJUnitPlatform()
@@ -127,9 +140,4 @@ tasks.named<Checkstyle>("checkstyleMain") {
 tasks.named<Checkstyle>("checkstyleTest") {
     source("src/test/kotlin")
     classpath = files()
-}
-
-tasks.register<Sync>("copyFrontendDist") {
-    from("../frontend/dist")
-    into("src/main/resources/static")
 }

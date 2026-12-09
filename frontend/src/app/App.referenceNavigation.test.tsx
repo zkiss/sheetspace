@@ -373,9 +373,9 @@ describe('formula reference navigation', () => {
       newOwner = screen.getByRole('textbox', { name: 'Inputs CU9999 editor' });
     } else {
       newOwner = screen.getByRole('button', { name: 'New sheet' });
-      newOwner.focus();
+      act(() => { newOwner.focus(); });
     }
-    await act(async () => {});
+    expect(newOwner).toHaveFocus();
     body.scrollTop = 9_998 * 26.4;
     body.scrollLeft = 98 * 76;
     fireEvent.scroll(body);

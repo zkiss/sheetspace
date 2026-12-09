@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { sheetDocument, workbookWithLegacyFormulaFixtures, workbookWithSheets } from '@test-support/workbookFactories';
-import { errorTrace, workbookErrors } from './workbookErrors';
+import { cellReference, errorTrace, workbookErrors } from './workbookErrors';
 import { formulaDiagnostic, type FormulaDiagnostic } from '@calculation/formulaValue';
 import { bindSheetToModel } from '@application/core/modelLifecycle';
 import { FormulaCalculation } from '@calculation/formulaCalculation';
@@ -172,4 +172,12 @@ describe('workbook errors', () => {
     expect(evaluate(original)[0].key).toBe(error.key);
     expect(evaluate(corrected)).toEqual([]);
   });
+});
+
+it('formats a direct error reference without confusing a named column and its positional homonym', () => {
+  const sheet = sheetDocument({ id: 's', name: "Owner's Sheet", rowCount: 1, columnCount: 2 });
+  const workbook = workbookWithSheets([{ ...sheet, columnNames: { [sheet.content.columns[1]]: 'A' } }]);
+  const cell = (columnIndex: number) => ({ rowId: sheet.content.rows[0], columnId: sheet.content.columns[columnIndex] });
+  expect(cellReference(workbook, { sheetId: sheet.id, ...cell(0) })).toEqual({ sheetId: sheet.id, cell: cell(0), reference: "@'Owner''s Sheet'!%A[1]" });
+  expect(cellReference(workbook, { sheetId: sheet.id, ...cell(1) })).toEqual({ sheetId: sheet.id, cell: cell(1), reference: "@'Owner''s Sheet'!A[1]" });
 });

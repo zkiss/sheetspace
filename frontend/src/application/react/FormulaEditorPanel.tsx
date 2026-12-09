@@ -36,7 +36,7 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
   onToggleMode?: () => void;
   onCommitAndNavigate?: (request: { key: 'Enter' | 'Tab'; shift?: boolean }) => void;
   inputRef?: Ref<HTMLTextAreaElement>;
-  panelRef?: RefObject<HTMLElement>;
+  panelRef?: RefObject<HTMLElement | null>;
   sheetId?: string;
   inspectionReferences?: readonly FormulaInspectionReference[];
   referenceColors?: ReadonlyMap<number, string>;

@@ -29,7 +29,9 @@ it('opens errors from the shortcut and palette and navigates through the current
   fireEvent.keyDown(destination, { altKey: true, shiftKey: true, key: 'E', code: 'KeyE' });
   expect(screen.queryByRole('grid', { name: 'Error list' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Command palette' }));
-  fireEvent.click(screen.getByRole('button', { name: /Toggle error list Alt/ }));
+  const toggleErrors = screen.getByRole('button', { name: 'Toggle error list Alt+Shift+E' });
+  expect(within(toggleErrors).getByText('Alt+Shift+E')).toBeVisible();
+  fireEvent.click(toggleErrors);
   expect(screen.getByRole('gridcell', { name: '@Inputs!B[1]' })).toHaveFocus();
   fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
   expect(screen.queryByRole('grid', { name: 'Error list' })).not.toBeInTheDocument();

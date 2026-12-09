@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { WorkspaceViewport } from './workspaceContracts';
 import { displayedWorkspaceViewport } from './workspaceViewportMotion';
 
-export function useDisplayedWorkspaceViewport(planeRef: RefObject<HTMLElement>, viewport: WorkspaceViewport, shouldRender?: (viewport: WorkspaceViewport) => boolean, onMotionSample?: (viewport: WorkspaceViewport) => void) {
+export function useDisplayedWorkspaceViewport(planeRef: RefObject<HTMLElement | null>, viewport: WorkspaceViewport, shouldRender?: (viewport: WorkspaceViewport) => boolean, onMotionSample?: (viewport: WorkspaceViewport) => void) {
   const [displayedViewport, setDisplayedViewport] = useState(viewport);
   const shouldRenderRef = useRef(shouldRender);
   shouldRenderRef.current = shouldRender;

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
 /** Keep an open palette within the viewport without clipping its toolbar ancestors. */
-export function useColourPopoverPosition(rootRef: RefObject<HTMLDivElement>, open: boolean) {
+export function useColourPopoverPosition(rootRef: RefObject<HTMLDivElement | null>, open: boolean) {
   const popoverRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const root = rootRef.current;

@@ -1,7 +1,7 @@
 import { FormulaEditorPanel } from '@application/react/FormulaEditorPanel';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SheetGridCellEditor } from './SheetGridCellEditor';
+import { SheetGridCellEditor, type CellFormulaEditorProps } from './SheetGridCellEditor';
 import { testRect } from '@test-support/domGeometry';
 
 afterEach(() => vi.restoreAllMocks());
@@ -27,15 +27,15 @@ describe('portal cell editor', () => {
     expect(panel).toHaveStyle({ left: '40px', top: '60px' });
     editor.setSelectionRange(2, 2);
     updateDraft('Draft');
-    measure.mockReturnValue(testRect({ left: 70, top: 100, width: 180, height: 52 }));
+    measure.mockReturnValue(testRect({ left: 70, top: 100, width: 230, height: 52 }));
     fireEvent.scroll(window);
     expect(panel).toHaveStyle({ left: '70px', top: '100px' });
-    expect(panel.style.width).toContain('180px');
+    expect(panel.style.width).toContain('230px');
     expect(editor).toHaveStyle({ height: '52px' });
-    measure.mockReturnValue(testRect({ left: 80, top: 110, width: 200, height: 60 }));
+    measure.mockReturnValue(testRect({ left: 80, top: 110, width: 250, height: 60 }));
     fireEvent.resize(window);
     expect(panel).toHaveStyle({ left: '80px', top: '110px' });
-    expect(panel.style.width).toContain('200px');
+    expect(panel.style.width).toContain('250px');
     expect(editor).toHaveStyle({ height: '60px' });
     expect(screen.getByRole('textbox')).toBe(editor);
     expect(editor).toHaveFocus();
@@ -176,10 +176,14 @@ describe('portal cell editor', () => {
 
 it('renders the formula surface supplied by the workspace at the cell anchor', () => {
   const anchor = { current: document.createElement('div') };
-  const surface = vi.fn(() => <div>Injected formula surface</div>);
-  const interaction = { FormulaEditor: surface, cancel: vi.fn(), commit: vi.fn(), commitAndNavigate: vi.fn(), updateValue: vi.fn() };
+  const receiveProps = vi.fn<(props: CellFormulaEditorProps) => void>();
+  function FormulaEditor(props: CellFormulaEditorProps) {
+    receiveProps(props);
+    return <div>Injected formula surface</div>;
+  }
+  const interaction = { FormulaEditor, cancel: vi.fn(), commit: vi.fn(), commitAndNavigate: vi.fn(), updateValue: vi.fn() };
   render(<SheetGridCellEditor anchor={anchor} cellKey="A1" sheetName="Inputs" interaction={interaction}
     editingCell={{ target: { sheetId: 'inputs', cell: { rowId: 'r1', columnId: 'c1' } }, draft: '=1', sessionId: 1 }} />);
   expect(screen.getByText('Injected formula surface')).toBeInTheDocument();
-  expect(surface).toHaveBeenCalledWith(expect.objectContaining({ raw: '=1', sheetId: 'inputs', ariaLabel: 'Inputs A1 editor' }), expect.anything());
+  expect(receiveProps).toHaveBeenCalledWith(expect.objectContaining({ raw: '=1', sheetId: 'inputs', ariaLabel: 'Inputs A1 editor' }));
 });

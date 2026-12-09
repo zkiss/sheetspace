@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { formulaDiagnostic } from './formulaValue';
 import { calculationProjection } from '@workbook/read/calculationProjection';
 import { evaluateFormulaCells } from '@calculation/formulaEvaluator';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
@@ -204,4 +205,25 @@ describe('conditional aggregate formula functions', () => {
       expect(results[key]).toMatchObject({ kind: 'error' });
     }
   });
+});
+
+it('attaches both matched source failures to a grouped SUMIF range', () => {
+  const sheet = sheetDocument({ id: 'inputs', name: 'Inputs', cells: {
+    A1: '1', A2: '1', A3: '0',
+    B1: '=1/0', B2: '=@Missing!A[1]', B3: '=UNKNOWN(1)',
+    C1: '=SUMIF((@A[1]:A[3]), 1, (@B[1]:B[3]))',
+  } });
+  const result = evaluateFormulaCells(calculationProjection(workbookWithSheets([sheet]))).inputs.C1;
+
+  expect(result).toMatchObject({ kind: 'error', error: '#DIV/0!' });
+  const diagnostic = formulaDiagnostic(result!);
+  expect(diagnostic?.message).toBe('Multiple matched sum cells failed.');
+  expect(diagnostic?.causes.map(({ cell }) => cell?.rowId)).toEqual(sheet.content.rows.slice(0, 2));
+});
+
+it('reports a malformed SUMIF criterion even when there is a valid candidate and separate sum range', () => {
+  const sheet = sheetDocument({ id: 'inputs', name: 'Inputs', cells: { A1: '1', B1: '2', C1: '=SUMIF(@A[1],">",@B[1])' } });
+  const result = evaluateFormulaCells(calculationProjection(workbookWithSheets([sheet]))).inputs.C1;
+  expect(result).toMatchObject({ kind: 'error', error: '#VALUE!' });
+  expect(formulaDiagnostic(result)?.message).toBe('Invalid criterion ">".');
 });

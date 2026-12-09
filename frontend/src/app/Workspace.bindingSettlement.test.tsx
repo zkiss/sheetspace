@@ -44,3 +44,21 @@ it.each(['successor', 'unmount'] as const)('does not restore a palette binding a
   expect(restore).not.toHaveBeenCalled();
   if (successor) expect(editing.ownsSelectionSettlement(successor)).toBe(true);
 });
+
+it('enables retry and retains the current model when unbinding is refused before publication', () => {
+  const sheet = { ...sheetDocument({ id: 'sheet', name: 'Sheet', rowCount: 1, columnCount: 1 }), modelId: 'model' };
+  const model = { id: 'model', name: 'Model', columns: [{ id: 'property', name: 'Amount', kind: 'manual' as const, type: 'float' as const }] };
+  const props = formattingWorkspaceProps(sheet, formattingSelection(sheet, 'cells'));
+  const completion = new Promise<never>(() => {});
+  vi.mocked(props.commands.unbindSheetFromModel).mockReturnValue({ result: { ok: false, reason: 'pending-model-transition' }, completion });
+  render(<Workspace {...props} workbook={{ ...props.workbook, dataModels: { model } }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Command palette' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Unbind model…' }));
+  const panel = screen.getByRole('dialog');
+  fireEvent.click(within(panel).getByRole('button', { name: 'Confirm unbind' }));
+  expect(props.commands.unbindSheetFromModel).toHaveBeenCalledExactlyOnceWith(sheet.id, undefined);
+  expect(within(panel).getByRole('alert')).toHaveTextContent('Wait for the current data model change to finish.');
+  expect(within(panel).getByRole('status', { name: 'Bound to Model' })).toBeVisible();
+  expect(within(panel).getByRole('button', { name: 'Unbind model' })).toBeEnabled();
+  expect(props.onRestoreSelection).not.toHaveBeenCalled();
+});

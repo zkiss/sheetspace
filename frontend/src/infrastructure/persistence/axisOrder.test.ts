@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { workbookApi, WorkbookApiError } from './workbookApi';
 import { WorkbookOutbox } from './workbookOutbox';
 import { WorkbookPersistenceTransport } from './workbookPersistenceTransport';
@@ -12,7 +12,7 @@ const sheet = (order: readonly string[], revision: number) => {
   return { ...document, content: { ...document.content, rows: [...order] } };
 };
 const conflict = () => new WorkbookApiError('conflict', 409, 'sheet-revision-conflict');
-const setup = (writeAxisOrder: ReturnType<typeof vi.fn>, loadSheet = vi.fn().mockResolvedValue(sheet(before, 1))) => {
+const setup = (writeAxisOrder: Mock<typeof workbookApi.writeAxisOrder>, loadSheet = vi.fn().mockResolvedValue(sheet(before, 1))) => {
   const transport = new WorkbookPersistenceTransport({ writeAxisOrder, loadSheet });
   transport.recordRevision('a', 1);
   const outbox = new WorkbookOutbox();

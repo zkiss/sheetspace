@@ -433,3 +433,52 @@ describe('WorkbookPersistenceTransport', () => {
       .resolves.toEqual({ kind: 'missing-sheet', sheetIds: ['known-missing', 'live'] });
   });
 });
+
+it.each(['deleted target', 'reload denied', 'wrong sheet returned', 'mixed remote state'] as const)('does not replay an ambiguous cross-sheet patch after %s', async (state) => {
+  const lost = new TypeError('response lost');
+  const denied = new WorkbookApiError('reload denied', 403, 'forbidden');
+  const deleted = new WorkbookApiError('deleted', 404, 'sheet-not-found');
+  const writeCells = vi.fn().mockRejectedValue(lost);
+  const beforeA = sheetDocument({ id: 'a', name: 'A', revision: 1, cells: { A1: 'old' } });
+  const beforeB = sheetDocument({ id: 'b', name: 'B', revision: 1 });
+  const afterA = sheetDocument({ id: 'a', name: 'A', revision: 2 });
+  const loadSheet = vi.fn(async (id: string) => id === 'a' ? beforeA : beforeB);
+  const transport = new WorkbookPersistenceTransport({ loadSheet, writeCells });
+  for (const id of ['a', 'b']) transport.recordRevision(id, 1);
+  const entry = {
+    intent: { kind: 'write-cells' as const, writes: [
+      { sheetId: 'a', rowId: 'a:row:1', columnId: 'a:column:1', beforeRaw: 'old', afterRaw: null },
+      { sheetId: 'b', rowId: 'b:row:1', columnId: 'b:column:1', beforeRaw: null, afterRaw: 'old' },
+    ] },
+    operationId: 'cut-and-paste',
+    affectedSheetIds: ['a', 'b'],
+  };
+  await expect(transport.execute(entry)).rejects.toBe(lost);
+  loadSheet.mockImplementation(async (id) => {
+    if (id === 'a') return afterA;
+    if (state === 'deleted target') throw deleted;
+    if (state === 'reload denied') throw denied;
+    if (state === 'wrong sheet returned') return afterA;
+    return beforeB;
+  });
+
+  const retry = transport.execute(entry);
+  if (state === 'deleted target') await expect(retry).resolves.toEqual({ kind: 'missing-sheet', sheetIds: ['b'] });
+  else await expect(retry).rejects.toBe(state === 'reload denied' ? denied : lost);
+  expect(writeCells).toHaveBeenCalledTimes(1);
+  expect(loadSheet.mock.calls).toEqual([['a'], ['b'], ['a'], ['b']]);
+});
+
+it('refuses to write a reordered axis if the command cannot be identified for retry', async () => {
+  const sheet = sheetDocument({ id: 'sheet', name: 'Sheet', revision: 2 });
+  const loadSheet = vi.fn();
+  const writeAxisOrder = vi.fn();
+  const transport = new WorkbookPersistenceTransport({ loadSheet, writeAxisOrder });
+  transport.recordRevision(sheet.id, sheet.revision);
+  await expect(transport.execute({
+    intent: { kind: 'write-axis-order', sheetId: sheet.id, axis: 'row', before: sheet.content.rows, after: [...sheet.content.rows].reverse() },
+    affectedSheetIds: [sheet.id],
+  })).resolves.toEqual({ kind: 'blocked', reason: 'Missing operation ID for an axis order.' });
+  expect(loadSheet).not.toHaveBeenCalled();
+  expect(writeAxisOrder).not.toHaveBeenCalled();
+});

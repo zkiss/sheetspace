@@ -5,7 +5,7 @@ import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactori
 import { appendRow } from '@workbook/mutations/operations';
 import { projectStoredFormula } from '@workbook/formula/storedFormulaProjection';
 import { bindSheetToModel } from './modelLifecycle';
-import { materializeAppendedModelRow } from './modelRowAppend';
+import { appendModelEntry, materializeAppendedModelRow } from './modelRowAppend';
 
 const model: DataModel = { id: 'model', name: 'Model', columns: [
   { id: 'input', name: 'Input', kind: 'manual', type: 'float' },
@@ -51,4 +51,24 @@ describe('appended model row materialization', () => {
 
     expect(materializeAppendedModelRow(materialized, 'sheet', 'server-row')).toBe(materialized);
   });
+});
+
+it('does not materialize a formula for a row removed before the append receipt arrives', () => {
+  const workbook = boundWorkbook();
+  expect(materializeAppendedModelRow(workbook, 'sheet', 'gone')).toBe(workbook);
+});
+
+it('does not restore calculated content into a column removed during the append', () => {
+  const bound = boundWorkbook();
+  const sheet = appendRow(bound.documents.sheet!, 'server-row');
+  const changed = { ...bound, documents: { sheet: { ...sheet, content: { ...sheet.content, columns: sheet.content.columns.slice(0, 1) } } } };
+  expect(materializeAppendedModelRow(changed, 'sheet', 'server-row')).toBe(changed);
+});
+
+it('rejects a stale record if the sheet or its property binding changed, before creating a row', () => {
+  const workbook = boundWorkbook();
+  const original = structuredClone(workbook);
+  expect(() => appendModelEntry(workbook, 'deleted', 'model', 'server-row', { input: '9' })).toThrow('The sheet is no longer available.');
+  expect(() => appendModelEntry(workbook, 'sheet', 'model', 'server-row', { removed: '9' })).toThrow('The model bindings changed.');
+  expect(workbook).toEqual(original);
 });

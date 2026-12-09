@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import type { CustomFunction } from '../core/model';
 import { analyzeFunctionBody } from './functionBodyAnalysis';
+import { prepareFunctionBody } from './formulaPreparation';
 import { collectFormulaReferences, parseFormula } from './syntax';
 
 const first = sheetDocument({ id: 'first', name: 'First', rowCount: 2, columnCount: 2 });
@@ -47,4 +48,17 @@ describe('function body syntax', () => {
     expect(invalid.diagnostics.length).toBeGreaterThan(0);
     expect(analyzeFunctionBody(definition('=@Missing!A[1]'), workbook, first.id).diagnostics[0].code).toBe('#REF!');
   });
+});
+
+it('diagnoses stale bindings and newly edited references at their visible formula spans', () => {
+  const saved = '=@Second!A[2]';
+  const stored = prepareFunctionBody(saved, workbook, first.id, ['a', 'b']);
+  const reducedSecond = { ...second, content: { ...second.content, rows: second.content.rows.slice(0, 1) } };
+  const changed = workbookWithSheets([first, reducedSecond]);
+  const body = '=@Second!A[2]+@First!A[1]+@Missing!B[1]';
+  const result = analyzeFunctionBody({ ...definition(body), bodyBindings: { [first.id]: stored } }, changed, first.id);
+  expect(result.diagnostics.map(({ code, sourceSpan }) => [code, body.slice(sourceSpan.start, sourceSpan.end)])).toEqual([
+    ['#REF!', '@Second!A[2]'],
+    ['#REF!', '@Missing!B[1]'],
+  ]);
 });

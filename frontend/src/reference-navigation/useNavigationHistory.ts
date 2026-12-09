@@ -11,11 +11,11 @@ export function useNavigationHistory({ capture, restore }: {
 }) {
   const history = useRef(EMPTY_NAVIGATION_HISTORY);
   const [revision, setRevision] = useState(0);
-  const timer = useRef<number>();
+  const timer = useRef<number>(undefined);
   const nextOperation = useRef(0);
-  const activeOperation = useRef<number>();
-  const pendingExplicitNavigation = useRef<number>();
-  const transientRetirement = useRef<() => void>();
+  const activeOperation = useRef<number>(undefined);
+  const pendingExplicitNavigation = useRef<number>(undefined);
+  const transientRetirement = useRef<() => void>(undefined);
   const retireTransient = useCallback(() => {
     const retire = transientRetirement.current;
     transientRetirement.current = undefined;

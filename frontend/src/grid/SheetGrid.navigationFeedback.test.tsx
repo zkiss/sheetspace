@@ -197,3 +197,15 @@ describe('reference-navigation range feedback', () => {
     expect(cell('D4').className).not.toMatch(/sheet-grid-selection-(top|bottom|left|right)/);
   });
 });
+
+it('draws a single outline across adjoining history replacement cells', () => {
+  const { cell, show } = setup();
+  const replacement = { before: 'old', beforeDisplay: 'old', after: 'new' };
+  show({ historyFeedbackCells: new Map(['A1', 'A2', 'B1', 'B2'].map((key) => [key, replacement])) });
+
+  expect(cell('A1')).toHaveClass('sheet-grid-history-top', 'sheet-grid-history-left');
+  expect(cell('A1')).not.toHaveClass('sheet-grid-history-bottom', 'sheet-grid-history-right');
+  expect(cell('B2')).toHaveClass('sheet-grid-history-bottom', 'sheet-grid-history-right');
+  expect(cell('B2')).not.toHaveClass('sheet-grid-history-top', 'sheet-grid-history-left');
+  expect(cell('C2')).not.toHaveAttribute('data-history-feedback');
+});

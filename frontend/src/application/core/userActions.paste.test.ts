@@ -216,3 +216,37 @@ describe('paste preparation', () => {
     })).toEqual({ ok: false, reason: 'invalid-internal-source' });
   });
 });
+
+it('rejects an internal clipboard copy that repeats a stable cell identity', () => {
+  const sheet = sheetDocument({ id: 'sheet', name: 'Sheet', rowCount: 2, columnCount: 2, cells: { A1: 'copied', A2: 'old' } });
+  const workbook = workbookWithSheets([sheet]);
+  const before = structuredClone(workbook);
+  const copied = { identity: cellIdentityAt(sheet.content, 'A1')!, raw: 'copied' };
+  const destination = cellIdentityAt(sheet.content, 'A2')!;
+  const result = prepareStoredPasteCellWrites(workbook, sheet.id, destination, {
+    ok: true, value: {
+      kind: 'internal', grid: { rowCount: 1, columnCount: 2, rows: [['copied', 'copied']] },
+      source: { sheetId: sheet.id, dimensions: { rowCount: 1, columnCount: 2 }, cells: [[copied, copied]] },
+    },
+  });
+  expect(result).toEqual({ ok: false, reason: 'invalid-internal-source' });
+  expect(workbook).toEqual(before);
+});
+
+it('refuses the whole stored paste if a relative formula would overflow its target sheet', () => {
+  const sheet = sheetDocument({ id: 'sheet', name: 'Sheet', rowCount: 2, columnCount: 2, cells: { A2: 'retained' } });
+  const workbook = workbookWithSheets([sheet]);
+  const before = structuredClone(workbook);
+  const formula = prepareUserFormula('=@B[2]', workbook, sheet.id);
+  const result = prepareStoredPasteCellWrites(workbook, sheet.id, cellIdentityAt(sheet.content, 'A2')!, {
+    ok: true, value: {
+      kind: 'internal', grid: { rowCount: 1, columnCount: 2, rows: [['copied', '0']] },
+      source: { sheetId: sheet.id, dimensions: { rowCount: 1, columnCount: 2 }, cells: [[
+        { identity: cellIdentityAt(sheet.content, 'A1')!, raw: 'copied' },
+        { identity: cellIdentityAt(sheet.content, 'B1')!, raw: formula },
+      ]] },
+    },
+  });
+  expect(result).toEqual({ ok: false, reason: 'formula-transform-failed' });
+  expect(workbook).toEqual(before);
+});

@@ -1,11 +1,20 @@
 # Sheetspace development image for Agent Pod.
 ARG AGENT_POD_BASE
+FROM docker.io/library/node:26.15.0-alpine3.24@sha256:5ad993aa6dbdfde1ee44f2e9d3cfba127e9985815965d4269b7ade77b54a8392 AS node-runtime
+FROM docker.io/library/eclipse-temurin:27.0.1.1_4-jdk-alpine-3.24@sha256:3ce6707ba035480069ff65d12265a8806d74fe9fd761987d183dd86362def451 AS java-runtime
+
 FROM ${AGENT_POD_BASE}
 
 USER root
-RUN apk add --no-cache openjdk21-jdk nodejs npm make \
+COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-runtime /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+COPY --from=java-runtime /opt/java/openjdk /opt/java/openjdk
+
+RUN apk add --no-cache libatomic libstdc++ binutils ca-certificates fontconfig musl-locales openssl p11-kit-trust tzdata make \
     python3 jq coreutils util-linux \
-    chromium chromium-headless-shell ffmpeg font-dejavu
+    chromium chromium-headless-shell ffmpeg font-dejavu \
+    && ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
 RUN set -eu; \
     work=$(mktemp -d); \
@@ -15,10 +24,13 @@ RUN set -eu; \
     INSTALL_DIR=/usr/local/bin bash "$work/bv.sh"; \
     rm -r "$work"
 
-ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk \
+ENV JAVA_HOME=/opt/java/openjdk \
+    PATH="/opt/java/openjdk/bin:${PATH}" \
     PLAYWRIGHT_BROWSERS_PATH=/opt/playwright-browsers
 
-# Sheetspace pins Playwright 1.64.1. Its default headless browser targets glibc;
+RUN node --version && npm --version && java -version && javac -version
+
+# Sheetspace pins Playwright 1.65.2. Its default headless browser targets glibc;
 # populate those registry entries with the Alpine-native tools instead.
 RUN set -eu; \
     case "$(apk --print-arch)" in \
@@ -26,7 +38,7 @@ RUN set -eu; \
         aarch64) browser_dir=chrome-headless-shell-linux-arm64 ;; \
         *) echo 'Sheetspace image supports amd64 and arm64' >&2; exit 1 ;; \
     esac; \
-    headless="$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-1248"; \
+    headless="$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-1255"; \
     ffmpeg="$PLAYWRIGHT_BROWSERS_PATH/ffmpeg-1013"; \
     mkdir -p "$headless/$browser_dir" "$ffmpeg"; \
     ln -s /usr/bin/chromium-headless-shell "$headless/$browser_dir/chrome-headless-shell"; \

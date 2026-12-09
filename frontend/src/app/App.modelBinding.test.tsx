@@ -389,3 +389,16 @@ describe('App model binding workflow', () => {
     expect(cellAt('B1')).not.toHaveAttribute('aria-readonly');
   });
 });
+
+it('focuses the model entry field when activating an empty bound frame by its header', () => {
+  const sheet = sheetDocument({ id: 'empty-bound', name: 'Empty bound', rowCount: 0, columnCount: 1 });
+  const model: DataModel = { id: 'entry-model', name: 'Entry model', columns: [{ id: 'amount', name: 'Amount', kind: 'manual', type: 'float' }] };
+  const workbook = workbookWithSheets([{ ...sheet, modelId: model.id, modelColumnBindings: { amount: sheet.content.columns[0] } }]);
+  workbook.dataModels = { [model.id]: model };
+  render(<App initialWorkbook={workbook} />);
+  const header = screen.getByTestId('sheet-frame-header');
+
+  fireEvent(header, new MouseEvent('pointerdown', { button: 0, buttons: 1, bubbles: true }));
+  expect(screen.getByRole('cell', { name: 'Amount new record' })).toHaveFocus();
+  expect(screen.queryByRole('cell', { name: /Empty bound A1/ })).not.toBeInTheDocument();
+});

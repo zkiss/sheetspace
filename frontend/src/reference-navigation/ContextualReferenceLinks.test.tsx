@@ -100,3 +100,22 @@ describe('ContextualReferenceLinks', () => {
     expect(document.querySelector('.contextual-reference-canvas rect')).toBeNull();
   });
 });
+
+it.each([
+  ['left', { x: -200, y: 40 }, '12', '40'],
+  ['top', { x: 30, y: -200 }, '30', '12'],
+  ['bottom', { x: 30, y: 600 }, '30', '188'],
+] as const)('keeps the %s offscreen marker on the appropriate inset edge', (_direction, point, x, y) => {
+  const navigate = vi.fn();
+  const { container } = render(<ContextualReferenceLinks onNavigate={navigate}
+    references={[{ contextual: { reference, color: '#12ab34' }, geometry: { kind: 'offscreen', target: point } }]}
+    source={source} surfaceSize={{ width: 200, height: 200 }} visible />);
+  const marker = container.querySelector('.contextual-reference-offscreen-marker');
+  expect(marker).toHaveAttribute('cx', x);
+  expect(marker).toHaveAttribute('cy', y);
+  const link = screen.getByRole('button', { name: 'Navigate to @Source!A[1]' });
+  expect(fireEvent.keyDown(link, { key: 'ArrowRight' })).toBe(true);
+  expect(navigate).not.toHaveBeenCalled();
+  expect(fireEvent.keyDown(link, { key: ' ' })).toBe(false);
+  expect(navigate).toHaveBeenCalledExactlyOnceWith(reference);
+});

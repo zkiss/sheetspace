@@ -455,3 +455,66 @@ it('enters the model row using the rebound down action only from the active bott
     expect(screen.getByRole('cell', { name: 'Value new record' })).toHaveFocus();
   } finally { Object.assign(keymap, { 'grid-down': original }); }
 });
+
+it('takes keyboard focus to the first model field on an empty sheet without creating a record', () => {
+  const sheet = sheetDocument({ id: 'empty-entry', name: 'Empty entry', rowCount: 0, columnCount: 1 });
+  const model: DataModel = { id: 'model', name: 'Model', columns: [{ id: 'value', name: 'Value', kind: 'manual', type: 'int' }] };
+  render(<SelectionGrid sheet={sheet} entryModel={model} />);
+
+  screen.getByTestId('sheet-grid').focus();
+  const entry = screen.getByRole('cell', { name: 'Value new record' });
+  expect(entry).toHaveFocus();
+  fireEvent.keyDown(entry, { key: 'ArrowUp' });
+  expect(entry).toHaveFocus();
+  expect(state()).toMatchObject({ active: null, anchor: null, extent: null });
+});
+
+it('moves between the bottom saved cell and its corresponding model field without changing columns', async () => {
+  const sheet = sheetDocument({ id: 'entry-return', name: 'Entry return', rowCount: 2, columnCount: 2 });
+  const model: DataModel = { id: 'model', name: 'Model', columns: [
+    { id: 'name', name: 'Name', kind: 'manual', type: 'string' },
+    { id: 'quantity', name: 'Quantity', kind: 'manual', type: 'int' },
+  ] };
+  render(<SelectionGrid sheet={sheet} entryModel={model} />);
+  const top = activeCell(sheet.name, 'B1');
+  pointer(top, 'pointerdown');
+  top.focus();
+  fireEvent.keyDown(top, { key: 'ArrowDown' });
+  const bottom = activeCell(sheet.name, 'B2');
+  await waitFor(() => expect(bottom).toHaveFocus());
+  fireEvent.keyDown(bottom, { key: 'ArrowDown' });
+  const entry = screen.getByRole('cell', { name: 'Quantity new record' });
+  expect(entry).toHaveFocus();
+  fireEvent.keyDown(entry, { key: 'ArrowUp' });
+  await waitFor(() => expect(bottom).toHaveFocus());
+  expect(state()).toMatchObject({ active: 'B2' });
+});
+
+it('continues a visible-tab selection drag but retires it when the document is hidden', () => {
+  const sheet = sheetDocument({ id: 'visibility', name: 'Visibility', rowCount: 4, columnCount: 4 });
+  const clock = frames();
+  render(<SelectionGrid sheet={sheet} live />);
+  const grid = screen.getByTestId('sheet-grid');
+  const container = grid.parentElement!;
+  virtualGridGeometry(container, { width: 280, height: 140 });
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  try {
+    pointer(activeCell(sheet.name, 'A1'), 'pointerdown', 50, 40);
+    fireEvent(document, new Event('visibilitychange'));
+    pointer(grid, 'pointermove', 130, 40);
+    expect(state()).toMatchObject({ anchor: 'A1', extent: 'B1' });
+
+    const staleFrames = clock.queued();
+    expect(staleFrames.length).toBeGreaterThan(0);
+    visibility.mockReturnValue('hidden');
+    fireEvent(document, new Event('visibilitychange'));
+    visibility.mockReturnValue('visible');
+    fireEvent(document, new Event('visibilitychange'));
+    pointer(grid, 'pointermove', 260, 120);
+    act(() => staleFrames.forEach((callback) => callback(100)));
+    pointer(grid, 'pointerup', 260, 120);
+    expect(state()).toMatchObject({ anchor: 'A1', extent: 'B1' });
+    expect(container.scrollLeft).toBe(0);
+    expect(container.scrollTop).toBe(0);
+  } finally { visibility.mockRestore(); }
+});

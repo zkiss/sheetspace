@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { replaceDataModel, setSheetModelId } from '@workbook/mutations/dataModel';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { commitCellRawContent } from '@workbook/mutations/operations';
 import { applyAxisPermutation } from '@workbook/mutations/reorderAxis';
@@ -102,4 +103,30 @@ it('reports a removed stable endpoint in a mixed range instead of rebinding it',
   expect(calculation.updateStored(calculationProjection(workbook), workbook, { kind: 'structure' }).o.A1).toMatchObject({ value: 3 });
   const removed = { ...workbook, documents: { ...workbook.documents, s: { ...source, content: { ...source.content, rows: source.content.rows.slice(1) } } } };
   expect(calculation.updateStored(calculationProjection(removed), removed, { kind: 'structure' }).o.A1).toMatchObject({ display: '#REF!' });
+});
+
+it.each(['start', 'end'] as const)('does not rebind the %s of a stored positional range when its property ID changes', (endpoint) => {
+  const source = sheetDocument({ id: 's', name: 'Source', rowCount: 2, columnCount: 2, cells: { A1: '1', A2: '2', B1: '3', B2: '4' } });
+  const output = sheetDocument({ id: 'o', name: 'Output', rowCount: 1, columnCount: 1 });
+  const model = { id: 'm', name: 'Metrics', columns: [
+    { id: 'revenue', name: 'Revenue', kind: 'manual' as const, type: 'float' as const },
+    { id: 'cost', name: 'Cost', kind: 'manual' as const, type: 'float' as const },
+  ] };
+  const withModel = { ...workbookWithSheets([source, output]), dataModels: { m: model } };
+  const bound = setSheetModelId(withModel, source.id, model.id);
+  if (!bound.ok) throw new Error(bound.reason);
+  const original = writeFormula(bound.value, 'A1', '=SUM(@Source!Revenue[#1]:Cost[#2])');
+  const calculation = new FormulaCalculation();
+  const evaluate = (book: Workbook) => calculation.updateStored(calculationProjection(book), book, { kind: 'structure' }).o.A1;
+  expect(evaluate(original)).toMatchObject({ value: 10 });
+
+  const replacement = replaceDataModel(original, { ...model, columns: model.columns.map((property, index) =>
+    index === (endpoint === 'start' ? 0 : 1) ? { ...property, id: 'replacement' } : property) });
+  if (!replacement.ok) throw new Error(replacement.reason);
+  const rebound = setSheetModelId(replacement.value, source.id, model.id);
+  if (!rebound.ok) throw new Error(rebound.reason);
+  expect(rebound.value.documents.s.content.columns).toEqual(source.content.columns);
+  expect(rebound.value.documents.s.content.cells).toEqual(source.content.cells);
+  expect(evaluate(rebound.value)).toMatchObject({ display: '#REF!' });
+  expect(evaluate(original)).toMatchObject({ value: 10 });
 });

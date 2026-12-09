@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type RefObject, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import type { SheetTabularProjection } from '@workbook/core/model';
 import { cellKey, columnIndexToLabel } from '@workbook/core/address';
 import { cellTargetAt } from './cellInteraction';
@@ -17,8 +17,8 @@ type Options = {
   columns: GridAxisProjection['columns']; rows: GridAxisProjection['rows'];
   columnMetrics: GridAxisMetrics; rowMetrics: GridAxisMetrics;
   columnLabels?: ReadonlyMap<string, string>;
-  gridRef: RefObject<HTMLDivElement>; scrollContainerRef: RefObject<HTMLElement>;
-  completedGatherOwner?: MutableRefObject<symbol | null>;
+  gridRef: RefObject<HTMLDivElement | null>; scrollContainerRef: RefObject<HTMLElement | null>;
+  completedGatherOwner?: RefObject<symbol | null>;
   select?: (mode: 'rows' | 'columns', target: CellTarget, extend: boolean, gesture?: SelectionGesture) => void;
   settle?: (owner: symbol) => void; focus?: (target: CellTarget) => void; gather?: (axis: Axis, ids: readonly string[], gap: number) => void;
 };
@@ -143,10 +143,9 @@ export function useAxisGather(options: Options) {
     const next = latest.current; const container = next.scrollContainerRef.current;
     const entries = current.axis === 'row' ? next.rows : next.columns;
     const metrics = current.axis === 'row' ? next.rowMetrics : next.columnMetrics;
-    let running = 0;
     const targets = new Map<string, number>();
     if (result) {
-      running = result.start;
+      let running = result.start;
       for (const card of current.cards) {
         targets.set(card.id, running);
         running += current.axis === 'row' ? card.height : card.width;

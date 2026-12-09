@@ -3,11 +3,11 @@
 .DEFAULT_GOAL := compile
 
 .PHONY: build
-build: sync-frontend
+build:
 	./gradlew --quiet build jacocoTestCoverageVerification --rerun-tasks
 
 .PHONY: compile
-compile: sync-frontend
+compile:
 	./gradlew --quiet build -x test
 
 .PHONY: test

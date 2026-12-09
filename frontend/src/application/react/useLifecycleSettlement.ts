@@ -10,7 +10,7 @@ import type { LifecyclePublication, TransitionFailure } from './workbookControll
 
 export function useLifecycleSettlement(options: {
   autosaveEnabled: boolean;
-  current: React.MutableRefObject<Workbook>;
+  current: React.RefObject<Workbook>;
   setWorkbook: SetWorkbook;
   autosave: ReturnType<typeof useSavedSheetAutosave>;
   resetHistory: () => void;

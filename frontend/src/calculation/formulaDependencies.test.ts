@@ -114,14 +114,15 @@ describe('formula dependencies', () => {
     ]));
     expect(graph.dependents.get(namedNode(workbook, 'A1'))).toEqual(new Set([formula]));
 
-    const staleSheet = {
-      ...workbook.documents['sheet-budget']!,
-      modelColumnBindings: { revenue: 'sheet-budget:column:3', cost: 'sheet-budget:column:2' },
-    };
-    workbook = { ...workbook, documents: { ...workbook.documents, [staleSheet.id]: staleSheet } };
-    const stale = buildFormulaDependencyGraph(workbookCalculationProjection(workbook));
-    expect(stale.dependencies.get(formula)).toEqual(new Set());
-    expect(stale.dependents.has(namedNode(workbook, 'A1'))).toBe(false);
+    const bound = workbook.documents['sheet-budget']!;
+    for (const property of ['revenue', 'cost']) {
+      const staleSheet = { ...bound, modelColumnBindings: { ...bound.modelColumnBindings, [property]: 'sheet-budget:column:3' } };
+      const changed = { ...workbook, documents: { ...workbook.documents, [staleSheet.id]: staleSheet } };
+      const stale = buildFormulaDependencyGraph(workbookCalculationProjection(changed));
+      expect(stale.dependencies.get(formula)).toEqual(new Set());
+      expect(stale.dependents.has(namedNode(changed, 'A1'))).toBe(false);
+      expect(stale.dependents.has(namedNode(changed, 'B2'))).toBe(false);
+    }
   });
 
 });

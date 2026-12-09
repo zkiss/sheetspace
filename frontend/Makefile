@@ -4,7 +4,7 @@ install: dependencies
 
 .PHONY: dependencies
 dependencies:
-	npm install
+	npm ci --strict-peer-deps
 
 .PHONY: build
 build: test compile

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { measuredElementGeometry } from '@test-support/domGeometry';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { DataModel } from '@workbook/core/model';
@@ -242,4 +243,43 @@ describe('navigation palette composition', () => {
     await user.click(screen.getByRole('button', { name: /Go to column…/ }));
     expect(screen.getByRole('button', { name: 'A' })).toBeInTheDocument();
   });
+});
+
+it('navigates to a named column on the current row and then to another row in that column', async () => {
+  const user = userEvent.setup();
+  const sheet = sheetDocument({ id: 'named', name: 'Named', rowCount: 3, columnCount: 2 });
+  const workbook = workbookWithLegacyFormulaFixtures([{ ...sheet, columnNames: { [sheet.content.columns[1]]: 'Total' } }]);
+  render(<App initialWorkbook={workbook} />);
+
+  await user.click(screen.getByRole('cell', { name: 'Named A2 empty cell' }));
+  await user.click(screen.getByRole('button', { name: 'Command palette' }));
+  await user.click(screen.getByRole('button', { name: /Go to column/ }));
+  await user.click(screen.getByRole('button', { name: 'Total' }));
+  const b2 = screen.getByRole('cell', { name: 'Named B2 empty cell' });
+  await waitFor(() => expect(b2).toHaveFocus());
+  expect(b2).toHaveAttribute('aria-selected', 'true');
+
+  await user.click(screen.getByRole('button', { name: 'Command palette' }));
+  await user.click(screen.getByRole('button', { name: /Go to row/ }));
+  await user.type(screen.getByLabelText('Row number'), '3{Enter}');
+  await waitFor(() => expect(screen.getByRole('cell', { name: 'Named B3 empty cell' })).toHaveFocus());
+  expect(b2).not.toHaveAttribute('aria-selected', 'true');
+});
+
+it('follows the chosen reference instead of the first when a formula has several targets', async () => {
+  const user = userEvent.setup();
+  const inputs = sheetDocument({ id: 'inputs', name: 'Inputs', rowCount: 1, columnCount: 2 });
+  const outputs = sheetDocument({ id: 'outputs', name: 'Outputs', cells: { A1: '=@inputs!A[1]+@inputs!B[1]' } });
+  render(<App initialWorkbook={workbookWithLegacyFormulaFixtures([inputs, outputs])} />);
+  act(() => { measuredElementGeometry(screen.getByTestId('workspace-surface'), { width: 800, height: 600 }); });
+  await user.click(screen.getByRole('cell', { name: 'Outputs A1 cell' }));
+  await user.click(screen.getByRole('button', { name: 'Command palette' }));
+  await user.click(screen.getByRole('button', { name: /Follow reference/ }));
+  expect(screen.getAllByRole('button', { name: /^Follow reference:/ })).toHaveLength(2);
+  await user.click(screen.getByRole('button', { name: /Follow reference: @Inputs!B\[1\]/ }));
+
+  expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument();
+  const destination = screen.getByRole('cell', { name: 'Inputs B1 empty cell' });
+  await waitFor(() => expect(destination).toHaveAttribute('aria-selected', 'true'));
+  expect(screen.getByRole('cell', { name: 'Inputs A1 empty cell' })).not.toHaveAttribute('aria-selected', 'true');
 });

@@ -54,6 +54,7 @@ export type SheetGridProps = {
   editorInteraction: SheetGridCellEditorInteraction;
   editingCell: CellEditSession | null;
   keyboardFocusRequest: { id: number; targetKey: string | null } | null;
+  ownsKeyboardFocusRequest?: (requestId: number) => boolean;
   onKeyboardFocusRequestConsumed: (requestId: number) => void;
   navigationHighlightCellKey: string | null;
   navigationHighlightRange?: CellRange;
@@ -70,7 +71,7 @@ export type SheetGridProps = {
   historyRevealReady?: boolean;
   onHistoryRevealConsumed?: (sheetId: string, identity: string) => void;
   formulaResults: FormulaEvaluationSnapshot;
-  scrollContainerRef: RefObject<HTMLElement>;
+  scrollContainerRef: RefObject<HTMLElement | null>;
   ownedScroll?: { left: number; top: number };
   selectionMode?: CellSelectionMode;
   /** Controlled selection owner; omitted only by consumers without shared interaction state. */

@@ -92,3 +92,62 @@ it('retains a failed save and allows retry while trapping dialog focus', async (
   screen.getByText('Outside').focus();
   expect(within(screen.getByRole('dialog')).getByText('Create function')).toHaveFocus();
 });
+
+it.each(['recovery failed', 'already deleted', 'delete refused'] as const)('does not duplicate a function deletion on %s', async (scenario) => {
+  const close = vi.fn();
+  const remove = vi.fn().mockResolvedValue({ ok: false, reason: 'persistence-failed' });
+  const retry = vi.fn();
+  const dialog = (functions: readonly typeof fn[], saveStatus: 'failed' | 'saved', pending = false) =>
+    <FunctionDialog functions={functions} saveStatus={saveStatus} hasPendingSaves={pending}
+      onClose={close} onDelete={remove} onRetry={retry} onSave={vi.fn()} />;
+  const view = render(dialog([fn], 'failed', true));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete value' }));
+  expect(retry).toHaveBeenCalledOnce();
+  expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  expect(close).not.toHaveBeenCalled();
+  const applied = scenario === 'already deleted';
+  view.rerender(dialog(applied ? [] : [fn], scenario === 'recovery failed' ? 'failed' : 'saved'));
+
+  if (applied) {
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create function' })).toHaveFocus());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  } else {
+    expect(await screen.findByRole('alert')).toHaveTextContent('The function could not be deleted');
+    expect(screen.getByRole('button', { name: 'Delete value' })).toBeEnabled();
+  }
+  if (scenario === 'delete refused') expect(remove).toHaveBeenCalledExactlyOnceWith('value');
+  else expect(remove).not.toHaveBeenCalled();
+});
+
+it('preserves a function draft across editor mode toggles and returns Shift+Tab to the preceding control', () => {
+  const save = vi.fn();
+  render(<FunctionDialog functions={[fn]} onClose={vi.fn()} onDelete={vi.fn()} onRetry={vi.fn()} onSave={save} />);
+  fireEvent.click(screen.getByText('Edit value'));
+  const formula = screen.getByLabelText('Formula body');
+  formula.focus();
+  fireEvent.change(formula, { target: { value: '=@x*2' } });
+  fireEvent.keyDown(formula, { key: 'F2' });
+  expect(screen.getByRole('button', { name: 'Collapse editor' })).toBeVisible();
+  fireEvent.keyDown(formula, { key: 'F2' });
+  expect(screen.getByRole('button', { name: 'Expand editor' })).toBeVisible();
+  fireEvent.keyDown(formula, { key: 'Tab', shiftKey: true });
+
+  expect(screen.getByRole('button', { name: 'Expand editor' })).toHaveFocus();
+  expect(formula).toHaveValue('=@x*2');
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('wraps keyboard focus in both directions on the function list', () => {
+  render(<FunctionDialog functions={[fn]} onClose={vi.fn()} onDelete={vi.fn()} onRetry={vi.fn()} onSave={vi.fn()} />);
+  const create = screen.getByRole('button', { name: 'Create function' });
+  const close = screen.getByRole('button', { name: 'Close' });
+  expect(create).toHaveFocus();
+  fireEvent.keyDown(create, { key: 'Tab', shiftKey: true });
+  expect(close).toHaveFocus();
+  fireEvent.keyDown(close, { key: 'Tab', shiftKey: true });
+  expect(screen.getByRole('button', { name: 'Delete value' })).toHaveFocus();
+  close.focus();
+  fireEvent.keyDown(close, { key: 'Tab' });
+  expect(create).toHaveFocus();
+});

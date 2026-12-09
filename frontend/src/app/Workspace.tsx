@@ -214,7 +214,7 @@ export function Workspace({
   const [extractionPresentation, setExtractionPresentation] = useState<{ token: number; sourceId: string; targetId: string; sample: SheetPresentation; maximised: boolean; accepted: boolean } | null>(null);
   const extractionOwner = useRef<typeof extractionPresentation>(null);
   const extractionLease = useRef<ReturnType<ReturnType<typeof useMaximiseRuntime>['ownedCanvasRestore']> | null>(null);
-  const extractionAnimation = useRef<number>();
+  const extractionAnimation = useRef<number>(undefined);
   const extractionGuard = useRef<{ sourceFrame: string; targetFrame?: string; size: string; viewport: string; identity: number; settling: boolean } | null>(null);
   const extractionFormulaSnapshot = useRef(formulaResults);
   const extractionTokens = useRef(new WeakMap<object, number>());
@@ -737,7 +737,7 @@ export function Workspace({
   });
   const { beginPendingGridFocus, gridFocusLease, handleDetailedBodyAvailable,
     handleDetailedFocusDisplaced, handleDetailedNativeFocus,
-    handleDetailedNativeFocusReleased, handleKeyboardFocusRequestConsumed, pinsFocusedFrame } = gridFocus;
+    handleDetailedNativeFocusReleased, handleKeyboardFocusRequestConsumed, ownsKeyboardFocusRequest, pinsFocusedFrame } = gridFocus;
   tryExtractionSelection.current = (token) => {
     const owner = extractionSelectionOwner.current;
     if (!owner || owner.token !== token || !owner.saved || !owner.presented) return;
@@ -1477,6 +1477,7 @@ export function Workspace({
                           targetKey: cellKeyForTarget(sheet, keyboardFocusRequest.target),
                         }
                       : null}
+                    ownsKeyboardFocusRequest={ownsKeyboardFocusRequest}
                     onKeyboardFocusRequestConsumed={handleKeyboardFocusRequestConsumed}
                     navigationHighlightCellKey={cellKeyForTarget(sheet, highlightTarget)}
                     navigationHighlightRange={navigationHighlightRange}

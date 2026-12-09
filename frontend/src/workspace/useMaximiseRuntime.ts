@@ -18,8 +18,8 @@ type Result = 'settled' | 'cancelled';
 export function useMaximiseRuntime(handoff: Handoff, size: SheetFrameSize | null, reducedMotion: boolean, available: (id: string) => boolean, savedFrame?: (id: string) => SavedFrame | undefined, paint?: (sample: SheetPresentation, state: MaximiseState) => void) {
   const [state, setState] = useState(initialMaximiseState);
   const current = useRef(state);
-  const frame = useRef<number>();
-  const cancelFlyover = useRef<() => void>();
+  const frame = useRef<number>(undefined);
+  const cancelFlyover = useRef<() => void>(undefined);
   const waiters = useRef<Array<(result: Result) => void>>([]);
   const canvasWaiters = useRef<Array<(result: Result) => void>>([]);
   const targetWaiters = useRef<Array<(result: Result) => void>>([]);

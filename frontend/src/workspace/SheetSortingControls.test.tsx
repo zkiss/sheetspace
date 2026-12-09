@@ -101,3 +101,22 @@ it.each([
   fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(message));
 });
+
+it.each([
+  ['pending-sheet-creation', 'Wait for the pending sheet'],
+  ['unknown-sheet', 'Refresh the workbook'],
+] as const)('preserves the draft with a distinct recovery suggestion on %s', (reason, instruction) => {
+  const sheet = sheetDocument({ id: 's', name: 'Sheet', columnCount: 1 });
+  const result = { ok: false as const, reason };
+  const apply = vi.fn(() => ({ result, completion: Promise.resolve(result) }));
+  const close = vi.fn();
+  render(<SheetSortingControls sheet={sheet} onApply={apply} onClose={close} />);
+  fireEvent.click(screen.getByRole('button', { name: /Add another sort column/ }));
+  fireEvent.change(screen.getByLabelText('Sort order 1'), { target: { value: 'descending' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+  expect(screen.getByRole('alert')).toHaveTextContent(instruction);
+  expect(screen.getByLabelText('Sort order 1')).toHaveValue('descending');
+  expect(apply).toHaveBeenCalledExactlyOnceWith(sheet.id, [{ columnId: sheet.content.columns[0], direction: 'descending' }]);
+  expect(close).not.toHaveBeenCalled();
+});

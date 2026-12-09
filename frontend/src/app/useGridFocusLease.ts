@@ -28,6 +28,7 @@ export function useGridFocusLease({
   const beginPendingGridFocus = useCallback((target: CellTarget) => {
     dispatchGridFocusLease({ type: 'await-detail', token: nextGridFocusToken.current++, target });
   }, [dispatchGridFocusLease]);
+  const ownsKeyboardFocusRequest = useCallback((requestId: number) => activeFocusRequestId(gridFocusLeaseRef.current) === requestId, []);
   const endGridFocusLease = useCallback(() => {
     const requestId = activeFocusRequestId(gridFocusLeaseRef.current);
     if (requestId !== null) {
@@ -88,5 +89,5 @@ export function useGridFocusLease({
     onKeyboardFocusRequestConsumed(requestId);
   }, [dispatchGridFocusLease, onKeyboardFocusRequestConsumed]);
   return { beginPendingGridFocus, gridFocusLease, handleDetailedBodyAvailable, handleDetailedFocusDisplaced,
-    handleDetailedNativeFocus, handleDetailedNativeFocusReleased, handleKeyboardFocusRequestConsumed, pinsFocusedFrame };
+    handleDetailedNativeFocus, handleDetailedNativeFocusReleased, handleKeyboardFocusRequestConsumed, ownsKeyboardFocusRequest, pinsFocusedFrame };
 }

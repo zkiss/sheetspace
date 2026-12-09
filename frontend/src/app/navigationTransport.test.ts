@@ -17,8 +17,8 @@ function setup(mode: 'canvas' | 'maximised' | 'entering' = 'canvas') {
     claimPresentation: () => () => {},
   };
   const controller = {
-    navigateToTarget: vi.fn<(target: typeof rect, options: { onSettled: () => void; onCancelled: () => void }) => ReturnType<typeof vi.fn>>(() => { events.push('move'); return vi.fn(); }),
-    restoreViewport: vi.fn<(view: typeof viewport, settled: () => void, cancelled: () => void) => ReturnType<typeof vi.fn>>(() => { events.push('viewport'); return vi.fn(); }),
+    navigateToTarget: vi.fn<(target: typeof rect, options: { onSettled: () => void; onCancelled: () => void }) => () => void>(() => { events.push('move'); return vi.fn(); }),
+    restoreViewport: vi.fn<(view: typeof viewport, settled: () => void, cancelled: () => void) => () => void>(() => { events.push('viewport'); return vi.fn(); }),
   };
   const available = vi.fn(() => true);
   const transport = createNavigationTransport(runtime, controller, available, () => ({ saved: frame, displayed: frame }));
@@ -194,4 +194,50 @@ describe('navigation transport', () => {
     expect(runtime.ensureMaximised).not.toHaveBeenCalled();
     expect(transport.activeDestination()).toBe('new');
   });
+});
+
+it('rejects requests while deactivated and accepts a new navigator after reactivation', () => {
+  const { transport, controller, callbacks } = setup();
+  transport.deactivate();
+  const stale = transport.target('old', rect, {}, callbacks);
+  expect(controller.navigateToTarget).not.toHaveBeenCalled();
+  expect(transport.activeDestination()).toBeUndefined();
+
+  transport.activate();
+  const current = { onSettled: vi.fn(), onFailure: vi.fn() };
+  transport.restore('new', viewport, current);
+  stale();
+  expect(transport.activeDestination()).toBe('new');
+  controller.restoreViewport.mock.calls[0][1]();
+  expect(current.onSettled).toHaveBeenCalledOnce();
+  expect(callbacks.onSettled).not.toHaveBeenCalled();
+  expect(callbacks.onFailure).not.toHaveBeenCalled();
+});
+
+it('reports the destination as unavailable when removal leads motion to cancel before reconciliation', () => {
+  const { transport, controller, callbacks, available } = setup();
+  transport.target('removed', rect, {}, callbacks);
+  available.mockReturnValue(false);
+  controller.navigateToTarget.mock.calls[0][1].onCancelled();
+  transport.reconcile();
+
+  expect(callbacks.onFailure).toHaveBeenCalledExactlyOnceWith('unavailable');
+  expect(callbacks.onSettled).not.toHaveBeenCalled();
+  expect(transport.activeDestination()).toBeUndefined();
+  expect(controller.navigateToTarget.mock.results[0].value).toHaveBeenCalledOnce();
+});
+
+it('disposes a canvas motion that cancels before its handle is returned', () => {
+  const { transport, controller, callbacks } = setup();
+  const dispose = vi.fn();
+  controller.navigateToTarget.mockImplementationOnce((_target, options) => {
+    options.onCancelled();
+    return dispose;
+  });
+  const cancel = transport.target('removed-during-motion', rect, {}, callbacks);
+  expect(dispose).toHaveBeenCalledOnce();
+  expect(callbacks.onFailure).toHaveBeenCalledExactlyOnceWith('cancelled');
+  cancel();
+  expect(dispose).toHaveBeenCalledOnce();
+  expect(transport.activeDestination()).toBeUndefined();
 });

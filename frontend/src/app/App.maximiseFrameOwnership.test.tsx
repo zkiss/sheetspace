@@ -39,8 +39,10 @@ function surfaceFrameGeometry(element: HTMLElement, surface: HTMLElement): Frame
 }
 
 function expectGeometry(actual: FrameGeometry, expected: FrameGeometry) {
+  // CSSOM serializes transform components to six significant digits in JSDOM.
+  // Compare rendered geometry to within a thousandth of a pixel.
   for (const key of ['left', 'top', 'width', 'height'] as const) {
-    expect(actual[key]).toBeCloseTo(expected[key], 6);
+    expect(Math.abs(actual[key] - expected[key])).toBeLessThan(0.001);
   }
 }
 
@@ -152,7 +154,7 @@ it.each((['drag', 'resize', 'scale'] as const).flatMap((owner) => [
   expect([frame.dataset.positionX, frame.dataset.positionY, frame.dataset.frameWidth, frame.dataset.frameHeight, frame.dataset.visualScale]).toEqual(saved);
   expectGeometry(surfaceFrameGeometry(frame, surface), source);
   const body = within(frame).getByTestId('sheet-frame-body');
-  expect(transformScale(body)).toBeCloseTo(sourceTableScale, 6);
+  expect(transformScale(body)).toBeCloseTo(sourceTableScale, 5);
   expectGeometry({ left: source.left + parseFloat(body.style.left), top: source.top + parseFloat(body.style.top), width: parseFloat(body.style.width) * sourceTableScale, height: parseFloat(body.style.height) * sourceTableScale }, { left: source.left + sourceTableScale, top: source.top + 33 * sourceTableScale, width: source.width - 2 * sourceTableScale, height: source.height - 34 * sourceTableScale });
 
   advance(237.5);
@@ -169,7 +171,7 @@ it.each((['drag', 'resize', 'scale'] as const).flatMap((owner) => [
   fireEvent.click(screen.getByRole('button', { name: 'Restore to workspace' }));
   expect(frame).toHaveAttribute('data-presented', 'true');
   expectGeometry(surfaceFrameGeometry(frame, surface), interrupted);
-  expect(transformScale(body)).toBeCloseTo(interruptedBodyScale, 6);
+  expect(transformScale(body)).toBeCloseTo(interruptedBodyScale, 5);
   expect([frame.dataset.positionX, frame.dataset.positionY, frame.dataset.frameWidth, frame.dataset.frameHeight, frame.dataset.visualScale]).toEqual(saved);
 
   advance(237.5);

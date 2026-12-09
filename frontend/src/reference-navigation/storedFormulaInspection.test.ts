@@ -83,3 +83,18 @@ describe('stored formula inspection', () => {
     expect(analyzeStoredFormula(content, workbook, sheet.id).result).toMatchObject({ kind: 'error', error: '#PARSE!' });
   });
 });
+
+it('distinguishes a missing live positional sheet from a live open range', () => {
+  const source = sheetDocument({ id: 'source', name: 'Source', rowCount: 3, columnCount: 2 });
+  const output = sheetDocument({ id: 'output', name: 'Output' });
+  const workbook = workbookWithSheets([source, output]);
+  const live = inspectFormula('=@Source!A[#1]:B', workbook, output);
+  expect(live?.references[0]).toMatchObject({ navigable: true, target: {
+    kind: 'range', sheetId: source.id, range: {
+      start: { rowId: source.content.rows[0] },
+      end: { rowId: source.content.rows[2] },
+    },
+  } });
+  const missing = inspectFormula('=@Missing!A[#1]', workbook, output);
+  expect(missing?.references[0]).toMatchObject({ broken: true, navigable: false });
+});

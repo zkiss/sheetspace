@@ -99,6 +99,9 @@ it('fences structural, model, creation and history commands while function persi
   act(() => { submission = result.current.commands.setFunction(declaration); });
   await waitFor(() => expect(api.setFunction).toHaveBeenCalled());
   act(() => {
+    expect(result.current.commands.setFunction({ ...declaration, name: 'newer' }).result).toEqual({ ok: false, reason: 'pending-model-transition' });
+    expect(result.current.commands.deleteFunction('fibonacci').result).toEqual({ ok: false, reason: 'pending-model-transition' });
+    expect(api.setFunction).toHaveBeenCalledOnce();
     expect(result.current.commands.deleteSheet('one')).toMatchObject({ ok: false });
     expect(result.current.commands.createSheet('New', { x: 0, y: 0 })).toMatchObject({ ok: false });
     expect(result.current.commands.addDataModel({ id: 'm', name: 'Model', columns: [] }).result).toMatchObject({ ok: false });
@@ -196,4 +199,20 @@ it.each(['dispatch', 'preparation'] as const)('preserves editable model drafts a
   expect(save).toHaveBeenCalledTimes(failure === 'dispatch' ? 2 : 1);
   await act(async () => { await result.current.commands.submitEntryDraft('one'); });
   expect(api.admitRecord).toHaveBeenCalledOnce();
+});
+
+it('does not send a function mutation when its original definition is already gone', async () => {
+  const initial = fixture();
+  const api = persistedWorkbookClient(initial);
+  const { result } = renderHook(() => useWorkbookController({ initialWorkbook: initial, apiClient: api }));
+  const rename = result.current.commands.setFunction(declaration, 'obsolete');
+  const remove = result.current.commands.deleteFunction('obsolete');
+
+  expect(rename.result).toEqual({ ok: false, reason: 'unknown-function' });
+  expect(remove.result).toEqual({ ok: false, reason: 'unknown-function' });
+  await expect(rename.completion).resolves.toEqual(rename.result);
+  await expect(remove.completion).resolves.toEqual(remove.result);
+  expect(api.setFunction).not.toHaveBeenCalled();
+  expect(api.deleteFunction).not.toHaveBeenCalled();
+  expect(result.current.workbook).toBe(initial);
 });

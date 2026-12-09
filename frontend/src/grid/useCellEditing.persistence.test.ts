@@ -253,3 +253,31 @@ describe('useCellEditing edit persistence', () => {
       ]);
     });
 });
+
+it('writes a draft once when Apply and blur report the same commit before React rerenders', () => {
+  const { commands, result, sheet } = renderCellEditing();
+  const target = cellTargetAt(sheet, 'A1')!;
+  act(() => result.current.startEditingCell(target, 'once'));
+  const session = result.current.editingCell!;
+  act(() => {
+    result.current.commitActiveEdit(session);
+    result.current.commitActiveEdit(session);
+  });
+
+  expect(commands.updateCellContent).toHaveBeenCalledExactlyOnceWith(sheet.id, 'A1', 'once');
+  expect(result.current.activeCell).toEqual(target);
+  expect(result.current.editingCell).toBeNull();
+});
+
+it('commits at the right edge without an invalid tab destination', () => {
+  const sheet = sheetDocument({ id: 'edge', name: 'Edge', rowCount: 1, columnCount: 1 });
+  const { commands, result } = renderCellEditing(sheet);
+  const target = cellTargetAt(sheet, 'A1')!;
+  act(() => result.current.startEditingCell(target, 'last cell'));
+  const session = result.current.editingCell!;
+  act(() => result.current.commitEditAndNavigate(session, { key: 'Tab', shift: false }));
+
+  expect(commands.updateCellContent).toHaveBeenCalledExactlyOnceWith(sheet.id, 'A1', 'last cell');
+  expect(result.current.activeCell).toEqual(target);
+  expect(result.current.editingCell).toBeNull();
+});

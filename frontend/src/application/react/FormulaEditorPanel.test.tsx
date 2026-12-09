@@ -86,6 +86,9 @@ describe('FormulaEditorPanel', () => {
     fireEvent.keyDown(input, { key: 'Tab' });
     expect(input).toHaveValue('  =1');
     expect(parent).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Tab', shiftKey: true });
+    expect(input).toHaveValue('=1');
+    expect(parent).not.toHaveBeenCalled();
 
     fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
     expect(apply).toHaveBeenCalledOnce();
@@ -283,4 +286,20 @@ describe('FormulaEditorPanel', () => {
     expect(input).toHaveFocus();
     expect(input.selectionStart).toBe(9);
   });
+});
+
+it('formats the current draft without applying it and retains the editor focus', () => {
+  const onApply = vi.fn();
+  render(<Editor onApply={onApply} />);
+  const input = screen.getByRole('textbox', { name: 'Test formula' });
+  input.focus();
+  fireEvent.change(input, { target: { value: '=1+2*3' } });
+  const format = screen.getByRole('button', { name: 'Format' });
+
+  expect(format).toBeEnabled();
+  expect(fireEvent.mouseDown(format)).toBe(false);
+  fireEvent.click(format);
+  expect(input).toHaveValue('=1 + 2 * 3');
+  expect(input).toHaveFocus();
+  expect(onApply).not.toHaveBeenCalled();
 });

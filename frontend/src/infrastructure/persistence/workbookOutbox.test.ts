@@ -225,3 +225,51 @@ describe('WorkbookOutbox', () => {
     expect(execute).toHaveBeenCalledWith(expect.objectContaining({ intent: { kind: 'update-sheet-position', sheetId: 'a', position: { x: 1, y: 2 } } }));
   });
 });
+
+it('does not resurrect an in-flight write when a deleted sheet invalidates it before its rejection', async () => {
+  const outbox = new WorkbookOutbox();
+  const request = deferred<void>();
+  const transport = { execute: vi.fn(async (entry: { operationId: string }) => {
+    if (entry.operationId === 'write') await request.promise;
+    return { kind: 'saved' as const, revisions: [] };
+  }) };
+  outbox.enqueue('write', rename('a', 'Obsolete'));
+  const running = outbox.executeNext(transport);
+  outbox.enqueue('delete', { kind: 'delete-sheet', sheetId: 'a' });
+  outbox.supersedeSheetOperations('a', 'delete');
+  expect(outbox.inspect('write')?.status).toBe('superseded');
+  await expect(outbox.executeNext(transport)).resolves.toBeUndefined();
+
+  request.reject(new Error('remote write failed'));
+  await expect(running).resolves.toMatchObject({ operationId: 'write', status: 'superseded', failure: undefined });
+  await expect(outbox.executeNext(transport)).resolves.toMatchObject({ operationId: 'delete', status: 'succeeded' });
+  expect(transport.execute.mock.calls.map(([entry]) => entry.operationId)).toEqual(['write', 'delete']);
+});
+
+it.each(['failed', 'blocked'] as const)('allows a delete to supersede a %s ordinary write on the same sheet', async (outcome) => {
+  const outbox = new WorkbookOutbox();
+  outbox.enqueue('write', rename('a', 'Obsolete'));
+  const execute = vi.fn(async () => {
+    if (outcome === 'failed') throw new Error('write failed');
+    return { kind: 'blocked' as const, reason: 'write blocked' };
+  });
+  await expect(outbox.executeNext({ execute })).resolves.toMatchObject({ status: outcome });
+  outbox.enqueue('delete', { kind: 'delete-sheet', sheetId: 'a' });
+  const remove = vi.fn(async () => ({ kind: 'saved' as const, revisions: [] }));
+
+  await expect(outbox.executeNext({ execute: remove })).resolves.toMatchObject({ operationId: 'delete', status: 'succeeded' });
+  expect(remove).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ operationId: 'delete' }));
+  outbox.supersedeSheetOperations('a', 'delete');
+  expect(outbox.inspect('write')?.status).toBe('superseded');
+});
+
+it('does not admit a duplicate operation or requeue a confirmed save', async () => {
+  const outbox = new WorkbookOutbox();
+  outbox.enqueue('same-op', rename('a', 'Original'));
+  expect(() => outbox.enqueue('same-op', rename('b', 'Different'))).toThrow('Duplicate outbox operation same-op');
+  const execute = vi.fn(async () => ({ kind: 'saved' as const, revisions: [] }));
+  await outbox.executeNext({ execute });
+  expect(() => outbox.retry('same-op')).toThrow('Operation same-op is not retryable');
+  await expect(outbox.executeNext({ execute })).resolves.toBeUndefined();
+  expect(execute).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ intent: rename('a', 'Original') }));
+});

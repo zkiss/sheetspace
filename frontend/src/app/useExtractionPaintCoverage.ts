@@ -7,7 +7,7 @@ import type { ExtractionCoverage } from './useExtractionHandoff';
 
 type Operation = { token: number; source: SheetDocument; targetId: string; range: CellRange; ready: boolean };
 
-export function useExtractionPaintCoverage(surface: RefObject<HTMLElement>, operation: Operation | null,
+export function useExtractionPaintCoverage(surface: RefObject<HTMLElement | null>, operation: Operation | null,
   targetReady: (token: number) => void, targetNotReady: (token: number) => void, empty: (token: number) => void, geometryRevision: unknown,
   registerCoverage?: (token: number, measure: () => ExtractionCoverage) => () => void) {
   useLayoutEffect(() => {

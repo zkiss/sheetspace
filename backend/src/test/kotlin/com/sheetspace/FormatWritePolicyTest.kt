@@ -104,6 +104,20 @@ class FormatWritePolicyTest {
     @Test
     fun `appearance properties reject an invalid fill colour`() = assertPropertiesRejected(mapOf("fillColor" to JsonPrimitive("transparent")))
 
+    @Test
+    fun `appearance properties reject structured colour values`() {
+        val structured = buildJsonObject { put("hex", "#123456") }
+        for (property in listOf("textColor", "fillColor")) {
+            assertPropertiesRejected(mapOf(property to structured))
+        }
+    }
+
+    @Test
+    fun `format writes reject a foreign row even with a valid cell column`() = fixture().let {
+        val foreignRow = testDocument(TEST_SHEET_2, "Foreign").tabularContent.rows.first().value
+        assertRejected(it, listOf(FormatWrite("cell", "$foreignRow\u0000${it.column}", NumberFormat("general"))))
+    }
+
     private fun assertRejected(writes: List<FormatWrite>): Unit = assertRejected(fixture(), writes)
     private fun assertRejected(fixture: FormatFixture, writes: List<FormatWrite>): Unit { assertEquals(WorkbookApplicationError.INVALID_SHEET_PRESENTATION, assertFailsWith<WorkbookApplicationException> { validatedFormatWrites(fixture.sheet, writes) }.error) }
     private fun assertPropertiesRejected(properties: Map<String, kotlinx.serialization.json.JsonElement>): Unit = fixture().let { assertRejected(it, listOf(FormatWrite("row", it.row, properties = properties))) }

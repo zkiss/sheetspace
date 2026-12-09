@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { testRect } from '@test-support/domGeometry';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { FormulaReferenceResolver } from '@workbook/formula/reference';
@@ -244,4 +245,29 @@ describe('formula completion keyboard handling', () => {
     expect(input).toHaveValue('  =SU');
     expect(commit).not.toHaveBeenCalled();
   });
+});
+
+it('scrolls clipped completion choices into view in both directions while keeping the draft', () => {
+  const { input, apply, commit } = setup('heavy');
+  fireEvent.change(input, { target: { value: '=S' } });
+  input.setSelectionRange(2, 2);
+  fireEvent.keyDown(input, { key: ' ', code: 'Space', ctrlKey: true });
+  const list = screen.getByRole('listbox', { name: 'Formula completions' });
+  const [first, second] = screen.getAllByRole('option');
+  list.scrollTop = 10;
+  list.getBoundingClientRect = () => testRect({ left: 10, top: 10, width: 100, height: 24 });
+  first.getBoundingClientRect = () => testRect({ left: 10, top: 10 - list.scrollTop, width: 100, height: 20 });
+  second.getBoundingClientRect = () => testRect({ left: 10, top: 30 - list.scrollTop, width: 100, height: 20 });
+
+  fireEvent.keyDown(input, { key: 'ArrowDown' });
+  fireEvent.keyDown(input, { key: 'ArrowDown' });
+  expect(second).toHaveAttribute('aria-selected', 'true');
+  expect(list.scrollTop).toBe(16);
+  fireEvent.keyDown(input, { key: 'ArrowUp' });
+  expect(first).toHaveAttribute('aria-selected', 'true');
+  expect(list.scrollTop).toBe(0);
+  expect(input).toHaveFocus();
+  expect(input).toHaveValue('=S');
+  expect(apply).not.toHaveBeenCalled();
+  expect(commit).not.toHaveBeenCalled();
 });

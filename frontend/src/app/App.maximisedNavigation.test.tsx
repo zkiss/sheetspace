@@ -84,8 +84,8 @@ it('reveals content undo on another maximised sheet without adding an explicit n
   expect(cell).toHaveAttribute('data-active-cell', 'true');
   expect(destination.querySelector('[data-active-cell="true"]')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /Bold: one effective value; inherited/ }));
-  await waitFor(() => expect(cell).toHaveStyle({ fontWeight: 'bold' }));
-  expect(within(destination).getByRole('cell', { name: 'Inputs A1 empty cell' })).toHaveStyle({ fontWeight: 'normal' });
+  await waitFor(() => expect(cell).toHaveStyle({ 'font-weight': '700' }));
+  expect(within(destination).getByRole('cell', { name: 'Inputs A1 empty cell' })).toHaveStyle({ 'font-weight': '400' });
   fireEvent.keyDown(cell, { key: 'ArrowDown' });
   const next = within(source).getByRole('cell', { name: 'Outputs A2 empty cell' });
   await waitFor(() => expect(next).toHaveFocus());

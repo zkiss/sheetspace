@@ -18,7 +18,7 @@ type GestureEvent = Event & { scale: number; clientX: number; clientY: number };
 
 /** Native capture runs before sheet handlers; non-passive wheel permits selective cancellation. */
 export function useWorkspaceGestures(
-  surfaceRef: RefObject<HTMLElement>,
+  surfaceRef: RefObject<HTMLElement | null>,
   actions: {
     start: () => void | boolean;
     panStart?: () => void | PanHandle;

@@ -68,3 +68,11 @@ describe('model entry drafts', () => {
     expect(committed).toEqual(before);
   });
 });
+
+it('ignores late entry events for a replacement model and keeps unrelated feedback untouched', () => {
+  const draft = createModelEntryDraft(model);
+  const replacement = { ...model, id: 'replacement', columns: model.columns.filter((column) => column.id !== 'number') };
+  expect(changeEntryField(draft, { ...replacement, columns: model.columns }, 'number', '12', workbook, 'sheet')).toBe(draft);
+  expect(leaveEntryField(draft, replacement, 'number', workbook, 'sheet')).toBe(draft);
+  expect(dismissEntryFeedback(draft, 'text')).toBe(draft);
+});

@@ -214,7 +214,7 @@ describe('SheetGridCell', () => {
 
     const editor = screen.getByRole('textbox', { name: 'Inputs A1 editor' });
     const cell = screen.getByRole('cell', { name: 'Inputs A1 empty cell' });
-    expect(editor).toHaveStyle({ maxHeight: CELL_EDITOR_MAX_HEIGHT });
+    expect(editor.style.maxHeight).toBe(CELL_EDITOR_MAX_HEIGHT);
     expect(editor.closest('section')?.style.width).toContain(CELL_EDITOR_MAX_WIDTH);
     expect(cell).toHaveClass('sheet-grid-cell', 'sheet-grid-cell-editing');
   });

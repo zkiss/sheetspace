@@ -135,3 +135,53 @@ describe('creation receipt reconciliation', () => {
   });
 
 });
+
+it('merges different legacy function names case-insensitively without keeping stale duplicates', () => {
+  const declaration = { name: 'Rate', parameters: [], body: '1' };
+  const base = book(['old'], [declaration]);
+  const current = book(['old'], [{ ...declaration, name: 'RATE', body: '2' }]);
+  const server = book(['old', 'new'], [declaration]);
+  expect(settle(base, current, server)).toMatchObject({ ok: true, workbook: { functions: [{ ...declaration, name: 'RATE', body: '2' }] } });
+});
+
+it('rejects a duplicate merged function name even when all durable identities are distinct', () => {
+  const base = book(['old']);
+  const current = book(['old'], [{ identity: 'local', name: 'Rate', parameters: [], body: '1' }]);
+  const server = book(['old', 'new'], [{ identity: 'server', name: 'RATE', parameters: [], body: '2' }]);
+  expect(settle(base, current, server)).toEqual({ ok: false, reason: 'conflict' });
+});
+
+it('does not admit a receipt that omits its new document from the manifest', () => {
+  const base = book(['old']);
+  const server = book(['old', 'new']);
+  server.manifest.sheetIds = ['old'];
+  expect(settle(base, base, server)).toEqual({ ok: false, reason: 'conflict' });
+});
+
+it('requires recovery when local declaration changes make authoritative function bindings unsafe', () => {
+  const base = book(['old'], [fn({ old: '=old' })]);
+  const server = book(['old', 'new'], [fn({ old: '=old', new: '=new' })]);
+  const current = { ...base, dataModels: { model: { id: 'model', name: 'Model', columns: [] } } };
+  expect(settle(base, current, server)).toEqual({ ok: false, reason: 'recovery-required' });
+});
+
+it('rejects a creation receipt with two declarations for the same function identity', () => {
+  const rate = { identity: 'stable-rate', name: 'Rate', parameters: [], body: '1' };
+  const baseline = book(['old'], [rate]);
+  const receipt = book(['old', 'new'], [rate, { ...rate, name: 'Changed Rate', body: '2' }]);
+
+  expect(settle(baseline, baseline, receipt)).toEqual({ ok: false, reason: 'conflict' });
+  expect(baseline.functions).toEqual([rate]);
+});
+
+it('leaves competing model edits untouched when a creation receipt cannot be merged', () => {
+  const model = { id: 'model', name: 'Original', columns: [] };
+  const baseline = { ...book(['old']), dataModels: { model } };
+  const current = { ...baseline, dataModels: { model: { ...model, name: 'Local edit' } } };
+  const receipt = { ...book(['old', 'new']), dataModels: { model: { ...model, name: 'Remote edit' } } };
+
+  expect(settle(baseline, current, receipt)).toEqual({ ok: false, reason: 'conflict' });
+  expect(current.manifest.sheetIds).toEqual(['old']);
+  expect(current.dataModels.model.name).toBe('Local edit');
+  expect(receipt.dataModels.model.name).toBe('Remote edit');
+});

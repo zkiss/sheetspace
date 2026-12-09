@@ -45,20 +45,20 @@ export function useWorkspaceController({
   const panPreview = useRef<WorkspaceViewport | null>(null);
   const panSession = useRef(false);
   const panSessionId = useRef(0);
-  const panFrame = useRef<number>();
+  const panFrame = useRef<number>(undefined);
   const panPublication = useRef({ time: 0, x: 0, y: 0 });
   const zoomPreview = useRef<WorkspaceViewport | null>(null);
-  const zoomFrame = useRef<number>();
-  const zoomTimer = useRef<number>();
+  const zoomFrame = useRef<number>(undefined);
+  const zoomTimer = useRef<number>(undefined);
   const creationSequence = useRef<{ position?: WorkspacePosition; revision: number }>({ revision: 0 });
   const creationMotionSample = useRef<{ animation: Animation; time: CSSNumberish | null } | undefined>(undefined);
   const viewportRef = useRef(viewport);
   viewportRef.current = zoomPreview.current ?? panPreview.current ?? viewport;
   const displayedViewport = useDisplayedWorkspaceViewport(workspacePlaneRef, viewport, shouldRenderPanViewport, paintWorkspaceGrid);
   const navigationMayBeMoving = useRef(false);
-  const activeViewportMotion = useRef<{ animation: Animation; motion: ReturnType<typeof navigationViewportMotion> }>();
+  const activeViewportMotion = useRef<{ animation: Animation; motion: ReturnType<typeof navigationViewportMotion> }>(undefined);
   const viewportMovementIsUser = useRef(false);
-  const pendingViewportRestore = useRef<{ id: number; onSettled: () => void; onCancelled?: () => void; timeout?: number }>();
+  const pendingViewportRestore = useRef<{ id: number; onSettled: () => void; onCancelled?: () => void; timeout?: number }>(undefined);
   const nextViewportRestoreId = useRef(0);
   const unmounted = useRef(false);
   useLayoutEffect(() => {

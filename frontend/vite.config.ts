@@ -1,13 +1,26 @@
-import { defineConfig } from 'vite';
+import { defaultExclude, defaultInclude, defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
-import tsconfig from './tsconfig.json';
+import tsconfig from './tsconfig.json' with { type: 'json' };
+
+const nodeTests = [
+  'architecture/**/*.test.ts',
+  'src/{calculation,workbook,application/core,infrastructure/persistence}/**/*.test.ts',
+  'src/grid/{axisDropGeometry,cellInteraction,cellInteraction.reconciliation,cellNavigation,clipboardPayload,gridAxisMetrics,gridAxisMotion,gridAxisProjection,gridCellReveal,gridGeometry,gridNavigationShortcuts,gridRangeReveal,gridSelectionPresentation,sheetGridModel}.test.ts',
+  'src/workspace/{extractionStacking,formattingActions,formattingShortcuts,maximiseState,minimapGeometry,navigationStageCoordinator,navigationViewportMotion,NumberFormatControls,NumberFormatControls.colourState,NumberFormatControls.costEvidence,NumberFormatControls.projectionContract,sheetCreationPlacement,sheetRenderingMode,workspaceFrameVirtualization}.test.ts',
+  'src/reference-navigation/{contextualReferenceProjection,formulaInspection,navigationHistory,storedFormulaInspection}.test.ts',
+  'src/app/{errorCellText,errorTraceProjection,extractionFeedback,extractionGeometry,extractionRequest,extractionSelection,formulaPanelValues,gridFocusLease,modelColumnPresentation,modelFormulaType,navigationTransport,navigationTransportStages,sheetValidationMessage,workbookErrors,workspaceSelection}.test.ts',
+  'src/application/react/{axisReorder,modelTransitionRejection,recordDeletionContract,submitRecordDeletion}.test.ts',
+  'src/shared/keyboard/keymap.test.ts',
+  'src/reference-navigation/formulaQuotedRecovery.test.ts',
+  'tests/formulaEditorMetrics.test.ts',
+];
 
 export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: Object.entries(tsconfig.compilerOptions.paths).map(([alias, [target]]) => ({
       find: new RegExp(`^${alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace('\\*', '(.*)')}$`),
-      replacement: `/${tsconfig.compilerOptions.baseUrl}/${target.replace('*', '$1')}`,
+      replacement: `/${target.slice(2).replace('*', '$1')}`,
     })),
   },
   server: {
@@ -23,23 +36,15 @@ export default defineConfig({
     },
   },
   test: {
-    environment: 'jsdom',
-    // Pure contracts do not need a browser or React Testing Library. Keep DOM
-    // policy, hook, component and App tests in JSDOM, with isolated workers.
-    environmentMatchGlobs: [
-      ['architecture/**/*.test.ts', 'node'],
-      ['src/{calculation,workbook,application/core,infrastructure/persistence}/**/*.test.ts', 'node'],
-      ['src/grid/{axisDropGeometry,cellInteraction,cellInteraction.reconciliation,cellNavigation,clipboardPayload,gridAxisMetrics,gridAxisMotion,gridAxisProjection,gridCellReveal,gridGeometry,gridNavigationShortcuts,gridRangeReveal,gridSelectionPresentation,sheetGridModel}.test.ts', 'node'],
-      ['src/workspace/{extractionStacking,formattingActions,formattingShortcuts,maximiseState,minimapGeometry,navigationStageCoordinator,navigationViewportMotion,NumberFormatControls,NumberFormatControls.colourState,NumberFormatControls.costEvidence,NumberFormatControls.projectionContract,sheetCreationPlacement,sheetRenderingMode,workspaceFrameVirtualization}.test.ts', 'node'],
-      ['src/reference-navigation/{contextualReferenceProjection,formulaInspection,navigationHistory,storedFormulaInspection}.test.ts', 'node'],
-      ['src/app/{errorCellText,errorTraceProjection,extractionFeedback,extractionGeometry,extractionRequest,extractionSelection,gridFocusLease,modelColumnPresentation,modelFormulaType,navigationTransport,navigationTransportStages,sheetValidationMessage,workbookErrors,workspaceSelection}.test.ts', 'node'],
-      ['src/application/react/{axisReorder,modelTransitionRejection,recordDeletionContract,submitRecordDeletion}.test.ts', 'node'],
-      ['src/shared/keyboard/keymap.test.ts', 'node'],
+    // Pure contracts do not need a browser or React Testing Library.
+    // Keep the Node and JSDOM projects disjoint and merge their coverage.
+    projects: [
+      { extends: true, test: { name: 'node', environment: 'node', include: nodeTests } },
+      { extends: true, test: { name: 'jsdom', environment: 'jsdom', include: defaultInclude, exclude: [...defaultExclude, ...nodeTests] } },
     ],
     setupFiles: './src/test-support/setup.ts',
     // Two isolated workers reduce coverage wall time without oversubscribing the
     // CPU-heavy rendered suites. Separate Vitest invocations keep separate reports.
-    minWorkers: 2,
     maxWorkers: 2,
     // App integration files exercise real keyboard and focus behavior. Under coverage,
     // parallel workers can make those interactions exceed Vitest's short default.

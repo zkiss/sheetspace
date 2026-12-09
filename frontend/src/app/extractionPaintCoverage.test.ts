@@ -112,13 +112,16 @@ describe('committed extraction paint coverage', () => {
 
   it('rejects invisible target cells and target clipping of a visible source fragment', () => {
     const { surface, source, target, range, sheet } = setup();
+    document.body.append(surface);
     const cell = target.querySelector<HTMLElement>('[data-cell-key="A1"]')!;
     cell.style.opacity = '0';
     expect(visibleExtractionCoverage(surface, source, target, range, sheet)).toBe('waiting');
     cell.style.opacity = '1';
+    expect(visibleExtractionCoverage(surface, source, target, range, sheet)).toBe('covered');
     const body = target.querySelector<HTMLElement>('.sheet-frame-body')!;
     Object.defineProperty(body, 'clientWidth', { value: 100 });
     expect(visibleExtractionCoverage(surface, source, target, range, sheet)).toBe('waiting');
+    surface.remove();
   });
 
   it('requires a missing middle fragment even when both ends are present', () => {
@@ -154,4 +157,11 @@ describe('committed extraction paint coverage', () => {
     surface.getBoundingClientRect = () => rect(50, 32.5, 112.5, 50);
     expect(visibleExtractionCoverage(surface, source, target, range, sheet)).toBe('covered');
   });
+});
+
+it('does not report a completed handoff using painted cells from a retired source topology', () => {
+  const { surface, source, target, range, sheet } = setup();
+  const retired = { ...sheet, content: { ...sheet.content, columns: sheet.content.columns.slice(0, 1) } };
+  expect(visibleExtractionCoverage(surface, source, target, range, retired)).toBe('unknown');
+  expect(visibleExtractionCoverage(surface, source, target, range, sheet)).toBe('covered');
 });

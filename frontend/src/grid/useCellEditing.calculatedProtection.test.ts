@@ -4,6 +4,8 @@ import type { CellWriteResult } from '@application/core/userActions';
 import { cellTargetAt } from '@grid/cellInteraction';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { useCellEditing } from '@grid/useCellEditing';
+import { cellIdentityKey } from '@workbook/core/cellIdentity';
+import { prepareUserFormula } from '@workbook/formula/formulaPreparation';
 
 /** A sheet whose first column the model calculates and whose second column holds manual input. */
 function calculatedSheetWorkbook() {
@@ -59,4 +61,31 @@ describe('useCellEditing calculated-cell protection', () => {
     expect(outcome).toEqual({ ok: false, reason: 'calculated-cell-write' });
     expect(result.current.selectionRange).toEqual({ mode: 'cells', anchor: a1, extent: b1 });
   });
+});
+
+it('allows inspecting a calculated formula but never starts a typed draft or commits an edit', () => {
+  const { sheet, workbook } = calculatedSheetWorkbook();
+  const commands = { updateCellContent: vi.fn(), writeCells: vi.fn() };
+  const total = cellTargetAt(sheet, 'A1')!;
+  const formula = '=SUM(@Input[1])';
+  const content = { ...sheet.content, cells: { ...sheet.content.cells,
+    [cellIdentityKey(total.cell)]: prepareUserFormula(formula, workbook, sheet.id),
+  } };
+  const persisted = { ...workbook, documents: { [sheet.id]: { ...sheet, content } } };
+  const { result } = renderHook(() => useCellEditing({ commands, workbook: persisted }));
+
+  act(() => result.current.startEditingCell(total, '9'));
+  expect(result.current.editingCell).toBeNull();
+  act(() => result.current.startEditingCell(total));
+  expect(result.current.editingCell).toMatchObject({ target: total, readOnly: true, draft: formula });
+  act(() => {
+    result.current.updateEditingCellValue('999');
+    result.current.updateEditingCellMode('text');
+  });
+  expect(result.current.editingCell).toMatchObject({ readOnly: true, draft: formula });
+  expect(result.current.editingCell?.mode).not.toBe('text');
+  act(() => result.current.commitActiveEdit());
+  expect(result.current.editingCell).toBeNull();
+  expect(commands.updateCellContent).not.toHaveBeenCalled();
+  expect(commands.writeCells).not.toHaveBeenCalled();
 });

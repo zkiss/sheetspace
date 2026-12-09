@@ -68,7 +68,7 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
   const [extractionBusy, setExtractionBusy] = useState(false);
   const extractionPending = useRef(false);
   const clipboardOperation = useRef(0);
-  const unconfirmedCut = useRef<{ marker: string; cancel: (marker: string) => void }>();
+  const unconfirmedCut = useRef<{ marker: string; cancel: (marker: string) => void }>(undefined);
   function cancelUnconfirmedCut() {
     const cut = unconfirmedCut.current;
     unconfirmedCut.current = undefined;

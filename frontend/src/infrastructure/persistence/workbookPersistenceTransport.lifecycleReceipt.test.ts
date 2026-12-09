@@ -40,3 +40,15 @@ it.each([
   expect((await outbox.executeNext(transport))?.status).toBe('failed');
   expect(outbox.inspect(operationId)?.receipt).toBeUndefined();
 });
+
+it('refuses a structural transition without an idempotency operation ID', async () => {
+  const admitModelLifecycle = vi.fn();
+  const replayModelLifecycle = vi.fn();
+  const transport = new WorkbookPersistenceTransport({ admitModelLifecycle, replayModelLifecycle });
+  await expect(transport.execute({
+    intent: { kind: 'model-lifecycle', before: workbook, after: workbook },
+    affectedSheetIds: ['sheet'],
+  })).resolves.toEqual({ kind: 'blocked', reason: 'Missing operation ID for a model transition.' });
+  expect(admitModelLifecycle).not.toHaveBeenCalled();
+  expect(replayModelLifecycle).not.toHaveBeenCalled();
+});

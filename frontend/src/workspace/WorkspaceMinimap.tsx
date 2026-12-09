@@ -12,7 +12,7 @@ type Drag = { pointer: number; projection: MinimapProjection; start: WorkspacePo
 
 export function WorkspaceMinimap({ frames, surface, viewport, surfaceRef, disabled, concealed, begin, move, finish }: {
   frames: readonly Frame[]; surface: SheetFrameSize | null; viewport: WorkspaceViewport;
-  surfaceRef: RefObject<HTMLElement>; disabled: boolean; concealed: boolean;
+  surfaceRef: RefObject<HTMLElement | null>; disabled: boolean; concealed: boolean;
   begin: () => WorkspaceViewport | null; move: (viewport: WorkspaceViewport) => void; finish: () => void;
 }) {
   const [visible, setVisible] = useState(true);

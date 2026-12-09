@@ -18,7 +18,12 @@ class SortingWriteTest {
         assertEquals(sheet.presentation, saved.presentation)
         assertEquals(saved, store.loadSheet(sheet.id))
         assertEquals(saved, app.writeSorting(TEST_SHEET_1, saved.revision, sorting, rows.reversed()))
-        val cleared = app.writeSorting(TEST_SHEET_1, saved.revision, emptyList(), rows.reversed())
+        val reordered = app.writeSorting(TEST_SHEET_1, saved.revision, sorting, rows)
+        assertEquals(saved.revision + 1, reordered.revision)
+        assertEquals(sorting, reordered.sorting)
+        assertEquals(rows, reordered.tabularContent.rows.map(RowId::value))
+        assertEquals(reordered, store.loadSheet(sheet.id))
+        val cleared = app.writeSorting(TEST_SHEET_1, reordered.revision, emptyList(), rows.reversed())
         assertEquals(emptyList(), cleared.sorting)
         assertEquals(rows.reversed(), cleared.tabularContent.rows.map(RowId::value))
     }
@@ -36,6 +41,11 @@ class SortingWriteTest {
             assertEquals(WorkbookApplicationError.INVALID_SORTING, error.error)
         }
         assertRejectedWithoutPersisting<WorkbookApplicationException>(store) { app.writeSorting(TEST_SHEET_1, 0, emptyList(), rows.drop(1)) }
+        val duplicateOrder = rows.dropLast(1) + rows.first()
+        val duplicateError = assertRejectedWithoutPersisting<WorkbookApplicationException>(store) {
+            app.writeSorting(TEST_SHEET_1, 0, emptyList(), duplicateOrder)
+        }
+        assertEquals(WorkbookApplicationError.INVALID_AXIS_ORDER, duplicateError.error)
         assertRejectedWithoutPersisting<SheetRevisionConflict>(store) { app.writeSorting(TEST_SHEET_1, 1, emptyList(), rows) }
     }
 }

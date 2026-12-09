@@ -7,7 +7,7 @@ import { workspaceViewportBounds } from '@workspace/workspaceGeometry';
 
 export type HistoryRevealController = {
   workspaceSurfaceSize: { width: number; height: number } | null;
-  workspaceSurfaceRef: React.RefObject<HTMLElement>;
+  workspaceSurfaceRef: React.RefObject<HTMLElement | null>;
   viewport: Parameters<typeof workspaceViewportBounds>[1];
   navigateToTarget: (target: NonNullable<ReturnType<typeof historyRevealTarget>>, options: { preserveVisibleAxes: boolean }) => void;
 };
@@ -37,7 +37,7 @@ export function useWorkspaceHistoryReveal(
   creatingAxes: Readonly<Record<string, CreatingGridAxes>>, controller: HistoryRevealController,
   revealDestination?: (destination: RevealDestination) => void,
 ) {
-  const revealedIdentity = useRef<string>();
+  const revealedIdentity = useRef<string>(undefined);
   useEffect(() => {
     if (!feedback || editing) return;
     if (revealedIdentity.current === feedback.identity) return;

@@ -270,3 +270,85 @@ describe('registered clipboard alternatives and native grid ownership', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
+
+it.each([
+  ['invalid-temporal-value', 'The clipboard contains an invalid date or time'],
+  ['invalid-cell-type', 'The value does not match the data model column type'],
+] as const)('reports %s on a native paste without moving selection', (reason, message) => {
+  const { props, cell } = setup();
+  vi.mocked(props.commands.pasteStoredCells).mockReturnValue({ ok: false, reason });
+  fireEvent.paste(cell, { clipboardData: clipboardData({ 'text/plain': 'invalid' }) });
+  expect(props.commands.pasteStoredCells).toHaveBeenCalledOnce();
+  expect(screen.getByRole('alert')).toHaveTextContent(message);
+  expect(cell).toHaveAttribute('data-active-cell', 'true');
+  expect(props.onSelectCell).not.toHaveBeenCalled();
+});
+
+it('does not consume a cut when the destination type rejects it', () => {
+  const { props, cell } = setup();
+  vi.mocked(props.commands.moveStoredCells).mockReturnValue({ ok: false, reason: 'invalid-cell-type' });
+  const data = clipboardData();
+  fireEvent.cut(cell, { clipboardData: data });
+  fireEvent.paste(cell, { clipboardData: data });
+  expect(props.commands.moveStoredCells).toHaveBeenCalledOnce();
+  expect(props.commands.pasteStoredCells).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert')).toHaveTextContent('The value does not match the data model column type');
+  expect(cell).toHaveAttribute('data-pending-cut', 'true');
+});
+
+it.each([
+  ['invalid-cell-type', undefined, 'The value does not match the data model column type.'],
+  ['invalid-temporal-value', undefined, 'Enter a valid date as YYYY-MM-DD.'],
+  ['invalid-temporal-value', 'Enter a time as HH:MM.', 'Enter a time as HH:MM.'],
+] as const)('preserves an edit rejected as %s (message: %s)', (reason, message, feedback) => {
+  const sheet = smallSheetDocument({ id: 'typed-edit', name: 'Edit', rowCount: 1, columnCount: 1 });
+  const target = formattingSelection(sheet, 'cells');
+  const props = formattingWorkspaceProps(sheet, target);
+  props.editingCell = { target: props.activeCell!, draft: 'invalid', sessionId: 1 };
+  vi.mocked(props.onCommitEditAndNavigate).mockReturnValue({ ok: false, reason, ...(message && { message }) });
+  render(<Workspace {...props} />);
+  const input = screen.getByRole('textbox');
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(props.onCommitEditAndNavigate).toHaveBeenCalledOnce();
+  expect(screen.getByRole('alert')).toHaveTextContent(feedback);
+  expect(input).toHaveValue('invalid');
+  expect(props.onRestoreGridFocus).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['unrepresentable-range', 'would split a referenced range', true],
+  ['invalid-cell-type', 'does not match the data model column type', true],
+  ['calculated-cell-write', 'calculated', false],
+] as const)('explains a cut destination failure (%s) and keeps only a retriable cut', (reason, message, retainsCut) => {
+  const { props, cell } = setup();
+  vi.mocked(props.commands.moveStoredCells).mockReturnValue({ ok: false, reason });
+  const data = clipboardData();
+  fireEvent.cut(cell, { clipboardData: data });
+  fireEvent.paste(cell, { clipboardData: data });
+
+  expect(props.commands.moveStoredCells).toHaveBeenCalledOnce();
+  expect(props.commands.pasteStoredCells).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert')).toHaveTextContent(message);
+  expect(cell.hasAttribute('data-pending-cut')).toBe(retainsCut);
+});
+
+it('restores grid focus only after an explicit formula apply succeeds on retry', () => {
+  const sheet = smallSheetDocument({ id: 'apply', name: 'Apply', rowCount: 2, columnCount: 2 });
+  const props = formattingWorkspaceProps(sheet, formattingSelection(sheet, 'cells'));
+  props.editingCell = { target: props.activeCell!, draft: '=42', sessionId: 1 };
+  vi.mocked(props.onCommitEdit).mockReturnValueOnce({ ok: false, reason: 'blocked-persistence-prerequisite' })
+    .mockReturnValueOnce({ ok: true, changed: true });
+  render(<Workspace {...props} />);
+  const formula = screen.getByRole('textbox', { name: /Apply A1 editor/ });
+  formula.focus();
+
+  fireEvent.keyDown(formula, { key: 'Enter', ctrlKey: true });
+  expect(screen.getByRole('alert')).toHaveTextContent('earlier save failure');
+  expect(formula).toHaveFocus();
+  expect(props.onRestoreGridFocus).not.toHaveBeenCalled();
+  expect(formula).toHaveValue('=42');
+
+  fireEvent.keyDown(formula, { key: 'Enter', ctrlKey: true });
+  expect(props.onCommitEdit).toHaveBeenCalledTimes(2);
+  expect(props.onRestoreGridFocus).toHaveBeenCalledOnce();
+});

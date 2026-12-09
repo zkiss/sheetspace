@@ -352,3 +352,13 @@ describe('workspaceGeometry', () => {
     expect(result.viewport.scale * 0.1).toBeGreaterThanOrEqual(0.5);
   });
 });
+
+it('reveals targets off the leading workspace edges without shifting already-visible axes', () => {
+  const setup = { currentViewport: { x: 0, y: 0, scale: 1 }, surfaceWidth: 800, surfaceHeight: 600 };
+  const natural = viewportForTarget({ ...setup, naturalScale: 1, target: { left: -40, right: -20, top: 100, bottom: 120 } });
+  expect(natural).toEqual({ oversized: false, viewport: { x: 88, y: 0, scale: 1 } });
+  const ordinary = viewportForTarget({ ...setup, target: { left: -40, right: -20, top: 100, bottom: 120 } });
+  expect(ordinary).toEqual(natural);
+  const vertical = viewportForTarget({ ...setup, target: { left: 100, right: 120, top: -40, bottom: -20 } });
+  expect(vertical).toEqual({ oversized: false, viewport: { x: 0, y: 88, scale: 1 } });
+});

@@ -29,7 +29,7 @@ type FormulaContext = {
 export type CellFormulaEditorProps = FormulaContext & {
   ariaLabel: string; autoFocus: boolean; cellMode: 'light' | 'heavy';
   initialView: { start: number; end: number; scrollTop?: number };
-  inputRef: Ref<HTMLTextAreaElement>; panelRef: RefObject<HTMLElement>;
+  inputRef: Ref<HTMLTextAreaElement>; panelRef: RefObject<HTMLElement | null>;
   sheetId: string; raw: string; readOnly?: boolean;
   inputMode: CellInputMode; validationMessage?: string;
   onInputModeChange: (mode: CellInputMode) => void;

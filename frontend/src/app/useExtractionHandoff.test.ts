@@ -216,3 +216,32 @@ describe('extraction handoff ownership', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+it('ignores a queued reduced-motion change callback from a predecessor handoff', () => {
+  vi.useFakeTimers();
+  let listener: (() => void) | undefined;
+  const preference = { matches: false, addEventListener: (_: string, fn: () => void) => { listener = fn; }, removeEventListener: vi.fn() };
+  vi.stubGlobal('matchMedia', () => preference);
+  const onExit = vi.fn();
+  const { result, unmount } = renderHook(() => useExtractionHandoff(ids, onExit));
+  const start = () => {
+    const token = result.current.begin(source, 'target');
+    result.current.registerCoverage(token, () => 'covered');
+    result.current.accepted(token);
+    result.current.targetReady(token);
+    return token;
+  };
+  let old = 0, next = 0;
+  try {
+    act(() => { old = start(); });
+    const queued = listener!;
+    act(() => { next = start(); });
+    preference.matches = true;
+    act(queued);
+    expect(result.current.handoff).toMatchObject({ token: next, ready: true });
+    expect(onExit).toHaveBeenCalledExactlyOnceWith(old, 'aborted');
+    act(() => listener?.());
+    expect(result.current.handoff).toBeNull();
+    expect(onExit).toHaveBeenLastCalledWith(next, 'covered');
+  } finally { unmount(); vi.useRealTimers(); vi.unstubAllGlobals(); }
+});
