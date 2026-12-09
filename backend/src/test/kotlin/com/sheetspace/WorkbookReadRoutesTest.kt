@@ -8,7 +8,6 @@ import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 class WorkbookReadRoutesTest {
     @Test
@@ -92,9 +91,7 @@ class WorkbookReadRoutesTest {
         val response = client.get("/api/health")
 
         assertEquals(HttpStatusCode.OK, response.status)
-        val body = response.bodyAsText()
-        assertTrue(body.contains("\"status\":\"ok\""))
-        assertTrue(body.contains("\"service\":\"sheetspace-api\""))
+        assertEquals(HealthResponse("ok", "sheetspace-api"), response.decodeBody<HealthResponse>())
     }
 }
 

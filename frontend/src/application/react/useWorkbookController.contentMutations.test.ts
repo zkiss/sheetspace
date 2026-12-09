@@ -325,7 +325,7 @@ describe('useWorkbookController content mutations', () => {
     expect(apiClient.renameSheet).toHaveBeenCalledWith('sheet-inputs', 'Renamed Inputs', { revision: 4 });
   });
 
-  it('queues creating axis slots without changing durable bounds', async () => {
+  it('queues creating axis slots only for saved sheets with persistence enabled', async () => {
     const rowAppend = deferred<{ sheetId: string; revision: number; rowCount: number; rowId: string }>();
     const columnAppend = deferred<{ sheetId: string; revision: number; columnCount: number; columnId: string }>();
     const apiClient = autosaveClient({
@@ -333,12 +333,21 @@ describe('useWorkbookController content mutations', () => {
       appendColumn: vi.fn().mockReturnValue(columnAppend.promise),
     });
     const sheet = { ...positionedSheet('sheet-inputs', 'Inputs', { x: 10, y: 20 }), revision: 5 };
-    const { result } = renderHook(() =>
-      useWorkbookController({
-        apiClient,
-        initialWorkbook: workbookWithSheets([sheet]),
+    const initialWorkbook = workbookWithSheets([sheet]);
+    const { result, rerender } = renderHook(
+      ({ persistenceEnabled }) => useWorkbookController({
+        apiClient: persistenceEnabled ? apiClient : undefined,
+        initialWorkbook,
       }),
+      { initialProps: { persistenceEnabled: false } },
     );
+    act(() => result.current.commands.appendRow(sheet.id));
+    expect(result.current.creatingAxes).toEqual({});
+
+    rerender({ persistenceEnabled: true });
+    act(() => result.current.commands.appendColumn('missing-sheet'));
+    expect(result.current.creatingAxes).toEqual({});
+    expect(apiClient.appendColumn).not.toHaveBeenCalled();
 
     act(() => {
       result.current.commands.appendRow('sheet-inputs');
@@ -430,26 +439,4 @@ describe('useWorkbookController content mutations', () => {
     expect(findSheetById(result.current.workbook, sheet.id)?.content.rows).toContain('server-row');
     expect(result.current.saveStatus).toBe('saved');
   });
-
-  it('does not queue axis creation when persistence is disabled or the sheet is unknown', () => {
-    const sheet = positionedSheet('sheet-inputs', 'Inputs', { x: 10, y: 20 });
-    const offline = renderHook(() => useWorkbookController({
-      initialWorkbook: workbookWithSheets([sheet]),
-    }));
-    const onlineClient = autosaveClient();
-    const online = renderHook(() => useWorkbookController({
-      apiClient: onlineClient,
-      initialWorkbook: workbookWithSheets([sheet]),
-    }));
-
-    act(() => {
-      offline.result.current.commands.appendRow(sheet.id);
-      online.result.current.commands.appendColumn('missing-sheet');
-    });
-
-    expect(offline.result.current.creatingAxes).toEqual({});
-    expect(online.result.current.creatingAxes).toEqual({});
-    expect(onlineClient.appendColumn).not.toHaveBeenCalled();
-  });
-
 });

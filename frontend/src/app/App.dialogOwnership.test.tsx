@@ -81,37 +81,37 @@ describe('sheet dialog takeover of armed background owners', () => {
     expect(surface).toHaveAttribute('data-viewport-x', '20');
   });
 
-  describe.each(['Create', 'Rename'] as const)('%s', (kind) => {
-    it.each(['name', 'submit', 'cancel'])('owns one Escape from %s after Space is armed without keyup', (target) => {
-      const { apiClient, cell, frame, surface } = setup();
-      fireEvent.keyDown(cell, { key: ' ', code: 'Space' });
-      const dialog = openDialog(kind, frame);
-      const input = within(dialog).getByRole('textbox');
-      fireEvent.change(input, { target: { value: '' } });
-      fireEvent.click(within(dialog).getByRole('button', { name: kind === 'Create' ? 'Create' : 'Save' }));
-      expect(within(dialog).getByRole('alert')).toBeInTheDocument();
-      fireEvent.change(input, { target: { value: 'Abandoned' } });
-      const control = target === 'name' ? input : within(dialog).getByRole('button', {
-        name: target === 'cancel' ? 'Cancel' : kind === 'Create' ? 'Create' : 'Save',
-      });
-      control.focus();
-      fireEvent.keyDown(control, { key: 'Escape' });
-      expect(screen.queryByRole('form')).not.toBeInTheDocument();
-      expect(cell).toHaveAttribute('data-active-cell', 'true');
-      expect(cell).toHaveAttribute('data-pending-cut', 'true');
-      expect(cell).not.toHaveFocus();
-      expectNoWrites(apiClient);
+  it.each([
+    ['Create', 'Create'],
+    ['Rename', 'name'],
+  ] as const)('%s owns one Escape from %s after Space is armed without keyup', (kind, target) => {
+    const { apiClient, cell, frame, surface } = setup();
+    fireEvent.keyDown(cell, { key: ' ', code: 'Space' });
+    const dialog = openDialog(kind, frame);
+    const input = within(dialog).getByRole('textbox');
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: kind === 'Create' ? 'Create' : 'Save' }));
+    expect(within(dialog).getByRole('alert')).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: 'Abandoned' } });
+    const control = target === 'name' ? input : within(dialog).getByRole('button', { name: target });
+    control.focus();
+    expect(control).toHaveFocus();
+    expect(fireEvent.keyDown(control, { key: 'Escape' })).toBe(false);
+    expect(screen.queryByRole('form')).not.toBeInTheDocument();
+    expect(cell).toHaveAttribute('data-active-cell', 'true');
+    expect(cell).toHaveAttribute('data-pending-cut', 'true');
+    expect(cell).not.toHaveFocus();
+    expectNoWrites(apiClient);
 
-      // A stale held Space cannot hijack a cell pointerdown after dismissal.
-      const before = viewport(surface);
-      pointer(cell, 'pointerdown');
-      pointer(window, 'pointermove', { x: 20, y: 20 });
-      pointer(window, 'pointerup', { x: 20, y: 20 });
-      expect(viewport(surface)).toEqual(before);
-      const reopened = openDialog(kind, frame);
-      expect(within(reopened).getByRole('textbox')).toHaveValue(kind === 'Create' ? '' : 'Inputs');
-      expect(within(reopened).queryByRole('alert')).not.toBeInTheDocument();
-    });
+    // A stale held Space cannot hijack a cell pointerdown after dismissal.
+    const before = viewport(surface);
+    pointer(cell, 'pointerdown');
+    pointer(window, 'pointermove', { x: 20, y: 20 });
+    pointer(window, 'pointerup', { x: 20, y: 20 });
+    expect(viewport(surface)).toEqual(before);
+    const reopened = openDialog(kind, frame);
+    expect(within(reopened).getByRole('textbox')).toHaveValue(kind === 'Create' ? '' : 'Inputs');
+    expect(within(reopened).queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it.each(['palette', 'menu'])('retires simultaneous held Space and %s drafts without background focus restoration', (owner) => {

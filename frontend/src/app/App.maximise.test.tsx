@@ -67,31 +67,41 @@ it('maximises the existing grid, isolates zoom and restores the unchanged frame'
   expect(frame).toHaveAttribute('data-z-index', '7');
 });
 
-it.each(['toolbar', 'keyboard', 'palette'] as const)('restores the canvas before creating a sheet via %s while maximised', async (action) => {
+function renderMaximisedCreationWorkspace() {
   vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
-  const user = userEvent.setup();
   const inputs = smallSheetDocument({ id: 'inputs', name: 'Inputs', position: { x: 48, y: 96 }, visualScale: 0.8, frameSize: { width: 310, height: 220 }, zIndex: 7 });
   const apiClient = persistedWorkbookClient(workbookWithSheets([inputs]));
   render(<App apiClient={apiClient} initialWorkbook={workbookWithSheets([inputs])} />);
   measuredElementGeometry(screen.getByTestId('workspace-surface'), { width: 800, height: 600 });
   const source = screen.getByRole('article', { name: 'Sheet Inputs' });
-  await user.click(within(source).getByRole('cell', { name: 'Inputs A1 empty cell' }));
-  await user.click(document.querySelector<HTMLButtonElement>('.sheet-frame-active .sheet-frame-maximise')!);
-  expect(source).toHaveAttribute('data-presented', 'true');
 
-  if (action === 'toolbar') fireEvent.click(screen.getByRole('button', { name: 'New sheet' }));
-  else if (action === 'keyboard') fireEvent.keyDown(document.body, { key: 'N', shiftKey: true });
-  else {
-    fireEvent.click(screen.getByRole('button', { name: 'Command palette' }));
-    fireEvent.click(screen.getByRole('button', { name: /New sheet…/ }));
+  fireEvent.click(within(source).getByRole('cell', { name: 'Inputs A1 empty cell' }));
+
+  function maximise() {
+    fireEvent.click(screen.getByRole('button', { name: 'Maximise Inputs' }), { detail: 1 });
+    expect(source).toHaveAttribute('data-presented', 'true');
   }
 
-  // Creation is a canvas action: the transient presentation ends before the dialog owns input.
-  await waitFor(() => expect(source).not.toHaveAttribute('data-presented'));
-  expect(screen.queryByRole('button', { name: 'Restore to workspace' })).not.toBeInTheDocument();
+  return { apiClient, source, maximise };
+}
 
-  await user.type(await screen.findByLabelText('Sheet name'), 'Budget');
-  await user.click(screen.getByRole('button', { name: 'Create' }));
+async function restoredCreationDialog(source: HTMLElement) {
+  const dialog = await screen.findByRole('form', { name: 'Create sheet' });
+  expect(source).not.toHaveAttribute('data-presented');
+  expect(screen.queryByRole('button', { name: 'Restore to workspace' })).not.toBeInTheDocument();
+  expect(within(dialog).getByRole('textbox', { name: 'Sheet name' })).toHaveFocus();
+  return dialog;
+}
+
+it('restores the canvas and persists a new active sheet via the toolbar while maximised', async () => {
+  const { apiClient, source, maximise } = renderMaximisedCreationWorkspace();
+  maximise();
+  fireEvent.click(screen.getByRole('button', { name: 'New sheet' }));
+  const dialog = await restoredCreationDialog(source);
+  fireEvent.change(within(dialog).getByLabelText('Sheet name'), { target: { value: 'Budget' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+  expect(apiClient.createSheet).toHaveBeenCalledOnce();
+  expect(apiClient.createSheet).toHaveBeenCalledWith(expect.objectContaining({ name: 'Budget' }));
 
   const created = await screen.findByRole('article', { name: 'Sheet Budget' });
   expect(created).toHaveClass('sheet-frame-active');
@@ -103,6 +113,23 @@ it.each(['toolbar', 'keyboard', 'palette'] as const)('restores the canvas before
   expect(source).toHaveAttribute('data-frame-width', '310');
   expect(source).toHaveAttribute('data-frame-height', '220');
   expect(source).toHaveAttribute('data-z-index', '7');
+});
+
+it('restores the canvas and opens creation from each maximised keyboard and palette route', async () => {
+  const { apiClient, source, maximise } = renderMaximisedCreationWorkspace();
+  maximise();
+  expect(fireEvent.keyDown(document.body, { key: 'N', shiftKey: true })).toBe(false);
+  const keyboardDialog = await restoredCreationDialog(source);
+  fireEvent.click(within(keyboardDialog).getByRole('button', { name: 'Cancel' }));
+  expect(keyboardDialog).not.toBeInTheDocument();
+
+  maximise();
+  fireEvent.click(screen.getByRole('button', { name: 'Command palette' }));
+  fireEvent.click(screen.getByRole('button', { name: /New sheet…/ }));
+  const paletteDialog = await restoredCreationDialog(source);
+  expect(paletteDialog).not.toBe(keyboardDialog);
+  expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument();
+  expect(apiClient.createSheet).not.toHaveBeenCalled();
 });
 
 it('leaves the restored canvas in place when maximised creation is cancelled', async () => {

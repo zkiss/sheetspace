@@ -183,13 +183,6 @@ describe('owned content-history delivery', () => {
     expect(state.requests[0].cancel).toHaveBeenCalledOnce();
   });
 
-  it('handles synchronous settlement before the cancellation handle returns', () => {
-    const state = setup();
-    state.reveal.mockImplementationOnce((_destination, callbacks) => { callbacks.onSettled(); return vi.fn(); });
-    state.show();
-    expect(state.result.current.delivery.canReveal('history', 'one')).toBe(true);
-  });
-
   describe.each(['rows', 'columns'] as const)('deleted durable %s', (axis) => {
     it.each(['before dispatch', 'during transport', 'awaiting acknowledgement'] as const)('retires delivery %s and allows a successor', (phase) => {
       const state = setup();
@@ -316,6 +309,7 @@ describe('owned content-history delivery', () => {
     });
 
     state.show();
+    expect(state.result.current.delivery.canReveal('history', 'one')).toBe(outcome === 'success');
     state.rerender();
 
     expect(cancel).toHaveBeenCalledTimes(outcome === 'success' ? 0 : 1);

@@ -14,6 +14,10 @@ describe('shared sheet dialog cancellation ownership', () => {
     const control = target === 'name' ? screen.getByRole('textbox')
       : target === 'form' ? screen.getByRole('form')
         : screen.getByRole('button', { name: target === 'cancel' ? 'Cancel' : 'Save' });
+    if (target !== 'form') {
+      control.focus();
+      expect(control).toHaveFocus();
+    }
     const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
     fireEvent(control, event);
     expect(event.defaultPrevented).toBe(true);

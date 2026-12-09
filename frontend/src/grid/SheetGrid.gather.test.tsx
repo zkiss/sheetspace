@@ -193,6 +193,12 @@ describe('header gather controls', () => {
     pointer(grid, 'pointerup', 20, 100);
     expect(gather).toHaveBeenCalledWith('row', [sheet.rows[0], sheet.rows[2]], 3);
     expect(select).not.toHaveBeenCalled();
+
+    const document = smallSheetDocument({ id: 'gather', name: 'Gather' });
+    const [axis, ids, gap] = gather.mock.calls[0] as ['row', string[], number];
+    const result = gatherAxis(workbookWithSheets([document]), sheet.id, axis, ids, gap);
+    expect(result.status).toBe('changed');
+    expect(result.workbook.documents[sheet.id]?.content.rows).toEqual([sheet.rows[1], sheet.rows[0], sheet.rows[2]]);
   });
   it('uses the column control and does not commit below the threshold', () => {
     const { sheet, gather, grid } = setup('columns');
@@ -271,16 +277,6 @@ describe('header gather controls', () => {
     pointer(grid, 'pointermove', 20, 100);
     pointer(grid, 'pointerup', 20, 100);
     expect(gather).toHaveBeenCalledWith('row', [sheet.rows[0], sheet.rows[2]], 3);
-  });
-  it('passes the original gap to the real gather mutation', () => {
-    const { sheet, gather, grid } = setup();
-    pointer(screen.getAllByRole('rowheader')[0], 'pointerdown', 20, 30);
-    pointer(grid, 'pointermove', 20, 100); pointer(grid, 'pointerup', 20, 100);
-    const document = smallSheetDocument({ id: 'gather', name: 'Gather' });
-    const [axis, ids, gap] = gather.mock.calls[0] as ['row', string[], number];
-    const result = gatherAxis(workbookWithSheets([document]), sheet.id, axis, ids, gap);
-    expect(result.status).toBe('changed');
-    expect(result.workbook.documents[sheet.id]?.content.rows).toEqual([sheet.rows[1], sheet.rows[0], sheet.rows[2]]);
   });
   it('converts scrolled and scaled viewport coordinates before hit testing', () => {
     const { sheet, gather, grid, container } = setup();

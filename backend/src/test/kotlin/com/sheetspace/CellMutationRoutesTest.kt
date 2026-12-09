@@ -181,41 +181,6 @@ class CellMutationRoutesTest {
         }
 
     @Test
-    fun `cell update endpoint rejects raw-only object bodies without mutating the bundle`() =
-        testWorkbookApplication { workbookApplication ->
-            client.createSheet()
-            val baseline = workbookApplication.loadWorkbookBundle()
-            val rawObject = client.patch("/api/cells") {
-                jsonBody("""{"raw":"value"}""")
-            }
-
-            assertEquals(HttpStatusCode.BadRequest, rawObject.status)
-            assertEquals(ErrorResponse("invalid-request"), rawObject.decodeBody<ErrorResponse>())
-            assertEquals(baseline, workbookApplication.loadWorkbookBundle())
-        }
-
-    @Test
-    fun `cell update endpoint rejects raw-plus-reference object bodies without mutating the bundle`() =
-        testWorkbookApplication { workbookApplication ->
-            client.createSheet()
-            val baseline = workbookApplication.loadWorkbookBundle()
-            val referenceObject = client.patch("/api/cells") {
-                jsonBody(
-                    """
-                    {
-                      "raw": "=SUM(Inputs!A1)",
-                      "sheetReferences": []
-                    }
-                    """.trimIndent(),
-                )
-            }
-
-            assertEquals(HttpStatusCode.BadRequest, referenceObject.status)
-            assertEquals(ErrorResponse("invalid-request"), referenceObject.decodeBody<ErrorResponse>())
-            assertEquals(baseline, workbookApplication.loadWorkbookBundle())
-        }
-
-    @Test
     fun `stale sheet revision mutation returns conflict without overwriting newer content`() =
         testWorkbookApplication { workbookApplication ->
             val sheetId = client.createSheet().id

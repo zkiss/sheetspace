@@ -472,7 +472,7 @@ describe('useWorkspaceNavigationHistory', () => {
     expect(result.current.navigationRestoreForSheet('destination')).toBeUndefined();
   });
 
-  it('removes a cancelled reference reveal generation before a delayed grid can mount', () => {
+  it('keeps the explicit grid request and generation after presentation until user input', () => {
     const { result } = renderHook(() => useWorkspaceNavigationHistory({ stageDestination: true,
       onRestoreSelection: () => true,
       onUnavailableTarget: vi.fn(),
@@ -485,26 +485,10 @@ describe('useWorkspaceNavigationHistory', () => {
       result.current.startExplicitNavigation(operation, destinationTarget, (settled) => { settled(); return () => {}; });
     }));
     expect(result.current.navigationRestoreForSheet('destination')).toBe(1);
-
-    act(() => result.current.recordUserGridMovement());
-    expect(result.current.navigationRestoreForSheet('destination')).toBeUndefined();
-  });
-
-  it('keeps the explicit grid request after its presentation lifetime and removes it on input', () => {
-    const { result } = renderHook(() => useWorkspaceNavigationHistory({ stageDestination: true,
-      onRestoreSelection: () => true,
-      onUnavailableTarget: vi.fn(),
-      restoreViewport: () => () => {},
-      selection: null,
-      viewport: { x: 1, y: 0, scale: 1 },
-    }));
-
-    act(() => result.current.history.explicitNavigation((operation) => {
-      result.current.startExplicitNavigation(operation, destinationTarget, (settled) => { settled(); return () => {}; });
-    }));
     expect(result.current.navigationRequestForSheet('destination')).toMatchObject({ generation: 1, target: destinationTarget });
 
     act(() => result.current.recordUserGridMovement());
+    expect(result.current.navigationRestoreForSheet('destination')).toBeUndefined();
     expect(result.current.navigationRequestForSheet('destination')).toBeUndefined();
   });
 

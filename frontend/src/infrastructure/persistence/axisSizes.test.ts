@@ -149,6 +149,11 @@ describe('shared persistence serialization', () => {
     expect(size).not.toHaveBeenCalled();
     expect(await transport.execute({ intent: { kind: 'update-sheet-z-order', updates: [{ sheetId: document.id, zIndex: 1 }, { sheetId: 'survivor', zIndex: 2 }] }, affectedSheetIds: [document.id, 'survivor'] })).toEqual({ kind: 'saved', revisions: [{ sheetId: 'survivor', revision: 4 }], missingSheetIds: [document.id] });
     expect(zOrder).toHaveBeenCalledWith([{ sheetId: 'survivor', zIndex: 2, expectedRevision: 3 }]);
-    expect(await transport.execute({ intent: { kind: 'update-sheet-z-order', updates: [{ sheetId: document.id, zIndex: 1 }] }, affectedSheetIds: [document.id] })).toEqual({ kind: 'missing-sheet', sheetIds: [document.id] });
+    coordinator.confirmSheetMissing('also-missing');
+    expect(await transport.execute({
+      intent: { kind: 'update-sheet-z-order', updates: [{ sheetId: document.id, zIndex: 1 }, { sheetId: 'also-missing', zIndex: 2 }] },
+      affectedSheetIds: [document.id, 'also-missing'],
+    })).toEqual({ kind: 'missing-sheet', sheetIds: [document.id, 'also-missing'] });
+    expect(zOrder).toHaveBeenCalledOnce();
   });
 });

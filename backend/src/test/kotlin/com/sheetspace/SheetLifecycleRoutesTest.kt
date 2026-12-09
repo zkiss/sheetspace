@@ -4,7 +4,6 @@ import io.ktor.client.request.delete
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
-import io.ktor.client.request.put
 import io.ktor.http.HttpStatusCode
 import java.util.UUID
 import kotlin.test.Test
@@ -80,72 +79,23 @@ class SheetLifecycleRoutesTest {
         }
 
     @Test
-    fun `sheet update endpoint persists rename position and frame size`() =
+    fun `position-only and frame-size-only patches persist without changing omitted fields`() =
         testWorkbookApplication { workbookApplication ->
-            val sheetId = client.createSheet().id
+            val original = client.createSheet().toTestSheet()
+            val moved = original.copy(revision = original.revision + 1, position = WorkspacePosition(-10.0, 32.5))
+            val resized = moved.copy(revision = moved.revision + 1, frameSize = SheetFrameSize(360.0, 240.0))
+            val patches = listOf(
+                Triple("position only", """{"position":{"x":-10.0,"y":32.5}}""", moved),
+                Triple("frame size only", """{"frameSize":{"width":360.0,"height":240.0}}""", resized),
+            )
 
-            val response = client.patch("/api/sheets/$sheetId") {
-                revisionHeader(workbookApplication, sheetId)
-                jsonBody(
-                    """{"name":"Renamed Inputs","position":{"x":80.0,"y":120.0},"frameSize":{"width":320.0,"height":220.0}}""",
-                )
+            for ((label, payload, expected) in patches) {
+                val response = client.patch("/api/sheets/${original.id}") {
+                    revisionHeader(workbookApplication, original.id)
+                    jsonBody(payload)
+                }
+                assertEquals(HttpStatusCode.OK, response.status, label)
+                assertEquals(listOf(expected), client.loadWorkbook().sheets, label)
             }
-
-            assertEquals(HttpStatusCode.OK, response.status)
-            val sheet = client.loadWorkbook().sheets.single()
-            assertEquals("Renamed Inputs", sheet.name)
-            assertEquals(WorkspacePosition(80.0, 120.0), sheet.position)
-            assertEquals(SheetFrameSize(320.0, 220.0), sheet.frameSize)
-        }
-
-    @Test
-    fun `sheet update endpoint persists position without requiring rename`() =
-        testWorkbookApplication { workbookApplication ->
-            val sheetId = client.createSheet().id
-
-            val response = client.patch("/api/sheets/$sheetId") {
-                revisionHeader(workbookApplication, sheetId)
-                jsonBody("""{"position":{"x":-10.0,"y":32.5}}""")
-            }
-
-            assertEquals(HttpStatusCode.OK, response.status)
-            val sheet = client.loadWorkbook().sheets.single()
-            assertEquals("Inputs", sheet.name)
-            assertEquals(WorkspacePosition(-10.0, 32.5), sheet.position)
-        }
-
-    @Test
-    fun `sheet update endpoint persists frame size without requiring rename`() =
-        testWorkbookApplication { workbookApplication ->
-            val sheetId = client.createSheet().id
-
-            val response = client.patch("/api/sheets/$sheetId") {
-                revisionHeader(workbookApplication, sheetId)
-                jsonBody("""{"frameSize":{"width":360.0,"height":240.0}}""")
-            }
-
-            assertEquals(HttpStatusCode.OK, response.status)
-            val sheet = client.loadWorkbook().sheets.single()
-            assertEquals("Inputs", sheet.name)
-            assertEquals(SheetFrameSize(360.0, 240.0), sheet.frameSize)
-        }
-
-    @Test
-    fun `row and column append endpoints persist updated dimensions`() =
-        testWorkbookApplication { workbookApplication ->
-            val sheetId = client.createSheet().id
-
-            val rowResponse = client.post("/api/sheets/$sheetId/rows") {
-                revisionHeader(workbookApplication, sheetId)
-            }
-            val columnResponse = client.post("/api/sheets/$sheetId/columns") {
-                revisionHeader(workbookApplication, sheetId)
-            }
-
-            assertEquals(HttpStatusCode.OK, rowResponse.status)
-            assertEquals(HttpStatusCode.OK, columnResponse.status)
-            val sheet = client.loadWorkbook().sheets.single()
-            assertEquals(DEFAULT_ROW_COUNT + 1, sheet.rowCount)
-            assertEquals(DEFAULT_COLUMN_COUNT + 1, sheet.columnCount)
         }
 }

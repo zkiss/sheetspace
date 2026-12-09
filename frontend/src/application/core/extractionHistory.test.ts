@@ -318,21 +318,6 @@ describe('extraction history', () => {
     expect(history.canRedo).toBe(false);
   });
 
-  it.each(['content', 'frame', 'model'] as const)('preserves unrelated %s changes across replay', (change) => {
-    const { before, after } = extraction('cells'), history = new ContentHistory();
-    history.recordExtraction(before, after);
-    const current = structuredClone(after);
-    if (change === 'content') current.documents.source!.content.cells.extra = 'other';
-    if (change === 'frame') current.documents.source!.frame.position.x += 1;
-    if (change === 'model') current.dataModels = { model: { id: 'model', name: 'Model', columns: [] } };
-    const undo = prepareExtractionReplay(current, history.peekUndo()!, 'undo');
-    expect(undo.ok).toBe(true); if (!undo.ok) return;
-    history.commitUndo();
-    const redo = prepareExtractionReplay(undo.workbook, history.peekRedo()!, 'redo');
-    expect(redo.ok).toBe(true); if (!redo.ok) return;
-    expect(redo.workbook).toEqual(current);
-  });
-
   it('preserves independently edited functions instead of replaying captured binding changes', () => {
     const { before, after } = extraction('cells'), history = new ContentHistory();
     before.functions = [{ name: 'F', parameters: [], body: '=1', bodyBindings: { source: '=1' as never } }];

@@ -45,14 +45,6 @@ describe('workbook operations', () => {
   });
   it.each([
     {
-      label: 'cell content',
-      action: {
-        kind: 'write-cells', operationId: 'cell-write',
-        writes: [write('alpha', cellIdentityAt(alpha.content, 'A1')!, '=@Beta!A[1]')],
-      } satisfies WorkbookOperation,
-      impact: 'cells',
-    },
-    {
       label: 'metadata rename',
       action: { kind: 'rename-sheet', operationId: 'rename', sheetId: 'alpha', name: ' Renamed ' } satisfies WorkbookOperation,
       impact: 'none',
@@ -63,22 +55,9 @@ describe('workbook operations', () => {
       impact: 'none',
     },
     {
-      label: 'frame resize',
-      action: {
-        kind: 'resize-sheet-frame', operationId: 'resize', sheetId: 'alpha',
-        position: { x: -5, y: 6 }, size: { width: 300, height: 220 },
-      } satisfies WorkbookOperation,
-      impact: 'none',
-    },
-    {
       label: 'z-order',
       action: { kind: 'change-sheet-z-order', operationId: 'z-order', sheetId: 'alpha', direction: 'top' } satisfies WorkbookOperation,
       impact: 'none',
-    },
-    {
-      label: 'lifecycle delete',
-      action: { kind: 'delete-sheet', operationId: 'delete', sheetId: 'alpha' } satisfies WorkbookOperation,
-      impact: 'structure',
     },
   ])('$label returns changed optimistic state and calculation impact', ({ action, impact }) => {
     const result = applyWorkbookOperation(workbook, action);
@@ -90,41 +69,55 @@ describe('workbook operations', () => {
   });
 
   it('stores a bound formula and reports its exact calculation target', () => {
-    const cell = cellIdentityAt(alpha.content, 'B2')!;
-    const result = applyWorkbookOperation(workbook, {
-      kind: 'write-cells', operationId: 'formula-write', writes: [write('alpha', cell, '=@Beta!A[1]')],
-    });
+    const raw = '=@Beta!A[1]';
+    const stored = prepareUserFormula(raw, workbook, 'alpha');
+    for (const key of ['A1', 'B2']) {
+      const cell = cellIdentityAt(alpha.content, key)!;
+      const result = applyWorkbookOperation(workbook, {
+        kind: 'write-cells', operationId: 'formula-write', writes: [write('alpha', cell, raw)],
+      });
 
-    expect(result).toMatchObject({
-      ok: true,
-      value: {
-        changed: true,
-        calculationImpact: { kind: 'cells', cells: [{ sheetId: 'alpha', key: 'B2' }] },
-      },
-    });
-    if (result.ok) expect(cellRawContent(result.value.nextWorkbook.documents.alpha, 'B2')).toBe(prepareUserFormula('=@Beta!A[1]', workbook, 'alpha'));
+      expect(result).toMatchObject({
+        ok: true,
+        value: {
+          changed: true,
+          calculationImpact: { kind: 'cells', cells: [{ sheetId: 'alpha', key }] },
+        },
+      });
+      if (!result.ok) return;
+      expect(result.value.nextWorkbook).not.toBe(workbook);
+      expect(cellRawContent(result.value.nextWorkbook.documents.alpha, key)).toBe(stored);
+    }
   });
 
   it('applies resize position and size in one state transition', () => {
-    const result = applyWorkbookOperation(workbook, {
-      kind: 'resize-sheet-frame', operationId: 'resize', sheetId: 'alpha',
-      position: { x: 12, y: 34 }, size: { width: 500, height: 400 },
-    });
+    for (const { position, size } of [
+      { position: { x: -5, y: 6 }, size: { width: 300, height: 220 } },
+      { position: { x: 12, y: 34 }, size: { width: 500, height: 400 } },
+    ]) {
+      const inputPosition = { ...position };
+      const inputSize = { ...size };
+      const result = applyWorkbookOperation(workbook, {
+        kind: 'resize-sheet-frame', operationId: 'resize', sheetId: 'alpha',
+        position: inputPosition, size: inputSize,
+      });
 
-    expect(result).toMatchObject({
-      ok: true,
-      value: {
-        nextWorkbook: {
-          documents: {
-            alpha: {
-              frame: { position: { x: 12, y: 34 }, size: { width: 500, height: 400 }, visualScale: 1, zIndex: 1 },
-            },
+      expect(inputPosition).toEqual(position);
+      expect(inputSize).toEqual(size);
+
+      expect(result).toMatchObject({
+        ok: true,
+        value: {
+          nextWorkbook: {
+            documents: { alpha: { frame: { position, size, visualScale: 1, zIndex: 1 } } },
           },
+          changed: true,
+          calculationImpact: { kind: 'none' },
         },
-        changed: true,
-        calculationImpact: { kind: 'none' },
-      },
-    });
+      });
+      if (!result.ok) return;
+      expect(result.value.nextWorkbook).not.toBe(workbook);
+    }
   });
 
   it('commits valid visual scale without calculation invalidation and retains it through resize', () => {
@@ -208,7 +201,9 @@ describe('workbook operations', () => {
         calculationImpact: { kind: 'structure' },
       },
     });
-    if (first.ok) expect(first.value.nextWorkbook.documents.alpha).toBeUndefined();
+    if (!first.ok) return;
+    expect(first.value.nextWorkbook).not.toBe(workbook);
+    expect(first.value.nextWorkbook.documents.alpha).toBeUndefined();
   });
 
   it.each([

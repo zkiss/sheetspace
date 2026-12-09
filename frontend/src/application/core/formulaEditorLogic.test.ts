@@ -323,10 +323,6 @@ describe('formula editor logic', () => {
   it.each([
     { raw: '=@$Re[$1]', cursor: 5, options: { sheetNames: [], propertyNames: ['Revenue'] }, label: 'Revenue', expected: "=@$Revenue[$1]" },
     { raw: "=@'Inputs'!$Re[$1]", cursor: 14, options: { sheetNames: [], propertyNamesForSheet: () => ['Revenue'] }, label: 'Revenue', expected: "=@'Inputs'!$Revenue[$1]" },
-    { raw: '=@A[1]-SU', cursor: 9, options: { sheetNames: [] }, label: 'SUM', expected: '=@A[1]-SUM' },
-    { raw: '=@A[1]+SU', cursor: 9, options: { sheetNames: [] }, label: 'SUM', expected: '=@A[1]+SUM' },
-    { raw: '=@A[1]*SU', cursor: 9, options: { sheetNames: [] }, label: 'SUM', expected: '=@A[1]*SUM' },
-    { raw: '=@A[1]/SU', cursor: 9, options: { sheetNames: [] }, label: 'SUM', expected: '=@A[1]/SUM' },
     { raw: '=SUM(@A[1], SU', cursor: 14, options: { sheetNames: [] }, label: 'SUM', expected: '=SUM(@A[1], SUM' },
   ])('preserves anchored reference syntax and completes after parser-recognized expression boundaries', ({ raw, cursor, options, label, expected }) => {
     const completion = formulaCompletions(raw, { start: cursor, end: cursor }, options).find((suggestion) => suggestion.label === label);
@@ -340,6 +336,7 @@ describe('formula editor logic', () => {
     const completion = formulaCompletions(raw, { start: raw.length, end: raw.length }, { sheetNames: [] })
       .find((suggestion) => suggestion.label === 'SUM');
 
+    expect(completion).toBeDefined();
     expect(applyFormulaCompletion(raw, completion!)).toBe(`=@A[1]${operator}SUM`);
   });
 

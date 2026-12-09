@@ -7,10 +7,16 @@ import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactori
 import { useWorkbookController } from './useWorkbookController';
 
 describe('axis reorder history', () => {
-  it('applies consecutive moves immediately and interleaves them with cell edits', () => {
+  it('skips invalid and boundary moves in history and interleaves consecutive valid moves with cell edits', () => {
     const sheet = sheetDocument({ id: 's', name: 'Source', rowCount: 3, columnCount: 2 });
     const [a, b, c] = sheet.content.rows;
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]) }));
+    act(() => {
+      expect(result.current.commands.shiftAxis('s', 'row', [a!], -1).status).toBe('unchanged');
+      expect(result.current.commands.gatherAxis('s', 'column', ['missing'], 0).status).toBe('rejected');
+    });
+    expect(result.current.canUndo).toBe(false);
+
     act(() => {
       result.current.commands.shiftAxis('s', 'row', [a!], 1);
       result.current.commands.shiftAxis('s', 'row', [a!], 1);
@@ -57,16 +63,6 @@ describe('axis reorder history', () => {
     expect(result.current.canUndo).toBe(false);
     expect(result.current.canRedo).toBe(false);
     expect(result.current.workbook.documents.other!.columnNames).toEqual({ [other.content.columns[0]!]: 'Revenue' });
-  });
-
-  it('does not add history for invalid or boundary moves', () => {
-    const sheet = sheetDocument({ id: 's', name: 'Source', rowCount: 2, columnCount: 2 });
-    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]) }));
-    act(() => {
-      expect(result.current.commands.shiftAxis('s', 'row', [sheet.content.rows[0]!], -1).status).toBe('unchanged');
-      expect(result.current.commands.gatherAxis('s', 'column', ['missing'], 0).status).toBe('rejected');
-    });
-    expect(result.current.canUndo).toBe(false);
   });
 
   it('preserves both history stacks and emits no order writes for rejected and unchanged requests on either axis', () => {

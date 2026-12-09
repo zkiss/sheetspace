@@ -314,20 +314,6 @@ describe('useCellEditing', () => {
       expect(result.current.selectionRange).toEqual({ mode: 'cells', anchor: a1, extent: c1 });
     });
 
-    it('commits with Tab and selects the adjacent cell to the right', () => {
-      const { commands, result, sheet } = renderCellEditing();
-      const a1 = cellTargetAt(sheet, 'A1')!;
-      const b1 = cellTargetAt(sheet, 'B1')!;
-      act(() => result.current.startEditingCell(a1, 'Region'));
-      const session = result.current.editingCell!;
-      act(() => result.current.commitEditAndNavigate(session, 'tab'));
-
-      expect(commands.updateCellContent).toHaveBeenCalledWith(sheet.id, 'A1', session.draft);
-      expect(result.current.activeCell).toEqual(b1);
-      expect(result.current.editingCell).toBeNull();
-      expect(result.current.keyboardFocusRequest).toMatchObject({ target: b1 });
-    });
-
     it('commits with Enter and selects the adjacent cell below in the same column', () => {
       const { commands, result, sheet } = renderCellEditing();
       const b1 = cellTargetAt(sheet, 'B1')!;
@@ -350,6 +336,8 @@ describe('useCellEditing', () => {
       act(() => result.current.startEditingCell(a1, 'First'));
       act(() => result.current.commitEditAndNavigate(result.current.editingCell!, 'tab'));
       expect(result.current.activeCell).toEqual(b1);
+      expect(result.current.editingCell).toBeNull();
+      expect(result.current.keyboardFocusRequest).toMatchObject({ target: b1 });
 
       act(() => result.current.startEditingCell(b1, 'Second'));
       act(() => result.current.commitEditAndNavigate(result.current.editingCell!, 'enter'));

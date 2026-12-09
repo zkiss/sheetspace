@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { DataModel } from '@workbook/core/model';
@@ -202,14 +202,18 @@ describe('navigation palette composition', () => {
     const second = sheetDocument({ id: 'second', name: 'Second' });
     render(<App initialWorkbook={workbookWithLegacyFormulaFixtures([first, second])} />);
 
-    await user.click(screen.getByRole('cell', { name: 'First A1 empty cell' }));
+    const remembered = screen.getByRole('cell', { name: 'First B1 empty cell' });
+    await user.click(remembered);
+    expect(remembered).toHaveAttribute('data-active-cell', 'true');
     await user.click(screen.getByRole('button', { name: 'Command palette' }));
     await user.click(screen.getByRole('button', { name: /Go to sheet…/ }));
     await user.click(screen.getByRole('button', { name: 'Second' }));
+    await waitFor(() => expect(screen.getByRole('cell', { name: 'Second A1 empty cell' })).toHaveAttribute('data-active-cell', 'true'));
     await user.click(screen.getByRole('button', { name: 'Command palette' }));
     await user.click(screen.getByRole('button', { name: /Go to sheet…/ }));
     await user.click(screen.getByRole('button', { name: 'First' }));
 
+    await waitFor(() => expect(screen.getByRole('cell', { name: 'First B1 empty cell' })).toHaveAttribute('data-active-cell', 'true'));
     expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument();
   });
 

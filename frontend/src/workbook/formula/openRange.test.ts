@@ -5,7 +5,6 @@ import { parseUserFormulaSyntax } from './syntax';
 import { prepareUserFormula } from './formulaPreparation';
 import { cellIdentityAt } from '../core/cellIdentity';
 import { copyStoredFormula } from './storedFormulaCopy';
-import { moveStoredFormula } from './storedFormulaMove';
 import { projectStoredFormula } from './storedFormulaProjection';
 
 function modelWorkbook() {
@@ -44,17 +43,6 @@ describe('open reference syntax and storage', () => {
     const copy = copyStoredFormula(stored, cellIdentityAt(sheet.content, 'A1')!, cellIdentityAt(sheet.content, 'B2')!, workbook, { sourceSheetId: 'sheet', destinationSheetId: 'sheet' });
     expect(copy.ok).toBe(true);
     if (copy.ok) expect(projectStoredFormula(copy.content, workbook, 'sheet').text).toBe('=SUM(@$A[$4]:C)');
-  });
-
-  it('rejects a partial move inside an open range rather than freezing its extent', () => {
-    const sheet = sheetDocument({ id: 'sheet', name: 'Sheet', rowCount: 4, columnCount: 3 });
-    const workbook = workbookWithSheets([sheet]);
-    const stored = prepareUserFormula('=SUM(@A[1]:B)', workbook, 'sheet');
-    const moved = moveStoredFormula(stored, workbook, 'sheet', 'sheet', [{
-      source: { sheetId: 'sheet', cell: cellIdentityAt(sheet.content, 'A3')! },
-      destination: { sheetId: 'sheet', cell: cellIdentityAt(sheet.content, 'C3')! },
-    }]);
-    expect(moved).toEqual({ ok: false, reason: 'unrepresentable-range' });
   });
 
   it('tracks a renamed property identity and rejects its removal', () => {

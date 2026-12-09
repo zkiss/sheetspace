@@ -37,7 +37,7 @@ function selection(mode: 'rows' | 'columns' | 'cells', end = 90, document = shee
 }
 
 describe('axis resizing', () => {
-  it.each([16, 26.4, 80])('uses the projected %spx row height for cell text during preview and after restoration', (height) => {
+  it.each([16, 26.4, 40, 80])('uses the projected %spx row height for cell text during preview and after restoration', (height) => {
     const view = render(<Grid />);
     const cell = screen.getByRole('cell', { name: 'Sizes A1 empty cell' });
     const boundary = handle('row', '1');

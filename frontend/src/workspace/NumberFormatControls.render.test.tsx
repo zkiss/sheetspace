@@ -44,19 +44,13 @@ describe('NumberFormatControls rendering', () => {
     fireEvent.change(precision, { target: { value: '2' } });
     expect(onWrite).toHaveBeenLastCalledWith([{ scope: 'cell', targetId, properties: { numberFormat: { kind: 'percent', precision: 2 } } }]);
 
+    fireEvent.change(precision, { target: { value: '' } });
+    expect(onWrite).toHaveBeenCalledTimes(3);
+
     await user.click(screen.getByRole('button', { name: 'Inherit number format' }));
     expect(onWrite).toHaveBeenLastCalledWith([{ scope: 'cell', targetId, properties: { numberFormat: null } }]);
     await user.click(screen.getByRole('button', { name: 'General number format' }));
     expect(onWrite).toHaveBeenLastCalledWith([{ scope: 'cell', targetId, properties: { numberFormat: { kind: 'general' } } }]);
-  });
-
-  it('preserves the current percent precision when its compact button is reapplied', () => {
-    const targetId = cellIdentityKey(selection.anchor.cell);
-    const onWrite = vi.fn();
-    const styled = { ...sheet, presentation: { ...sheet.presentation, formatOverrides: { rows: {}, columns: {}, cells: { [targetId]: { numberFormat: { kind: 'percent' as const, precision: 3 } } } } } };
-    render(<NumberFormatControls sheet={styled} selection={selection} onWrite={onWrite} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Percent format' }));
-    expect(onWrite).toHaveBeenCalledWith([{ scope: 'cell', targetId, properties: { numberFormat: { kind: 'percent', precision: 3 } } }]);
   });
 
   it('shows mixed state and disables controls when selection cannot be formatted', () => {
@@ -86,32 +80,20 @@ describe('NumberFormatControls rendering', () => {
     expect(screen.getByRole('button', { name: 'General number format' })).toBeDisabled();
   });
 
-  it('defaults Percent to zero decimal places when changing from General', async () => {
+  it('defaults Percent from General and preserves the current precision when reapplied', async () => {
     const user = userEvent.setup();
     const onWrite = vi.fn();
-    const targetId = cellIdentityKey({ rowId, columnId: firstColumnId });
-    render(<NumberFormatControls sheet={sheet} selection={selection} onWrite={onWrite} />);
+    const targetId = cellIdentityKey(selection.anchor.cell);
+    const view = render(<NumberFormatControls sheet={sheet} selection={selection} onWrite={onWrite} />);
 
     await user.click(screen.getByRole('button', { name: 'Percent format' }));
+    expect(onWrite).toHaveBeenLastCalledWith([{ scope: 'cell', targetId, properties: { numberFormat: { kind: 'percent', precision: 0 } } }]);
 
-    expect(onWrite).toHaveBeenCalledWith([{ scope: 'cell', targetId, properties: { numberFormat: { kind: 'percent', precision: 0 } } }]);
-  });
-
-  it('does not write while a precision edit is empty', () => {
-    const onWrite = vi.fn();
-    const targetId = cellIdentityKey({ rowId, columnId: firstColumnId });
-    const formattedSheet = {
-      ...sheet,
-      presentation: {
-        ...sheet.presentation,
-        formatOverrides: { rows: {}, columns: {}, cells: { [targetId]: { numberFormat: { kind: 'number' as const, precision: 2 } } } },
-      },
-    };
-    render(<NumberFormatControls sheet={formattedSheet} selection={selection} onWrite={onWrite} />);
-
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Number format precision' }), { target: { value: '' } });
-
-    expect(onWrite).not.toHaveBeenCalled();
+    const styled = { ...sheet, presentation: { ...sheet.presentation, formatOverrides: { rows: {}, columns: {}, cells: { [targetId]: { numberFormat: { kind: 'percent' as const, precision: 3 } } } } } };
+    view.rerender(<NumberFormatControls sheet={styled} selection={selection} onWrite={onWrite} />);
+    await user.click(screen.getByRole('button', { name: 'Percent format' }));
+    expect(onWrite).toHaveBeenCalledTimes(2);
+    expect(onWrite).toHaveBeenLastCalledWith([{ scope: 'cell', targetId, properties: { numberFormat: { kind: 'percent', precision: 3 } } }]);
   });
 
   it('makes mixed effective and local appearance state visible while preserving writes', () => {

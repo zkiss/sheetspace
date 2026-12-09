@@ -39,7 +39,8 @@ describe('axis resize application integration', () => {
     expect(apiClient.writeCells).not.toHaveBeenCalled();
     expect((await apiClient.loadWorkbook()).documents.inputs).toEqual(sheet);
   });
-  it.each([16, 40])('saves committed dimensions with a %spx row, restores them on reload, aligns the editor and leaves frames and formulas intact', async (rowHeight) => {
+  it('saves committed dimensions, restores them on reload, aligns the editor and leaves frames and formulas intact', async () => {
+    const rowHeight = 16;
     const sheet = sheetDocument({ id: 'inputs', name: 'Inputs', cells: { A1: '7', B2: '=@A[1]*2' } });
     const initialWorkbook = workbookWithLegacyFormulaFixtures([sheet]);
     const apiClient = persistedWorkbookClient(initialWorkbook);

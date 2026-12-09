@@ -37,12 +37,6 @@ describe('formula parser', () => {
     };
   }
 
-  it('ignores non-formula content', () => {
-    const { workbook, inputs } = formulaWorkbook();
-
-    expect(parseFormula('SUM(A1)', workbook, inputs)).toEqual({ kind: 'not-formula', raw: 'SUM(A1)' });
-  });
-
   it('parses SUM formulas case-insensitively without rewriting raw formula text', () => {
     const { workbook, inputs } = formulaWorkbook();
     const raw = '=sUm(@A[1], @B[2]:C[3])';

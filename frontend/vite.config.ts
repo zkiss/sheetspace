@@ -29,10 +29,12 @@ export default defineConfig({
     environmentMatchGlobs: [
       ['architecture/**/*.test.ts', 'node'],
       ['src/{calculation,workbook,application/core,infrastructure/persistence}/**/*.test.ts', 'node'],
-      ['src/grid/{cellInteraction,cellNavigation,clipboardPayload,gridAxisMetrics,gridAxisProjection,gridCellReveal,gridGeometry,gridRangeReveal,sheetGridModel}.test.ts', 'node'],
-      ['src/workspace/{formattingActions,formattingShortcuts,NumberFormatControls,NumberFormatControls.colourState,NumberFormatControls.costEvidence,NumberFormatControls.projectionContract,sheetRenderingMode,workspaceFrameVirtualization}.test.ts', 'node'],
-      ['src/reference-navigation/formulaInspection.test.ts', 'node'],
-      ['src/app/gridFocusLease.test.ts', 'node'],
+      ['src/grid/{axisDropGeometry,cellInteraction,cellInteraction.reconciliation,cellNavigation,clipboardPayload,gridAxisMetrics,gridAxisMotion,gridAxisProjection,gridCellReveal,gridGeometry,gridNavigationShortcuts,gridRangeReveal,gridSelectionPresentation,sheetGridModel}.test.ts', 'node'],
+      ['src/workspace/{extractionStacking,formattingActions,formattingShortcuts,maximiseState,minimapGeometry,navigationStageCoordinator,navigationViewportMotion,NumberFormatControls,NumberFormatControls.colourState,NumberFormatControls.costEvidence,NumberFormatControls.projectionContract,sheetCreationPlacement,sheetRenderingMode,workspaceFrameVirtualization}.test.ts', 'node'],
+      ['src/reference-navigation/{contextualReferenceProjection,formulaInspection,navigationHistory,storedFormulaInspection}.test.ts', 'node'],
+      ['src/app/{errorCellText,errorTraceProjection,extractionFeedback,extractionGeometry,extractionRequest,extractionSelection,gridFocusLease,modelColumnPresentation,modelFormulaType,navigationTransport,navigationTransportStages,sheetValidationMessage,workbookErrors,workspaceSelection}.test.ts', 'node'],
+      ['src/application/react/{axisReorder,modelTransitionRejection,recordDeletionContract,submitRecordDeletion}.test.ts', 'node'],
+      ['src/shared/keyboard/keymap.test.ts', 'node'],
     ],
     setupFiles: './src/test-support/setup.ts',
     // Two isolated workers reduce coverage wall time without oversubscribing the
