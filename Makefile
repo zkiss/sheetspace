@@ -2,11 +2,11 @@
 
 .PHONY: build test compile test-tools fix setup frontend backend
 
-build: test-tools
+build:
 	$(MAKE) -C frontend build
 	$(MAKE) -C backend build
 
-test: test-tools
+test:
 	$(MAKE) -C frontend test
 	$(MAKE) -C backend test
 
