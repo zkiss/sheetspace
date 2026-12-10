@@ -96,7 +96,7 @@ Use **fixes mode** only when the user explicitly requests it. Keep the normal ex
 ### Rapid feedback
 
 - Keep a temporary Markdown log of the fixes, such as `FIXES.md`. Address only the requested feedback, update the log, and commit after each fixing turn. Group related refinements in one entry.
-- Verify the reported behavior with focused existing tests or ad hoc inspection. For visible UI changes, follow the UI evaluation guidance above.
+- Use the smallest check that confirms the fix, such as a focused existing test or ad hoc inspection. Check nearby behavior only if the change could affect it. For visible UI changes, apply the UI evaluation guidance above to the affected area.
 - Defer automated test updates, full-suite runs, and final assurance until hardening. Keep the constitution's coverage thresholds and required build checks in place.
 
 ### User-requested hardening and assurance
