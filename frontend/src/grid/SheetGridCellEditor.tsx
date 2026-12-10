@@ -64,22 +64,18 @@ export function SheetGridCellEditor({ anchor, cellKey, editingCell, interaction,
   const hasFinishedEditing = useRef(false);
   const latest = useRef({ editingCell, interaction });
   latest.current = { editingCell, interaction };
-  const lastEditor = useRef<HTMLTextAreaElement | null>(null);
   const attachEditor = useCallback((editor: HTMLTextAreaElement | null) => {
-    if (editor) {
-      lastEditor.current = editor;
-      editorRef.current = editor;
-      return;
-    }
-    const previous = lastEditor.current;
-    lastEditor.current = null;
-    editorRef.current = null;
-    if (!previous || hasFinishedEditing.current) return;
-    // Conditional removal after pointer navigation need not emit native blur.
-    // Capture the actual node before it disappears through the same atomic path.
+    const previous = editorRef.current;
+    editorRef.current = editor;
+    if (editor || !previous || hasFinishedEditing.current) return;
+    // Removing the editor need not emit blur. Capture the draft now, but let
+    // React Strict Mode reattach the ref before treating the editor as closed.
     const { editingCell: session, interaction: latestInteraction } = latest.current;
-    latestInteraction.suspend?.({ ...session, draft: previous.value,
-      selection: { start: previous.selectionStart, end: previous.selectionEnd }, scrollTop: previous.scrollTop });
+    const snapshot = { ...session, draft: previous.value,
+      selection: { start: previous.selectionStart, end: previous.selectionEnd }, scrollTop: previous.scrollTop };
+    queueMicrotask(() => {
+      if (!editorRef.current && !hasFinishedEditing.current) latestInteraction.suspend?.(snapshot);
+    });
   }, []);
   const anchorElement = anchor.current;
   const updatePosition = useCallback((force = false) => {
