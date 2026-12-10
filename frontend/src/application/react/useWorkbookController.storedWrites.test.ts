@@ -23,7 +23,7 @@ describe('trusted controller writes', () => {
     const savedSheet = result.current.controller.workbook.documents.sheet;
     expect(cellRawContent(savedSheet, 'A1')).toBe('hello');
     act(() => result.current.editing.startEditingCell(cellTargetAt(savedSheet, 'A1')!));
-    expect(result.current.editing.editingCell).toMatchObject({ draft: 'hello', mode: 'auto' });
+    expect(result.current.editing.editingCell).toMatchObject({ draft: 'hello' });
     act(() => result.current.editing.updateEditingCellValue('=1+2'));
     act(() => result.current.editing.commitActiveEdit());
     const raw = cellRawContent(result.current.controller.workbook.documents.sheet, 'A1')!;
@@ -37,16 +37,16 @@ describe('trusted controller writes', () => {
       const controller = useWorkbookController({ initialWorkbook });
       return { controller, editing: useCellEditing({ commands: controller.commands, workbook: controller.workbook }) };
     });
-    act(() => { result.current.controller.commands.updateCellContent(sheet.id, 'A1', '03/04/2026', 'text'); });
+    act(() => { result.current.controller.commands.updateCellContent(sheet.id, 'A1', '"03/04/2026"'); });
     act(() => result.current.editing.startEditingCell(cellTargetAt(result.current.controller.workbook.documents.sheet, 'A1')!));
-    expect(result.current.editing.editingCell).toMatchObject({ mode: 'text' });
-    act(() => result.current.editing.updateEditingCellValue(draft));
+    expect(result.current.editing.editingCell).toMatchObject({ draft: '"03/04/2026"' });
+    act(() => result.current.editing.updateEditingCellValue(`"${draft}"`));
     act(() => result.current.editing.commitActiveEdit());
     expect(cellRawContent(result.current.controller.workbook.documents.sheet, 'A1')).toBe(`"${draft}"`);
     act(() => result.current.editing.startEditingCell(cellTargetAt(result.current.controller.workbook.documents.sheet, 'A1')!));
-    expect(result.current.editing.editingCell).toMatchObject({ draft, mode: 'text' });
+    expect(result.current.editing.editingCell).toMatchObject({ draft: `"${draft}"` });
   });
-  it('persists mode-only changes in both directions', () => {
+  it('persists adding and removing explicit string quotes', () => {
     const sheet = sheetDocument({ id: 'sheet', name: 'Sheet', rowCount: 1, columnCount: 1 });
     const initialWorkbook = workbookWithSheets([sheet]);
     const { result } = renderHook(() => {
@@ -54,19 +54,19 @@ describe('trusted controller writes', () => {
       return { controller, editing: useCellEditing({ commands: controller.commands, workbook: controller.workbook }) };
     });
     act(() => { result.current.controller.commands.updateCellContent(sheet.id, 'A1', 'hello'); });
-    for (const [mode, raw] of [['text', '"hello"'], ['auto', 'hello']] as const) {
+    for (const raw of ['"hello"', 'hello']) {
       act(() => result.current.editing.startEditingCell(cellTargetAt(result.current.controller.workbook.documents.sheet, 'A1')!));
-      act(() => result.current.editing.updateEditingCellMode(mode));
+      act(() => result.current.editing.updateEditingCellValue(raw));
       act(() => result.current.editing.commitActiveEdit());
       expect(cellRawContent(result.current.controller.workbook.documents.sheet, 'A1')).toBe(raw);
     }
   });
-  it('writes temporal modes through the controller and rejects invalid values without mutation', () => {
+  it('writes inferred temporal values and rejects invalid values without mutation', () => {
     const sheet = sheetDocument({ id: 'sheet', name: 'Sheet', rowCount: 1, columnCount: 2 });
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]) }));
-    act(() => { result.current.commands.updateCellContent(sheet.id, 'A1', '2024-02-29 12:30:01.123400000', 'datetime'); });
+    act(() => { result.current.commands.updateCellContent(sheet.id, 'A1', '2024-02-29 12:30:01.123400000'); });
     expect(cellRawContent(result.current.workbook.documents.sheet, 'A1')).toBe('@datetime:2024-02-29 12:30:01.123400000');
-    act(() => { expect(result.current.commands.updateCellContent(sheet.id, 'A1', '2023-02-29', 'date')).toMatchObject({ ok: false, reason: 'invalid-temporal-value' }); });
+    act(() => { expect(result.current.commands.updateCellContent(sheet.id, 'A1', '2023-02-29')).toMatchObject({ ok: false, reason: 'invalid-temporal-value' }); });
     expect(cellRawContent(result.current.workbook.documents.sheet, 'A1')).toBe('@datetime:2024-02-29 12:30:01.123400000');
     act(() => { result.current.commands.updateCellContent(sheet.id, 'B1', '@date:2024-02-29'); });
     expect(cellRawContent(result.current.workbook.documents.sheet, 'B1')).toBe('"@date:2024-02-29"');

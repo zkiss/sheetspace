@@ -35,7 +35,7 @@ it('retains and retries a shared cell draft rejected during a model transition',
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
 });
 
-it('selects a cell input type, retains invalid input and commits the corrected typed draft', () => {
+it('retains invalid date input and commits the corrected draft', () => {
   const sheet = sheetDocument({ id: 'inputs', name: 'Inputs' });
   const workbook = workbookWithSheets([sheet]);
   const updateCellContent = vi.fn().mockReturnValueOnce({ ok: false, reason: 'invalid-input', message: 'Enter a valid date as YYYY-MM-DD.' }).mockReturnValueOnce({ ok: true, changed: true });
@@ -46,30 +46,27 @@ it('selects a cell input type, retains invalid input and commits the corrected t
     return <><button ref={anchor} onClick={() => editing.startEditingCell(cellTargetAt(sheet, 'A1')!)}>Edit</button>
       {editing.editingCell && <SheetGridCellEditor anchor={anchor} cellKey="A1" sheetName="Inputs" editingCell={editing.editingCell} interaction={{
         FormulaEditor: FormulaEditorPanel, cancel: editing.cancelActiveEdit, commit: editing.commitActiveEdit,
-        commitAndNavigate: editing.commitEditAndNavigate, updateValue: editing.updateEditingCellValue, updateMode: editing.updateEditingCellMode,
+        commitAndNavigate: editing.commitEditAndNavigate, updateValue: editing.updateEditingCellValue,
       }} />}</>;
   }
   render(<Harness />);
   fireEvent.click(screen.getByText('Edit'));
   const editor = screen.getByRole('textbox');
-  const selector = screen.getByRole('combobox', { name: 'Input type' });
   fireEvent.change(editor, { target: { value: '2026-02-30' } });
-  fireEvent.blur(editor, { relatedTarget: selector });
-  fireEvent.change(selector, { target: { value: 'date' } });
   expect(editor).toHaveValue('2026-02-30');
   expect(updateCellContent).not.toHaveBeenCalled();
   fireEvent.keyDown(editor, { key: 'Enter' });
-  expect(updateCellContent).toHaveBeenCalledWith('inputs', 'A1', '2026-02-30', 'date');
+  expect(updateCellContent).toHaveBeenCalledWith('inputs', 'A1', '2026-02-30');
   expect(editor).toHaveAttribute('aria-invalid', 'true');
-  expect(editor).toHaveAccessibleDescription('(Alt+↑) Enter a valid date as YYYY-MM-DD.');
+  expect(editor).toHaveAccessibleDescription('Enter a valid date as YYYY-MM-DD.');
   fireEvent.change(editor, { target: { value: '2026-02-28' } });
   expect(editor).not.toHaveAttribute('aria-invalid');
   fireEvent.keyDown(editor, { key: 'Tab' });
-  expect(updateCellContent).toHaveBeenLastCalledWith('inputs', 'A1', '2026-02-28', 'date');
+  expect(updateCellContent).toHaveBeenLastCalledWith('inputs', 'A1', '2026-02-28');
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
 });
 
-it('writes a selected date through the real editing session and workbook controller', () => {
+it('infers a date after removing quotes and accepts changes from the picker', () => {
   const sheet = sheetDocument({ id: 'inputs', name: 'Inputs', cells: { A1: '"2024-02-29"' } });
   const workbook = workbookWithSheets([sheet]);
   function Harness() {
@@ -81,17 +78,18 @@ it('writes a selected date through the real editing session and workbook control
       <output data-testid="raw">{cellRawContent(currentSheet, 'A1')}</output>
       {editing.editingCell && <SheetGridCellEditor anchor={anchor} cellKey="A1" sheetName="Inputs" editingCell={editing.editingCell} interaction={{
         FormulaEditor: FormulaEditorPanel, cancel: editing.cancelActiveEdit, commit: editing.commitActiveEdit,
-        commitAndNavigate: editing.commitEditAndNavigate, updateValue: editing.updateEditingCellValue, updateMode: editing.updateEditingCellMode,
+        commitAndNavigate: editing.commitEditAndNavigate, updateValue: editing.updateEditingCellValue,
       }} />}</>;
   }
   render(<Harness />);
   fireEvent.click(screen.getByText('Edit'));
-  expect(screen.getByRole('combobox', { name: 'Input type' })).toHaveValue('text');
-  fireEvent.change(screen.getByRole('combobox', { name: 'Input type' }), { target: { value: 'date' } });
+  expect(screen.queryByRole('combobox', { name: 'Input type' })).not.toBeInTheDocument();
+  expect(screen.getByRole('textbox')).toHaveValue('"2024-02-29"');
+  expect(screen.queryByLabelText('Choose date')).not.toBeInTheDocument();
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '2024-02-29' } });
   fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
   expect(screen.getByTestId('raw')).toHaveTextContent('@date:2024-02-29');
   fireEvent.click(screen.getByText('Edit'));
-  expect(screen.getByRole('combobox', { name: 'Input type' })).toHaveValue('date');
   expect(screen.getByRole('textbox')).toHaveValue('2024-02-29');
   const picker = screen.getByLabelText('Choose date');
   fireEvent.blur(screen.getByRole('textbox'), { relatedTarget: picker });
@@ -113,7 +111,7 @@ it('preserves a precise datetime through picker mounting, focus, and cancel', ()
       <output data-testid="raw">{cellRawContent(currentSheet, 'A1')}</output>
       {editing.editingCell && <SheetGridCellEditor anchor={anchor} cellKey="A1" sheetName="Inputs" editingCell={editing.editingCell} interaction={{
         FormulaEditor: FormulaEditorPanel, cancel: editing.cancelActiveEdit, commit: editing.commitActiveEdit,
-        commitAndNavigate: editing.commitEditAndNavigate, updateValue: editing.updateEditingCellValue, updateMode: editing.updateEditingCellMode,
+        commitAndNavigate: editing.commitEditAndNavigate, updateValue: editing.updateEditingCellValue,
       }} />}</>;
   }
   render(<Harness />);
@@ -134,7 +132,7 @@ it('preserves a precise datetime through picker mounting, focus, and cancel', ()
   expect(screen.getByTestId('raw')).toHaveTextContent('@datetime:2024-02-29 12:34:00.123456789');
 });
 
-it('retains an invalid draft across mode changes and picker keyboard focus', () => {
+it('keeps picker keyboard actions from committing a datetime draft', () => {
   const sheet = sheetDocument({ id: 'inputs', name: 'Inputs' });
   const workbook = workbookWithSheets([sheet]);
   const updateCellContent = vi.fn().mockReturnValue({ ok: true, changed: true });
@@ -144,26 +142,22 @@ it('retains an invalid draft across mode changes and picker keyboard focus', () 
     return <><button ref={anchor} onClick={() => editing.startEditingCell(cellTargetAt(sheet, 'A1')!)}>Edit</button>
       {editing.editingCell && <SheetGridCellEditor anchor={anchor} cellKey="A1" sheetName="Inputs" editingCell={editing.editingCell} interaction={{
         FormulaEditor: FormulaEditorPanel, cancel: editing.cancelActiveEdit, commit: editing.commitActiveEdit,
-        commitAndNavigate: editing.commitEditAndNavigate, updateValue: editing.updateEditingCellValue, updateMode: editing.updateEditingCellMode,
+        commitAndNavigate: editing.commitEditAndNavigate, updateValue: editing.updateEditingCellValue,
       }} />}</>;
   }
   render(<Harness />);
   fireEvent.click(screen.getByText('Edit'));
   const editor = screen.getByRole('textbox');
-  const selector = screen.getByRole('combobox', { name: 'Input type' });
   fireEvent.change(editor, { target: { value: '2024-02-30 12:' } });
-  fireEvent.change(selector, { target: { value: 'datetime' } });
+  expect(screen.queryByLabelText('Choose date and time')).not.toBeInTheDocument();
+  fireEvent.change(editor, { target: { value: '2024-02-29T12:30' } });
   const picker = screen.getByLabelText('Choose date and time');
-  expect(picker).toHaveValue('');
   fireEvent.blur(editor, { relatedTarget: picker });
   fireEvent.keyDown(picker, { key: 'Enter' });
   fireEvent.keyDown(picker, { key: 'Tab' });
   expect(updateCellContent).not.toHaveBeenCalled();
-  fireEvent.change(selector, { target: { value: 'text' } });
-  fireEvent.change(selector, { target: { value: 'datetime' } });
-  expect(editor).toHaveValue('2024-02-30 12:');
-  fireEvent.change(screen.getByLabelText('Choose date and time'), { target: { value: '2024-02-29T12:30' } });
-  expect(editor).toHaveValue('2024-02-29 12:30');
+  fireEvent.change(picker, { target: { value: '2024-02-29T13:30' } });
+  expect(editor).toHaveValue('2024-02-29 13:30');
   fireEvent.keyDown(editor, { key: 'Enter' });
-  expect(updateCellContent).toHaveBeenCalledWith('inputs', 'A1', '2024-02-29 12:30', 'datetime');
+  expect(updateCellContent).toHaveBeenCalledWith('inputs', 'A1', '2024-02-29 13:30');
 });

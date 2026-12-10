@@ -78,12 +78,8 @@ it('allows inspecting a calculated formula but never starts a typed draft or com
   expect(result.current.editingCell).toBeNull();
   act(() => result.current.startEditingCell(total));
   expect(result.current.editingCell).toMatchObject({ target: total, readOnly: true, draft: formula });
-  act(() => {
-    result.current.updateEditingCellValue('999');
-    result.current.updateEditingCellMode('text');
-  });
+  act(() => result.current.updateEditingCellValue('999'));
   expect(result.current.editingCell).toMatchObject({ readOnly: true, draft: formula });
-  expect(result.current.editingCell?.mode).not.toBe('text');
   act(() => result.current.commitActiveEdit());
   expect(result.current.editingCell).toBeNull();
   expect(commands.updateCellContent).not.toHaveBeenCalled();

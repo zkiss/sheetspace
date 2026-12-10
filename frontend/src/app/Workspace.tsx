@@ -100,7 +100,6 @@ export function Workspace({
   onSuspendEdit,
   onCreateSheet,
   onEditValueChange,
-  onEditModeChange,
   onUpdateEditView,
   onNavigateCell,
   onNavigateKeyboardCell,
@@ -151,7 +150,6 @@ export function Workspace({
   onSuspendEdit?: (session: CellEditSession) => void;
   onCreateSheet: (position: WorkspacePosition, viewportScale: number, label: string, confirm: () => void) => void;
   onEditValueChange: (value: string) => void;
-  onEditModeChange?: (mode: import('@application/core/cellInputPreparation').CellInputMode, session?: import('@grid/cellInteractionContracts').CellEditSession) => void;
   onUpdateEditView?: (selection: { start: number; end: number }, scrollTop: number) => void;
   onNavigateCell: (target: CellTarget, direction: CellNavigationDirection) => void;
   onNavigateKeyboardCell: (target: CellTarget, request: import('@grid/cellInteractionContracts').CellNavigationRequest) => boolean;
@@ -921,8 +919,6 @@ export function Workspace({
       setCalculatedCellFeedback(CALCULATED_CELL_PROTECTION);
     } else if (outcome && !outcome.ok && outcome.reason === 'invalid-cell-type') {
       setCalculatedCellFeedback('The value does not match the data model column type.');
-    } else if (outcome && !outcome.ok && outcome.reason === 'invalid-temporal-value') {
-      setCalculatedCellFeedback(outcome.message ?? 'Enter a valid date as YYYY-MM-DD.');
     }
   }
   const bindingMounted = useRef(true);
@@ -1456,7 +1452,7 @@ export function Workspace({
                         reportWriteOutcome(outcome);
                         return outcome;
                       },
-                      suspend: onSuspendEdit, updateValue: onEditValueChange, updateMode: onEditModeChange, updateView: onUpdateEditView,
+                       suspend: onSuspendEdit, updateValue: onEditValueChange, updateView: onUpdateEditView,
                       formulaContext: {
                         resolver: formulaResolver,
                         sheetNames: sheets.map((entry) => entry.name),
