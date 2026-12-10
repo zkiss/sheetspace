@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { buildFormulaDependencyGraph } from '@calculation/formulaDependencies';
 import { calculationProjection } from '@workbook/read/calculationProjection';

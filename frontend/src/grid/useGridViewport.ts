@@ -6,7 +6,7 @@ import type { GridAxisMetrics } from './gridAxisMetrics';
 import type { SheetGridProps } from './SheetGridProps';
 
 export function useGridViewport({ scrollContainerRef, onScrollContainerAvailable, onReferenceViewport, onUserViewportMovement, sheetId, rowMetrics, columnMetrics }: {
-  scrollContainerRef: RefObject<HTMLElement>; onScrollContainerAvailable: SheetGridProps['onScrollContainerAvailable'];
+  scrollContainerRef: RefObject<HTMLElement | null>; onScrollContainerAvailable: SheetGridProps['onScrollContainerAvailable'];
   onReferenceViewport: SheetGridProps['onReferenceViewport']; onUserViewportMovement: SheetGridProps['onUserViewportMovement'];
   sheetId: string; rowMetrics: GridAxisMetrics; columnMetrics: GridAxisMetrics;
 }) {

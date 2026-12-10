@@ -22,3 +22,29 @@ describe('column rename command', () => {
     expect(renameColumn(renamed.value, 'a', first.content.columns[1], 'Price')).toEqual({ ok: true, value: renamed.value });
   });
 });
+
+it('rejects empty, duplicate, and deleted ordinary columns without changing existing names', () => {
+  const sheet = sheetDocument({ id: 'sheet', name: 'Sheet', columnCount: 2 });
+  const [first, second] = sheet.content.columns;
+  const workbook = workbookWithSheets([{ ...sheet, columnNames: { [first!]: 'First', [second!]: 'Second' } }]);
+  const before = structuredClone(workbook);
+  expect(renameColumn(workbook, 'sheet', 'deleted', 'New')).toEqual({ ok: false, reason: 'unknown-column' });
+  expect(renameColumn(workbook, 'sheet', first!, '    ')).toEqual({ ok: false, reason: 'empty' });
+  expect(renameColumn(workbook, 'sheet', first!, '  Second ')).toEqual({ ok: false, reason: 'duplicate' });
+  expect(workbook).toEqual(before);
+});
+
+it('rejects an existing model property name and changes only the requested property on retry', () => {
+  const sheet = sheetDocument({ id: 's', name: 'Sheet', columnCount: 2, rowCount: 1 });
+  const model = { id: 'm', name: 'Budget', columns: [
+    { id: 'sales', name: 'Sales', kind: 'manual' as const, type: 'float' as const },
+    { id: 'cost', name: 'Cost', kind: 'manual' as const, type: 'float' as const },
+  ] };
+  const [sales, cost] = sheet.content.columns;
+  const workbook = { ...workbookWithSheets([{ ...sheet, modelId: model.id, modelColumnBindings: { sales, cost } }]), dataModels: { m: model } };
+
+  expect(renameColumn(workbook, sheet.id, sales, ' Cost ')).toEqual({ ok: false, reason: 'duplicate' });
+  const result = renameColumn(workbook, sheet.id, sales, 'Revenue');
+  expect(result).toMatchObject({ ok: true, value: { dataModels: { m: { columns: [{ id: 'sales', name: 'Revenue' }, model.columns[1]] } } } });
+  expect(workbook.dataModels.m.columns.map(({ name }) => name)).toEqual(['Sales', 'Cost']);
+});

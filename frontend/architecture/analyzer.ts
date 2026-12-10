@@ -81,7 +81,8 @@ export function analyzeArchitecture(options: AnalysisOptions): AnalysisResult {
     return { diagnostics, files: files.map((file) => relative(root, file)) };
   }
   const config = ts.readConfigFile(configPath, ts.sys.readFile);
-  const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, path.dirname(configPath));
+  const configDir = path.dirname(configPath);
+  const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, configDir);
   const owners = new Map<string, Owner>();
   const graph = new Map<string, string[]>();
   const styles = new Map<string, StyleClassification>();
@@ -113,9 +114,9 @@ export function analyzeArchitecture(options: AnalysisOptions): AnalysisResult {
         if (!options.policy.globFiles?.includes(rel)) report('unapproved-glob', rel, 'import.meta.glob is not approved here');
         continue;
       }
-      const resolved = resolveRequest(file, request.specifier, parsed.options);
+      const resolved = resolveRequest(file, request.specifier, parsed.options, configDir);
       if (resolved.kind === 'external') {
-        if (!fromOwner?.external?.includes(resolved.package)) report('forbidden-external', rel, `${request.specifier} is not allowed for ${fromOwner?.name ?? 'an unowned file'}`);
+        if (!fromOwner?.external?.includes(resolved.package) && !fromOwner?.external?.includes(request.specifier)) report('forbidden-external', rel, `${request.specifier} is not allowed for ${fromOwner?.name ?? 'an unowned file'}`);
         continue;
       }
       if (resolved.kind === 'unresolved') {
@@ -193,13 +194,13 @@ function analyzeCss(file: string, root: string, owners: ReadonlyMap<string, Owne
   graph.set(file, edges);
 }
 
-function resolveRequest(from: string, specifier: string, compilerOptions: ts.CompilerOptions): Resolution {
+function resolveRequest(from: string, specifier: string, compilerOptions: ts.CompilerOptions, configDir: string): Resolution {
   const resolved = ts.resolveModuleName(specifier, from, compilerOptions, ts.sys).resolvedModule;
   if (resolved) {
     const file = realIfExists(resolved.resolvedFileName);
     if (file) return localIntent(specifier, compilerOptions, file) || !resolved.isExternalLibraryImport ? { kind: 'local', file } : { kind: 'external', package: packageName(specifier) };
   }
-  for (const direct of assetCandidates(from, specifier, compilerOptions)) {
+  for (const direct of assetCandidates(from, specifier, compilerOptions, configDir)) {
     for (const candidate of [direct, ...['.css', ...assetExtensions].map((extension) => `${direct}${extension}`), path.join(direct, 'index.css')]) {
       const found = realIfExists(candidate);
       if (found) return { kind: 'local', file: found };
@@ -207,13 +208,13 @@ function resolveRequest(from: string, specifier: string, compilerOptions: ts.Com
   }
   return localIntent(specifier, compilerOptions) ? { kind: 'unresolved' } : { kind: 'external', package: packageName(specifier) };
 }
-function assetCandidates(from: string, specifier: string, options: ts.CompilerOptions): string[] {
+function assetCandidates(from: string, specifier: string, options: ts.CompilerOptions, configDir: string): string[] {
   if (specifier.startsWith('.') || path.isAbsolute(specifier)) return [path.resolve(path.dirname(from), specifier)];
   const aliases = Object.entries(options.paths ?? {}).filter(([pattern]) => aliasMatch(specifier, pattern) !== undefined);
   // TypeScript prefers an exact alias, then the matching wildcard with the longest prefix.
   aliases.sort(([a], [b]) => Number(b === specifier) - Number(a === specifier) || b.split('*')[0]!.length - a.split('*')[0]!.length);
   const match = aliases[0];
-  if (match) return match[1].map((target) => path.resolve(options.baseUrl ?? path.dirname(from), target.replace('*', aliasMatch(specifier, match[0])!)));
+  if (match) return match[1].map((target) => path.resolve(options.baseUrl ?? configDir, target.replace('*', aliasMatch(specifier, match[0])!)));
   return options.baseUrl ? [path.resolve(options.baseUrl, specifier)] : [];
 }
 function aliasMatch(specifier: string, pattern: string): string | undefined {

@@ -4,7 +4,7 @@ export function useGridHistoryRestore({ navigationGeneration, onSettled, restore
   navigationGeneration?: number;
   onSettled?: (generation: number) => void;
   restore?: { generation: number; left: number; top: number };
-  scrollContainerRef: RefObject<HTMLElement>;
+  scrollContainerRef: RefObject<HTMLElement | null>;
   canRestore?: (generation: number) => boolean;
 }) {
   useEffect(() => {

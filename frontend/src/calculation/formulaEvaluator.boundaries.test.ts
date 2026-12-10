@@ -184,3 +184,32 @@ describe('formula evaluator boundary outcomes', () => {
     });
   });
 });
+
+it('propagates unresolved or deleted reference arguments instead of counting them as blank', () => {
+  const source = sheetDocument({ id: 'source', name: 'Source', rowCount: 3, columnCount: 1, cells: { A1: '2', A2: '3' } });
+  const outputs = sheetDocument({
+    id: 'refs', name: 'References', rowCount: 8, columnCount: 1,
+    cells: {
+      A1: '=COUNTIF((@source!A[1]:A), ">0")',
+      A2: '=COUNTIF(@source!A[4], ">0")',
+      A3: '=COUNTIF(@source!A[1]:A[4], ">0")',
+      A4: '=COUNTIF((@#REF!A[1]), ">0")',
+      A5: '=COUNTIF(@source!%A[1], ">0")',
+      A6: '=COUNTIF(@source!%A[4], ">0")',
+      A7: '=SUM(@source!A[1]:A)',
+      A8: '=@source!Unknown[1]',
+    },
+  });
+
+  const values = evaluateFormulaCells(calculationProjection(workbookWithSheets([source, outputs]))).refs;
+  expect(values).toMatchObject({
+    A1: { kind: 'number', value: 2 },
+    A2: { kind: 'error', error: '#REF!' },
+    A3: { kind: 'error', error: '#REF!' },
+    A4: { kind: 'error', error: '#REF!' },
+    A5: { kind: 'number', value: 1 },
+    A6: { kind: 'error', error: '#REF!' },
+    A7: { kind: 'number', value: 5 },
+    A8: { kind: 'error', error: '#REF!' },
+  });
+});

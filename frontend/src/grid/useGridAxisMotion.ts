@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { axisMotionSnapshot, planAxisMotion, type AxisMotionSnapshot } from './gridAxisMotion';
 import { animateGridAxes, type GridAxisMotionPlan } from './gridAxisMotionEffects';
 import type { GridAxisProjection } from './gridAxisProjection';
@@ -13,19 +13,19 @@ function topology(items: AxisMotionSnapshot) {
 }
 
 export function useGridAxisMotion({ gridRef, scrollContainerRef, projection, rowMetrics, columnMetrics, sheetId, activeSheetId, owner, completedGatherOwner, enabled }: {
-  gridRef: RefObject<HTMLDivElement>;
-  scrollContainerRef: RefObject<HTMLElement>;
+  gridRef: RefObject<HTMLDivElement | null>;
+  scrollContainerRef: RefObject<HTMLElement | null>;
   projection: GridAxisProjection;
   rowMetrics: GridAxisMetrics;
   columnMetrics: GridAxisMetrics;
   sheetId: string;
   activeSheetId?: string | null;
   owner?: symbol | null;
-  completedGatherOwner?: MutableRefObject<symbol | null>;
+  completedGatherOwner?: RefObject<symbol | null>;
   enabled: boolean;
 }) {
-  const previous = useRef<Snapshot>();
-  const cancelEffects = useRef<() => void>();
+  const previous = useRef<Snapshot>(undefined);
+  const cancelEffects = useRef<() => void>(undefined);
   const activePlan = useRef<GridAxisMotionPlan | null>(null);
   const [plan, setPlan] = useState<GridAxisMotionPlan | null>(null);
   const [reduced, setReduced] = useState(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);

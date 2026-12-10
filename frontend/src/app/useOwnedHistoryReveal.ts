@@ -44,7 +44,7 @@ export function useOwnedHistoryReveal(inputs: Inputs) {
   }
   const latest = useRef(inputs);
   latest.current = inputs;
-  const active = useRef<Attempt>();
+  const active = useRef<Attempt>(undefined);
   const release = useCallback((attempt: Attempt) => {
     if (attempt.closed) return;
     attempt.closed = true;

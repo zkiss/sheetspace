@@ -26,7 +26,7 @@ type SheetGridRowsProps = {
   editingCell: CellEditSession | null;
   editorInteraction: SheetGridCellEditorInteraction;
   focusIntent: { targetKey: string } | null;
-  gridRef: RefObject<HTMLDivElement>;
+  gridRef: RefObject<HTMLDivElement | null>;
   formulaResults: FormulaEvaluationSnapshot;
   historyFeedbackCells?: ReadonlyMap<string, HistoryFeedback>;
   navigationHighlightCellKey: string | null;
@@ -38,7 +38,7 @@ type SheetGridRowsProps = {
   presentation?: SheetPresentation;
   registerCell: (cellKey: string, element: HTMLElement | null) => void;
   resize: ReturnType<typeof useAxisResize>;
-  rowHeaderRef: RefObject<HTMLDivElement>;
+  rowHeaderRef: RefObject<HTMLDivElement | null>;
   rows: GridAxisProjection['rows'];
   selectionPresentation: ReturnType<typeof gridSelectionPresentation>;
   selectionMode?: CellSelectionMode;

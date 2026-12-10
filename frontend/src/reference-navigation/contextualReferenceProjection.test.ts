@@ -119,3 +119,13 @@ describe('contextual reference projection', () => {
     expect(projectReferenceGeometry({ ...base, reference: { ...base.reference, target: { kind: 'cell', sheetId: 'source', identity: { rowId: 'missing', columnId: 'missing' } } } })).toEqual({ kind: 'unavailable', reason: 'broken' });
   });
 });
+
+it('distinguishes a cell hidden by sheet scrolling from an offscreen overview', () => {
+  const { workbook, inspection, frames } = fixture();
+  const reference = inspection.references[0]!;
+  const options = { reference, workbook, frames, surfaceSize: { width: 900, height: 700 } };
+  expect(projectReferenceGeometry({ ...options, workspaceViewport: { x: 0, y: 0, scale: 1 }, gridViewports: { source: { ...viewport, scrollLeft: 100 } } }))
+    .toEqual({ kind: 'unavailable', reason: 'offscreen' });
+  expect(projectReferenceGeometry({ ...options, workspaceViewport: { x: -1200, y: 0, scale: 1 }, gridViewports: { source: { ...viewport, renderingMode: 'overview' } } }))
+    .toMatchObject({ kind: 'offscreen', target: { x: expect.any(Number), y: expect.any(Number) } });
+});

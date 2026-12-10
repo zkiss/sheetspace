@@ -491,3 +491,22 @@ describe('workspace palette actions', () => {
 
 
 });
+
+it.each([
+  ['', 'empty', 'Enter a nonblank column name.'],
+  ['Existing', 'duplicate', 'That column name is already in use.'],
+] as const)('keeps the rename draft and explains a validation failure (%s)', async (name, reason, message) => {
+  const { commands, props, cell } = setup(2);
+  props.selection = { mode: 'cells', anchor: cell, extent: cell };
+  commands.renameColumn.mockReturnValue({ result: { ok: false, reason } });
+  render(<RenamePalette props={props} />);
+  openRename();
+  const input = screen.getByLabelText('Column name');
+  fireEvent.change(input, { target: { value: name } });
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  expect(input).toHaveValue(name);
+  await waitFor(() => expect(input).toHaveFocus());
+  expect(commands.renameColumn).toHaveBeenCalledExactlyOnceWith(cell.sheetId, cell.cell.columnId, name);
+});

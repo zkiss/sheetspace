@@ -88,3 +88,17 @@ describe('selection settlement ownership', () => {
     expect(result.current.selectionRange).toEqual(selection);
   });
 });
+
+it('clears selection without issuing a focus request when rollback has no original selection', () => {
+  const sheet = sheetDocument({ id: 'one', name: 'One' });
+  const workbook = workbookWithSheets([sheet]);
+  const commands = { updateCellContent: vi.fn(), writeCells: vi.fn() };
+  const { result } = renderHook(() => useCellEditing({ commands, workbook }));
+  act(() => result.current.selectCell(cellTargetAt(sheet, 'A1')!));
+  act(() => { expect(result.current.restoreSelection(null)).toBe(true); });
+
+  expect(result.current.selectionRange).toBeNull();
+  expect(result.current.activeCell).toBeNull();
+  expect(result.current.focusCurrentSelection()).toBeNull();
+  expect(result.current.keyboardFocusRequest).toBeNull();
+});

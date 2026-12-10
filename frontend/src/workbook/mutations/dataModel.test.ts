@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DataModel, Workbook } from '../core/model';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { addDataModel, replaceDataModel, setSheetModelId, validateDataModel, type ModelMutationResult } from './dataModel';
+import { bindModelFormulas } from '../formula/modelTemplate';
 import { formulaRawToCanonical, formulaRawToDisplay, workbookFormulaReferenceResolver } from '../formula/reference';
 
 const model: DataModel = {
@@ -159,4 +160,30 @@ describe('declaration mutations', () => {
     expect(addDataModel({ ...workbook, dataModels: undefined }, invalid)).toEqual({ ok: false, reason: 'invalid-model' });
     expect(replaceDataModel(workbook, invalid.id === model.id ? invalid : { ...invalid, id: model.id, name: '' })).toEqual({ ok: false, reason: 'invalid-model' });
   });
+});
+
+it('retains calculated formula bindings only for properties whose formula has not changed', () => {
+  const properties: DataModel['columns'] = [
+    { id: 'retained', name: 'Retained', kind: 'calculated', type: 'int', formula: '=1' },
+    { id: 'edited', name: 'Edited', kind: 'calculated', type: 'int', formula: '=2' },
+    { id: 'manual', name: 'Manual now', kind: 'calculated', type: 'int', formula: '=3' },
+    { id: 'removed', name: 'Removed', kind: 'calculated', type: 'int', formula: '=4' },
+  ];
+  const original = { ...model, columns: properties };
+  const document = sheetDocument({ id: 'bound', name: 'Bound', columnCount: 4, rowCount: 1 });
+  const workbook = { ...workbookWithSheets([{ ...document, modelId: model.id,
+    modelColumnBindings: Object.fromEntries(properties.map(({ id }, index) => [id, document.content.columns[index]])),
+  }, otherSheet]), dataModels: { [model.id]: original } };
+  const bindings = bindModelFormulas(workbook, document.id);
+  const bound = { ...workbook.documents.bound, modelFormulaBindings: bindings };
+  const source = { ...workbook, documents: { ...workbook.documents, bound } };
+  const edited = successful(replaceDataModel(source, { ...original, columns: [
+    { ...properties[0]!, name: 'Renamed' },
+    { ...properties[1]!, kind: 'calculated', formula: '=5' },
+    { id: 'manual', name: 'Manual now', kind: 'manual', type: 'int' },
+  ] }));
+
+  expect(edited.documents.bound.modelFormulaBindings).toEqual({ retained: bindings.retained });
+  expect(edited.documents.bound.content).toBe(bound.content);
+  expect(source.documents.bound.modelFormulaBindings).toEqual(bindings);
 });

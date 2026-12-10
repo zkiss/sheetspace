@@ -70,11 +70,11 @@ describe('App number formatting workflow', () => {
     await waitFor(() => expect(apiClient.writeNumberFormats).toHaveBeenCalledTimes(4));
     expect(screen.getByRole('button', { name: 'Text colour: #112233' })).toHaveAttribute('data-colour-mode', 'colour');
     expect(screen.getByRole('button', { name: 'Fill colour: #445566' })).toHaveAttribute('data-colour-mode', 'colour');
-    expect(screen.getByRole('cell', { name: 'Appearance inputs A2 empty cell' })).toHaveStyle({ color: '#d84b4b', backgroundColor: '#c99c00' });
+    expect(screen.getByRole('cell', { name: 'Appearance inputs A2 empty cell' })).toHaveStyle({ color: '#d84b4b', 'background-color': '#c99c00' });
 
     const a1 = screen.getByRole('cell', { name: 'Appearance inputs A1 cell' });
     expect(a1).toHaveFocus();
-    expect(a1).toHaveStyle({ backgroundColor: '#445566', color: '#112233', fontWeight: 'bold', textAlign: 'right' });
+    expect(a1).toHaveStyle({ 'background-color': '#445566', color: '#112233', 'font-weight': '700', 'text-align': 'right' });
     const persisted = await apiClient.loadWorkbook();
     expect(persisted.documents[sheet.id]!.presentation.formatOverrides).toEqual({
       rows: {},
@@ -89,6 +89,6 @@ describe('App number formatting workflow', () => {
     view.unmount();
     render(<App initialWorkbook={persisted} apiClient={apiClient} />);
     expect(screen.getByRole('cell', { name: 'Appearance inputs A1 cell' }))
-      .toHaveStyle({ backgroundColor: '#445566', color: '#112233', fontWeight: 'bold', textAlign: 'right' });
+      .toHaveStyle({ 'background-color': '#445566', color: '#112233', 'font-weight': '700', 'text-align': 'right' });
   });
 });

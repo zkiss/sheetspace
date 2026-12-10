@@ -371,3 +371,22 @@ it.each(['reset', 'freeze'] as const)('retires an admitted native pinch across %
   gesture(surface, 'gestureend', 1.5);
   expect(app.controller.viewport).toEqual(expected);
 });
+
+it('does not grant a minimap drag ownership when interrupted navigation starts a successor', () => {
+  let successor = () => {};
+  const app = setup(() => successor());
+  const settled = vi.fn();
+  const cancelled = vi.fn();
+  const destination = { x: 600, y: 400, scale: 2 };
+  successor = () => { app.controller.restoreViewport(destination, settled, cancelled); };
+
+  act(() => {
+    expect(app.controller.beginMinimapNavigation()).toBeNull();
+    app.controller.moveMinimapViewport({ x: -70, y: -80, scale: 1 });
+    app.controller.endMinimapNavigation();
+  });
+  expect(app.controller.viewport).toEqual(destination);
+  act(() => app.animation.onfinish?.());
+  expect(settled).toHaveBeenCalledOnce();
+  expect(cancelled).not.toHaveBeenCalled();
+});

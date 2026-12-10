@@ -1,6 +1,6 @@
 import { useLayoutEffect, type RefObject } from 'react';
 
-export function useOwnedScroll(container: RefObject<HTMLElement>, position?: { left: number; top: number }) {
+export function useOwnedScroll(container: RefObject<HTMLElement | null>, position?: { left: number; top: number }) {
   useLayoutEffect(() => {
     const element = container.current;
     if (!element || !position) return;

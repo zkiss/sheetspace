@@ -28,8 +28,8 @@ export function WorkspaceSurface({
   onContextMenu?: (event: MouseEvent<HTMLElement>) => void;
   overlay?: ReactNode;
   viewport: WorkspaceViewport;
-  workspacePlaneRef: RefObject<HTMLDivElement>;
-  workspaceSurfaceRef: RefObject<HTMLElement>;
+  workspacePlaneRef: RefObject<HTMLDivElement | null>;
+  workspaceSurfaceRef: RefObject<HTMLElement | null>;
 }) {
   return (
     <section

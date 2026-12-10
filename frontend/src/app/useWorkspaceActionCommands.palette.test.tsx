@@ -26,3 +26,27 @@ describe('workspace palette actions', () => {
   });
 
 });
+
+it.each([false, true])('zooms out in the correct viewport (maximised: %s)', (active) => {
+  const { command, controller, hook, props } = setup();
+  const zoom = vi.fn();
+  props.maximise = { active, zoom, toggle: vi.fn() };
+  hook.rerender();
+  act(() => command('zoom-out').run());
+  expect(active ? zoom : controller.zoomWorkspaceBy).toHaveBeenCalledExactlyOnceWith(1 / 1.2);
+  expect(active ? controller.zoomWorkspaceBy : zoom).not.toHaveBeenCalled();
+});
+
+it('routes sheet, column and whole-sheet actions using the selected sheet', () => {
+  const { command, hook, props, sheet } = setup();
+  const appendColumn = vi.fn();
+  props.commands.appendColumn = appendColumn;
+  hook.rerender();
+  act(() => command('append-column').run());
+  expect(appendColumn).toHaveBeenCalledExactlyOnceWith(sheet.id);
+  act(() => command('rename-sheet').run());
+  expect(props.onRename).toHaveBeenCalledExactlyOnceWith(sheet);
+  expect(props.closePalette).toHaveBeenLastCalledWith(false);
+  act(() => command('select-all').run());
+  expect(props.onSelectAll).toHaveBeenCalledExactlyOnceWith(sheet);
+});

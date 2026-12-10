@@ -138,6 +138,19 @@ describe('stored formula copy', () => {
     expect(projectStoredFormula(copy(content), workbook, source.id).text).toBe('=@A[6]+@F[1]+SUM(@A[6]:B[2])');
   });
 
+  it('rejects copies after a referenced property has been removed, even when both physical columns still exist', () => {
+    const original = modeledWorkbook();
+    const changed = structuredClone(original);
+    changed.dataModels!.model.columns = changed.dataModels!.model.columns.filter(({ id }) => id !== 'revenue');
+    const context = { sourceSheetId: source.id, destinationSheetId: source.id };
+    for (const text of ["=@B[1]+@'Sales'' 🧮'[1]", "=@B[1]+@'Sales'' 🧮'[#1]"]) {
+      const content = prepare(text, original);
+      expect(projectStoredFormula(content, original, source.id).text).toBe(text);
+      expect(projectStoredFormula(content, changed, source.id).text).toBe('=@B[1]+#REF!');
+      expect(copyStoredFormula(content, cellIdentityAt(source.content, 'A1')!, cellIdentityAt(source.content, 'B2')!, changed, context)).toEqual({ ok: false, reason: 'unresolved-coordinate' });
+    }
+  });
+
   it('keeps identical bytes on a no-op copy', () => {
     const content = prepare('=@$A[$1]+@Missing!A[1]+@foo-1[bad]');
     expect(copy(content, 'A1', 'A1')).toBe(content);

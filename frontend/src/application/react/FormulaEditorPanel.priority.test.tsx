@@ -57,3 +57,18 @@ describe('formula editor shortcut priority', () => {
     }
   });
 });
+
+it('lets composing input handle Enter without submitting or navigating', () => {
+  const apply = vi.fn();
+  const commit = vi.fn();
+  render(<FormulaEditorPanel ariaLabel="Formula" autoFocus cellMode="light" raw="=1" resolver={resolver} sheetNames={[]}
+    onApply={apply} onCancel={vi.fn()} onCommitAndNavigate={commit} onRawChange={vi.fn()} />);
+  const input = screen.getByRole('textbox', { name: 'Formula' });
+  expect(fireEvent.keyDown(input, { key: 'Enter', isComposing: true })).toBe(true);
+  expect(apply).not.toHaveBeenCalled();
+  expect(commit).not.toHaveBeenCalled();
+  expect(input).toHaveValue('=1');
+  expect(input).toHaveFocus();
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(commit).toHaveBeenCalledExactlyOnceWith({ key: 'Enter', shift: false });
+});

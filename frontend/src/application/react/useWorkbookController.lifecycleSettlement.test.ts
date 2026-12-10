@@ -1,4 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { WorkbookApiError } from '@infrastructure/persistence/workbookApi';
 import { describe, expect, it, vi } from 'vitest';
 import type { Workbook } from '@workbook/core/model';
 import { autosaveClient, deferred } from '@test-support/apiClients';
@@ -276,4 +277,30 @@ describe('lifecycle settlement', () => {
     await waitFor(() => expect(api.writeCells).toHaveBeenCalledTimes(2));
     expect(vi.mocked(api.writeCells).mock.calls[1]![0]).toEqual([{ sheetId: 'one', revision: 7 }]);
   });
+});
+
+it.each([408, 409])('retries the original lifecycle operation only when HTTP %i can hide a commit', async (status) => {
+  const workbook = workbookWithSheets([sheetDocument({ id: 'one', name: 'One' })]);
+  const model = { id: 'm', name: 'Model', columns: [] };
+  const authoritative = { ...workbook, dataModels: { m: model } };
+  const admit = vi.fn()
+    .mockRejectedValueOnce(new WorkbookApiError('request did not complete', status, 'model-request-failed'))
+    .mockImplementation(async (operationId: string) => receipt(operationId, authoritative));
+  const api = autosaveClient({ admitModelLifecycle: admit });
+  const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
+  let submission!: ReturnType<typeof result.current.commands.addDataModel>;
+  act(() => { submission = result.current.commands.addDataModel(model); });
+  await act(async () => { expect(await submission.completion).toEqual({ ok: false, reason: 'persistence-failed' }); });
+  expect(result.current.workbook).toEqual(workbook);
+  expect(result.current.canRetryFailedSaves).toBe(status === 408);
+  act(() => result.current.commands.retryFailedSaves());
+
+  if (status === 408) {
+    await waitFor(() => expect(result.current.workbook).toEqual(authoritative));
+    expect(admit).toHaveBeenCalledTimes(2);
+    expect(admit.mock.calls[0]).toEqual(admit.mock.calls[1]);
+  } else {
+    expect(admit).toHaveBeenCalledOnce();
+    expect(result.current.workbook).toEqual(workbook);
+  }
 });

@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { keymap } from '@shared/keyboard/keymap';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { useWorkspaceGestures } from './useWorkspaceGestures';
@@ -239,4 +240,85 @@ it.each(['blur', 'hidden', 'modal'])('retires rebound pan ownership on %s', asyn
     expect(fireEvent.keyUp(window, { key: 'a', code: 'KeyA' })).toBe(true);
     expect(pointer(screen.getByTestId('rebound-sheet'), 'pointerdown').defaultPrevented).toBe(false);
   } finally { map['gesture-pan'] = original; }
+});
+
+it('ignores a touch pointer so the browser can handle its native gesture', () => {
+  const { actions, target } = setup();
+  const touch = Object.assign(new MouseEvent('pointerdown', { bubbles: true, cancelable: true }), { pointerId: 42, pointerType: 'touch' });
+  fireEvent(target('surface'), touch);
+  expect(touch.defaultPrevented).toBe(false);
+  expect(actions.start).not.toHaveBeenCalled();
+  expect(actions.clearSelection).not.toHaveBeenCalled();
+});
+
+it('leaves an invalid pinch sample unconsumed without changing the valid zoom baseline', () => {
+  const { actions, target } = setup();
+  const surface = target('surface');
+  expect(gesture(surface, 'gesturechange', 2).defaultPrevented).toBe(false);
+  expect(gesture(surface, 'gesturestart', 1).defaultPrevented).toBe(true);
+  expect(gesture(surface, 'gesturechange', 0).defaultPrevented).toBe(false);
+  expect(gesture(surface, 'gesturechange', Number.NaN).defaultPrevented).toBe(false);
+  expect(actions.zoom).not.toHaveBeenCalled();
+  expect(gesture(surface, 'gesturechange', 2).defaultPrevented).toBe(true);
+  expect(actions.zoom).toHaveBeenCalledExactlyOnceWith(2, { x: 40, y: 60 });
+});
+
+it('does not arm background pan when Space came from outside the workspace', () => {
+  const { actions, target } = setup();
+  expect(fireEvent.keyDown(target('foreign').parentElement!, { code: 'Space' })).toBe(true);
+  expect(pointer(target('sheet'), 'pointerdown').defaultPrevented).toBe(false);
+  expect(actions.start).not.toHaveBeenCalled();
+});
+
+it('releases a rebound pan shortcut by its key when no physical key code was specified', () => {
+  const { actions, target } = setup();
+  const sheet = target('sheet');
+  const original = keymap['gesture-pan'];
+  Object.assign(keymap, { 'gesture-pan': [{ key: 'F8' }] });
+  try {
+    expect(fireEvent.keyDown(document.body, { key: 'F8' })).toBe(false);
+    expect(pointer(sheet, 'pointerdown').defaultPrevented).toBe(true);
+    fireEvent.keyUp(document.body, { key: 'Shift' });
+    pointer(window, 'pointermove');
+    expect(actions.pan).toHaveBeenCalledOnce();
+
+    expect(fireEvent.keyUp(document.body, { key: 'F8' })).toBe(false);
+    expect(pointer(window, 'pointermove').defaultPrevented).toBe(false);
+    expect(pointer(sheet, 'pointerdown').defaultPrevented).toBe(false);
+    expect(actions.pan).toHaveBeenCalledOnce();
+  } finally { Object.assign(keymap, { 'gesture-pan': original }); }
+});
+
+it('drops a hidden-tab pan and ignores stale movement after visibility returns', () => {
+  const { actions, target } = setup();
+  const sheet = target('sheet');
+  const visibility = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  try {
+    fireEvent.keyDown(document.body, { code: 'Space' });
+    pointer(sheet, 'pointerdown');
+    fireEvent(document, new Event('visibilitychange'));
+    pointer(window, 'pointermove');
+    expect(actions.pan).toHaveBeenCalledOnce();
+
+    visibility.mockReturnValue(true);
+    fireEvent(document, new Event('visibilitychange'));
+    visibility.mockReturnValue(false);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(pointer(window, 'pointermove').defaultPrevented).toBe(false);
+    expect(pointer(sheet, 'pointerdown').defaultPrevented).toBe(false);
+    expect(actions.pan).toHaveBeenCalledOnce();
+  } finally { visibility.mockRestore(); }
+});
+
+it('does not start a pinch when navigation cannot give up ownership', () => {
+  const { actions, target } = setup();
+  actions.start.mockReturnValueOnce(false);
+  const surface = target('surface');
+
+  expect(gesture(surface, 'gesturestart', 1).defaultPrevented).toBe(true);
+  expect(gesture(surface, 'gesturechange', 1.5).defaultPrevented).toBe(false);
+  expect(actions.zoom).not.toHaveBeenCalled();
+  gesture(surface, 'gesturestart', 1);
+  gesture(surface, 'gesturechange', 2);
+  expect(actions.zoom).toHaveBeenCalledExactlyOnceWith(2, { x: 40, y: 60 });
 });

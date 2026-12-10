@@ -101,6 +101,9 @@ describe('inline authoritative formula content', () => {
     const span = associations[1].opaque!;
     expect(opaqueFormulaText(template.slice(span.start, span.end))[0].text).toBe('@Missing!A[1]:B[2]');
     expect(modelFormulaAssociations(template, declaration.replace('+"', '*"'))).toBeUndefined();
+    expect(modelFormulaAssociations(template, declaration.replace('+@Missing', '*@Missing'))).toBeUndefined();
+    expect(modelFormulaAssociations(template, declaration.replace('@Missing', '@New'))).toBeUndefined();
+    expect(modelFormulaAssociations(template, declaration.replace('Missing', 'MissingSheetRenamedToALongerName'))).toBeUndefined();
   });
 
   it('projects only edited opaque references while retaining canonical tokens and literals', () => {
@@ -127,4 +130,12 @@ describe('inline authoritative formula content', () => {
     const instance = instantiateStoredModelFormula(template, workbook, 1, declaration, sheet.id);
     expect(display(instance)).toBe('=@A[2]+@Missing!A[1]');
   });
+});
+
+it('preserves literal escaped double quotes and converts only the neighboring live reference', () => {
+  const raw = '="source ""@Outside!A[2]"" (unavailable)"+@B[1]';
+  const stored = prepareUserFormula(raw, workbook, sheet.id);
+  expect(stored).toContain('"source ""@Outside!A[2]"" (unavailable)"');
+  expect(projectStoredFormula(stored, workbook, sheet.id).text).toBe(raw);
+  expect(analyzeStoredFormula(stored, workbook, sheet.id).references).toHaveLength(1);
 });

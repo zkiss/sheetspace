@@ -1,6 +1,6 @@
 import { act, render } from '@testing-library/react';
-import { useRef, useState, type MutableRefObject } from 'react';
-import { vi } from 'vitest';
+import { useRef, useState, type RefObject } from 'react';
+import { vi, type Mock } from 'vitest';
 import { FormulaEditorPanel } from '@application/react/FormulaEditorPanel';
 import { useWorkbookController } from '@application/react/useWorkbookController';
 import { sheetDocument, workbookWithLegacyFormulaFixtures } from '@test-support/workbookFactories';
@@ -8,6 +8,7 @@ import { testRect, virtualGridGeometry } from '@test-support/domGeometry';
 import { projectGridAxes } from '@grid/gridAxisProjection';
 import { createSheetGridAxisMetrics } from '@grid/gridAxisMetrics';
 import { SheetGrid } from '@grid/SheetGrid';
+import type { SheetGridProps } from '@grid/SheetGridProps';
 import { SheetFrame } from '@workspace/SheetFrame';
 import { SheetOverview } from '@workspace/SheetOverview';
 import { WorkspaceSurface } from '@workspace/WorkspaceSurface';
@@ -168,14 +169,14 @@ type CompositionApi = {
 type CompositionProps = {
   apiClient?: Parameters<typeof useWorkbookController>[0]['apiClient'];
   formulaResults?: FormulaEvaluationSnapshot;
-  harnessRef: MutableRefObject<CompositionApi | null>;
+  harnessRef: RefObject<CompositionApi | null>;
   initialWorkbook: Workbook;
   onFeedback?: (message: string) => void;
   spies: {
-    clear: ReturnType<typeof vi.fn>;
-    navigate: ReturnType<typeof vi.fn>;
-    select: ReturnType<typeof vi.fn>;
-    startEditing: ReturnType<typeof vi.fn>;
+    clear: Mock<SheetGridProps['cellInteraction']['clear']>;
+    navigate: Mock<SheetGridProps['cellInteraction']['navigate']>;
+    select: Mock<SheetGridProps['cellInteraction']['select']>;
+    startEditing: Mock<SheetGridProps['cellInteraction']['startEditing']>;
   };
   sourceId?: string;
   viewportScale?: number;

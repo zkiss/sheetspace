@@ -18,9 +18,9 @@ export function useWorkspaceNavigationHistory({ onRestoreSelection, onUnavailabl
 }) {
   const scrollContainers = useRef(new Map<string, HTMLElement>());
   const pendingScroll = useRef(new Map<string, { generation: number; left: number; top: number }>());
-  const destinationSheetId = useRef<string>();
+  const destinationSheetId = useRef<string>(undefined);
   const [, setActiveNavigationGeneration] = useState(0);
-  const activeRestore = useRef<{ generation: number; operation: NavigationOperation; cancelViewport: () => void; onRetire?: () => void; retired: boolean; finished: boolean; viewportSettled: boolean; requiredGridSettled: boolean; staged: boolean; requiredSheetId?: string; destinationSheetId?: string; navigationTarget?: ReferenceNavigationTarget }>();
+  const activeRestore = useRef<{ generation: number; operation: NavigationOperation; cancelViewport: () => void; onRetire?: () => void; retired: boolean; finished: boolean; viewportSettled: boolean; requiredGridSettled: boolean; staged: boolean; requiredSheetId?: string; destinationSheetId?: string; navigationTarget?: ReferenceNavigationTarget }>(undefined);
   const activateNavigationSelection = useCallback((sheetId: string | undefined) => {
     if (!sheetId) return;
     // A dialog or editor opened after the jump owns focus until the user leaves it.

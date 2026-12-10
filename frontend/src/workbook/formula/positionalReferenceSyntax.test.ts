@@ -135,3 +135,34 @@ describe('positional canonical endpoint contract', () => {
     expect(prepareUserFormula(raw, workbook, sheet.id)).not.toContain(`[${sheet.content.rows[1]}]`);
   });
 });
+
+describe('invalid position and stored reference boundaries', () => {
+  it.each([
+    ['=@A[1]:%B[0]', false],
+    ['=@%A[1]suffix', false],
+    ['=@%ZZZZZZZZZZZZZZ[1]', false],
+    ['=@ZZZZZZZZZZZZZZ[1]', false],
+    ["=@Owner's!A[1]", false],
+    ['=@A[1]:A_1', false],
+    ['=1>=', false],
+    ['=~{xyz}', true],
+    ['=@~1~0061[0062]', true],
+    ['=@col-id[#9007199254740992]', true],
+    ['=@col-id[#1]:~1~0062', true],
+  ])('rejects %s rather than accepting an incomplete reference', (raw, stored) => {
+    const syntax = parseFormulaSyntax(raw, { stored });
+    expect(syntax.result).toEqual({ kind: 'error', raw, error: '#PARSE!' });
+  });
+
+  it('does not reinterpret a named end column as an A1 endpoint', () => {
+    const raw = '=@A[#1]:B';
+    const syntax = parseUserFormulaSyntax(raw, (_sheet, name) => name === 'B');
+    expect(syntax.result).toEqual({ kind: 'error', raw, error: '#PARSE!' });
+    expect(parseUserFormulaSyntax(raw).result).toMatchObject({ kind: 'formula', expression: { kind: 'row-reference' } });
+  });
+
+  it('treats indexed function parameters as references, not parameter reads', () => {
+    const syntax = parseFormulaSyntax('=@A[1]+@A', { parameters: ['A'] });
+    expect(syntax.result).toMatchObject({ kind: 'formula', expression: { left: { kind: 'cell' }, right: { kind: 'parameter', name: 'A' } } });
+  });
+});

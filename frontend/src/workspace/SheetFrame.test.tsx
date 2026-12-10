@@ -34,7 +34,7 @@ describe('SheetFrame compact shell', () => {
     const interactions = props();
     const actions = { start: vi.fn(), pan: vi.fn(), zoom: vi.fn(), closeMenu: vi.fn(), clearSelection: vi.fn() };
     const parentWheel = vi.fn();
-    let scrollRef: RefObject<HTMLDivElement>;
+    let scrollRef: RefObject<HTMLDivElement | null>;
     function Harness() {
       const surface = useRef<HTMLElement>(null);
       useWorkspaceGestures(surface, actions);

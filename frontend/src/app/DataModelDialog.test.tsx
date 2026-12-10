@@ -1,4 +1,5 @@
 import { FormulaEditorPanel } from '@application/react/FormulaEditorPanel';
+import { testRect } from '@test-support/domGeometry';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -422,4 +423,84 @@ describe('DataModelDialog', () => {
     expect(screen.getByText('Invoice')).toBeInTheDocument();
     expect(screen.queryByText('Rejected edit')).not.toBeInTheDocument();
   });
+});
+
+it('does not send a second model mutation while saving and retries the unchanged draft after a rejection', async () => {
+  const save = deferred<{ ok: false; reason: 'persistence-failed' }>();
+  const onSave = vi.fn().mockReturnValueOnce(save.promise).mockReturnValueOnce({ ok: true, value: {} });
+  setup([savedModel], onSave);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  const form = screen.getByRole('form', { name: 'Edit data model' });
+  const name = within(form).getByLabelText('Model name');
+  fireEvent.change(name, { target: { value: 'Revised Invoice' } });
+  fireEvent.submit(form);
+  const saving = within(form).getByRole('status');
+  expect(saving).toHaveFocus();
+  expect(fireEvent.keyDown(saving, { key: 'Enter', ctrlKey: true })).toBe(false);
+  fireEvent.submit(form);
+  expect(onSave).toHaveBeenCalledOnce();
+
+  save.resolve({ ok: false, reason: 'persistence-failed' });
+  expect(await within(form).findByRole('alert')).toHaveTextContent(/could not be saved/i);
+  expect(name).toHaveValue('Revised Invoice');
+  fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(screen.queryByRole('form', { name: 'Edit data model' })).not.toBeInTheDocument());
+  expect(onSave).toHaveBeenCalledTimes(2);
+  expect(onSave.mock.calls[1]).toEqual(onSave.mock.calls[0]);
+});
+
+it('applies an expanded formula and preserves its property identity on save', async () => {
+  const { onSave } = setup([savedModel]);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  const form = screen.getByRole('form', { name: 'Edit data model' });
+  fireEvent.click(within(form).getByRole('button', { name: /@Amount/ }));
+  const input = within(form).getByLabelText('Property 2 formula');
+  fireEvent.keyDown(input, { key: 'F2' });
+  fireEvent.change(within(form).getByLabelText('Property 2 formula'), { target: { value: '=@Amount[1]*0.25' } });
+  fireEvent.click(within(form).getByRole('button', { name: 'Apply' }));
+  expect(within(form).getByRole('button', { name: /0\.25/ })).toBeVisible();
+  expect(onSave).not.toHaveBeenCalled();
+  fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+  expect(onSave.mock.calls[0][0].columns[1]).toMatchObject({ id: 'tax', formula: '=@Amount[1]*0.25' });
+});
+
+it('changes a calculated property to manual without changing its identity or saving the obsolete formula', async () => {
+  const { onSave } = setup([savedModel]);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  const form = screen.getByRole('form', { name: 'Edit data model' });
+  fireEvent.click(within(form).getByRole('button', { name: /@Amount/ }));
+  fireEvent.keyDown(within(form).getByLabelText('Property 2 formula'), { key: 'Enter' });
+  expect(within(form).getByRole('button', { name: /@Amount/ })).toBeVisible();
+  fireEvent.change(within(form).getByLabelText('Property 2 type'), { target: { value: 'int' } });
+  expect(within(form).queryByLabelText('Property 2 formula')).not.toBeInTheDocument();
+  fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+
+  await waitFor(() => expect(onSave).toHaveBeenCalledExactlyOnceWith({ ...savedModel, columns: [
+    savedModel.columns[0],
+    { id: 'tax', name: 'Tax', kind: 'manual', type: 'int' },
+  ] }, false));
+});
+
+it('previews a qualified named reference against its actual sheet without lending that value to a model template', () => {
+  const document = smallSheetDocument({ id: 'inputs', name: 'Inputs' });
+  const source = { ...document, columnNames: { [document.content.columns[0]]: 'Delivered units' } };
+  const workbook = workbookWithSheets([source]);
+  const formula = "=@Inputs!'Delivered units'[1]+@Amount[1]";
+  const model: DataModel = { ...savedModel, columns: [savedModel.columns[0], { id: 'tax', name: 'Tax', kind: 'calculated', type: 'float', formula }] };
+  render(<DataModelDialog formulaResults={{ inputs: { A1: { kind: 'number', value: 42, display: '42' } } }} models={[model]} onCancel={vi.fn()} onSave={vi.fn()} workbook={workbook} />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  fireEvent.click(screen.getByRole('button', { name: /Delivered units/ }));
+  const input = screen.getByRole('textbox', { name: 'Property 2 formula' });
+  for (const [index, [reference, expected]] of [["@Inputs!'Delivered units'[1]", '42'], ['@Amount[1]', 'Value requires a bound-row context.']].entries()) {
+    const token = screen.getByText(reference);
+    const rect = testRect({ left: 20 + index * 100, top: 20, width: 90, height: 22 });
+    token.getClientRects = () => [rect] as unknown as DOMRectList;
+    token.getBoundingClientRect = () => rect;
+    fireEvent.mouseMove(input, { clientX: rect.left + 10, clientY: rect.top + 10 });
+    expect(screen.getByText(expected)).toBeVisible();
+    fireEvent.mouseLeave(input);
+    expect(screen.queryByText(expected)).not.toBeInTheDocument();
+  }
 });

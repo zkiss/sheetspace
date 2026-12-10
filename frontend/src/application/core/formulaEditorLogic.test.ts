@@ -425,3 +425,30 @@ describe('formula editor logic', () => {
     expect(referenceIdentityColor(revenue)).not.toBe(referenceIdentityColor(cost));
   });
 });
+
+it.each([
+  "=@'Owner''s Cost'[1]",
+  "=@Budget!'Owner''s Cost'[1]",
+  "=@'Owner''s Cost'!A[1]",
+])('does not offer a replacement inside a doubled apostrophe in %s', (raw) => {
+  const cursor = raw.indexOf("''") + 1;
+  const settings = {
+    sheetNames: ["Owner's Cost"], propertyNames: ["Owner's Cost"], propertyNamesForSheet: () => ["Owner's Cost"],
+  };
+  expect(formulaCompletions(raw, { start: cursor, end: cursor }, settings)).toEqual([]);
+  const name = raw.indexOf('Cost') + 'Cost'.length;
+  expect(formulaCompletions(raw, { start: name, end: name }, settings)).toContainEqual(expect.objectContaining({ label: "Owner's Cost" }));
+});
+
+it('resumes function completion after an escaped apostrophe and operator inside a range endpoint', () => {
+  const raw = "=@Budget!Revenue[1]:'Owner''s + Cost'[2]+SU";
+  const completion = formulaCompletions(raw, { start: raw.length, end: raw.length }, { sheetNames: ['Budget'] })
+    .find(({ label }) => label === 'SUM');
+  expect(completion).toBeDefined();
+  expect(applyFormulaCompletion(raw, completion!)).toBe(raw.slice(0, -2) + 'SUM');
+});
+
+it('does not suggest functions at the end of an unterminated string literal', () => {
+  const raw = '="the text contains SU';
+  expect(formulaCompletions(raw, { start: raw.length, end: raw.length }, { sheetNames: [] })).toEqual([]);
+});

@@ -7,13 +7,13 @@ import { useWorkspaceController } from './useWorkspaceController';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
-function setup(transform = 'matrix(1.25, 0, 0, 1.25, -500, -200)') {
+function setup(transform = 'matrix(1.25, 0, 0, 1.25, -500, -200)', shouldRenderPanViewport?: () => boolean) {
   let controller: ReturnType<typeof useWorkspaceController>;
   let reveal: () => void;
   let restore: () => void;
   let finishMotion: () => void;
   function Harness() {
-    controller = useWorkspaceController({ onCreateSheet: vi.fn(), onClearSelection: vi.fn() });
+    controller = useWorkspaceController({ onCreateSheet: vi.fn(), onClearSelection: vi.fn(), shouldRenderPanViewport });
     const [moving, setMoving] = useState(false);
     reveal = () => {
       setMoving(true);
@@ -123,7 +123,7 @@ describe('interrupting displayed reference navigation motion', () => {
   });
 
   it('restores history viewports instantly when reduced motion is preferred', () => {
-    vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true } as MediaQueryList);
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
     const { finishMotion, plane, restore } = setup();
     act(() => finishMotion());
     act(() => restore());
@@ -245,4 +245,19 @@ describe('interrupting displayed reference navigation motion', () => {
       expect(state().viewport).toEqual({ ...destination, x: destination.x - 10, y: destination.y - 20 });
     },
   );
+});
+
+it.each([true, false])('paints a large pan independently of preview publication (%s)', (renderPreview) => {
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.push(callback); return frames.length; });
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  vi.stubGlobal('ResizeObserver', undefined);
+  const { surface, plane, state } = setup(undefined, () => renderPreview);
+  pointer(surface, 'pointerdown', 1);
+  pointer(surface, 'pointermove', 1, 300, 80);
+  act(() => frames[frames.length - 1]!(performance.now() + 110));
+  expect(plane.style.transform).toBe('translate(-300px, -200px) scale(1.25)');
+  expect(state().viewport).toEqual({ x: renderPreview ? -300 : -500, y: -200, scale: 1.25 });
+  pointer(surface, 'pointerup', 1, 300, 80);
+  expect(state().viewport).toEqual({ x: -300, y: -200, scale: 1.25 });
 });

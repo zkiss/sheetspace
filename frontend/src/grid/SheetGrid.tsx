@@ -51,6 +51,7 @@ export function SheetGrid({
   editorInteraction,
   editingCell,
   keyboardFocusRequest,
+  ownsKeyboardFocusRequest,
   onKeyboardFocusRequestConsumed,
   navigationHighlightCellKey,
   navigationHighlightRange,
@@ -99,8 +100,8 @@ export function SheetGrid({
   const focusTargetsRef = useRef(new Map<string, HTMLElement>());
   // Remember acknowledgements because virtualization can rerun a live request effect.
   const consumedKeyboardFocusRequestIds = useRef(new Set<number>());
-  const revealedHistoryIdentity = useRef<string>();
-  const revealedNavigationIdentity = useRef<number>();
+  const revealedHistoryIdentity = useRef<string>(undefined);
+  const revealedNavigationIdentity = useRef<number>(undefined);
   const gridRef = useRef<HTMLDivElement>(null);
   const completedGatherOwner = useRef<symbol | null>(null);
   const nextGridFocusRequestId = useRef(1);
@@ -214,6 +215,8 @@ export function SheetGrid({
   }, [focusIntent?.targetKey, navigationTargetKey]);
   useEffect(() => {
     if (!revealEnabled || !focusIntent || editingCell) return;
+    // Native focus can cancel the lease before changed props reach this effect.
+    if (focusIntent.requestId !== undefined && ownsKeyboardFocusRequest?.(focusIntent.requestId) === false) return;
     if (document.activeElement?.closest('form, [role="dialog"]')) return;
     const address = parseCellAddress(focusIntent.targetKey, sheet);
     if (!address) return;
@@ -222,14 +225,15 @@ export function SheetGrid({
     if (rowIndex !== undefined) rowVirtualizer.scrollToIndex(rowIndex, { align: 'auto' });
     if (columnIndex !== undefined) columnVirtualizer.scrollToIndex(columnIndex, { align: 'auto' });
     if (!focusIntentIsInWindow) gridRef.current?.focus({ preventScroll: true });
-  }, [revealEnabled, columns, editingCell, focusIntent, focusIntentIsInWindow, rowVirtualizer, columnVirtualizer, rows, sheet]);
+  }, [revealEnabled, columns, editingCell, focusIntent, ownsKeyboardFocusRequest, focusIntentIsInWindow, rowVirtualizer, columnVirtualizer, rows, sheet]);
   useEffect(() => {
     if (!revealEnabled || !focusIntent || editingCell || !focusIntentIsInWindow) return;
     if (document.activeElement?.closest('form, [role="dialog"]')) return;
     // A newer application request supersedes this effect before it can move DOM
     // focus or acknowledge the old request. Grid-entry intents are local and do
     // not have an application request ID to compare.
-    if (focusIntent.requestId !== undefined && keyboardFocusRequest?.id !== focusIntent.requestId) return;
+    if (focusIntent.requestId !== undefined
+      && (keyboardFocusRequest?.id !== focusIntent.requestId || ownsKeyboardFocusRequest?.(focusIntent.requestId) === false)) return;
     const registeredTarget = focusTargetsRef.current.get(focusIntent.targetKey);
     if (!registeredTarget) return;
     const completedIntent = focusIntent;
@@ -251,7 +255,7 @@ export function SheetGrid({
       consumedKeyboardFocusRequestIds.current.add(completedIntent.requestId);
       onKeyboardFocusRequestConsumed(completedIntent.requestId);
     }
-  }, [revealEnabled, editingCell, focusIntent, focusIntentIsInWindow, keyboardFocusRequest?.id, onKeyboardFocusRequestConsumed, scrollContainerRef, virtualColumns, virtualRows]);
+  }, [revealEnabled, editingCell, focusIntent, focusIntentIsInWindow, keyboardFocusRequest?.id, onKeyboardFocusRequestConsumed, ownsKeyboardFocusRequest, scrollContainerRef, virtualColumns, virtualRows]);
   const revealedActiveCell = useRef<string | null>(null);
   useEffect(() => {
     if (!activeAddress) { revealedActiveCell.current = null; return; }

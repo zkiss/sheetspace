@@ -20,7 +20,7 @@ type GridPointerSelectionOptions = {
   onAxisPress?: (event: PointerEvent<HTMLDivElement>, axis: 'row' | 'column', id: string) => boolean;
   rowMetrics: GridAxisMetrics;
   rows: GridAxisProjection['rows'];
-  scrollContainerRef: RefObject<HTMLElement>;
+  scrollContainerRef: RefObject<HTMLElement | null>;
   selection?: CellSelection | null;
   selectionOwner?: symbol | null;
   sheet: SheetTabularProjection;

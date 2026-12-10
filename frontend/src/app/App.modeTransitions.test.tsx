@@ -303,6 +303,8 @@ describe('App rendering-mode transitions', () => {
     const header = within(frame).getByTestId('sheet-frame-header');
 
     fireEvent.pointerDown(header, { button: 0, clientX: 100, clientY: 100 });
+    // Isolate the gesture pin from the independently retained keyboard-focus pin.
+    act(() => { screen.getByRole('button', { name: 'New sheet' }).focus(); });
     act(() => { geometry.resize({ width: 0, height: 0 }); });
     expect(screen.getByRole('article', { name: 'Sheet Inputs' })).toBeInTheDocument();
 

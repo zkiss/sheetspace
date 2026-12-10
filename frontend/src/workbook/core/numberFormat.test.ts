@@ -120,3 +120,16 @@ describe('number format policy', () => {
     expect(validFormatWrites(content, [{ scope: 'row', targetId: 'row-a', properties: { fontWeight: 'normal', horizontalAlignment: 'general', textColor: 'automatic', fillColor: 'none' } }])).toBe(true);
   });
 });
+
+it('refuses malformed imported format entries instead of accepting partial writes', () => {
+  const content = { rows: ['row'], columns: ['column'] };
+  for (const write of [
+    null,
+    { scope: 'sheet', targetId: 'row', properties: { numberFormat: { kind: 'general' } } },
+    { scope: 'row', targetId: 2, properties: { numberFormat: { kind: 'general' } } },
+    { scope: 'row', targetId: 'row', properties: null },
+    { scope: 'row', targetId: 'row', properties: { numberFormat: { kind: 'money' } } },
+  ]) {
+    expect(validFormatWrites(content, [write as Parameters<typeof validFormatWrites>[1][number]])).toBe(false);
+  }
+});

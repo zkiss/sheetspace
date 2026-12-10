@@ -21,24 +21,25 @@ function setup(axis: 'rows' | 'columns' = 'rows', allowColumnGather = true, long
   const sheet = long ? { ...original, rows: Array.from({ length: 30 }, (_, i) => `row-${i}`), columns: Array.from({ length: 30 }, (_, i) => `column-${i}`) } : original;
   const ref = createRef<HTMLDivElement>();
   const gather = vi.fn(); const select = vi.fn(); const activity = vi.fn();
+  const settle = vi.fn(); const focus = vi.fn();
   const anchor = cellTargetAt(sheet, 'A1')!;
   const members = sheet[axis];
   const selection = cellSelection ? { mode: 'cells' as const, anchor, extent: anchor } : { mode: axis, anchor, extent: anchor, members: memberCount ? members.slice(0, memberCount) : [members[0], members[2]] };
-  const view = (changes: { activeSheetId?: string; interactionsEnabled?: boolean; allowColumnGather?: boolean; modelId?: string; selectionOwner?: symbol; sheet?: typeof sheet; projectionChange?: 'rows' | 'columns' } = {}) => {
+  const view = (changes: { activeSheetId?: string; interactionsEnabled?: boolean; allowColumnGather?: boolean; modelId?: string; selectionOwner?: symbol; sheet?: typeof sheet; selection?: typeof selection; projectionChange?: 'rows' | 'columns' } = {}) => {
     const currentSheet = changes.sheet ?? sheet;
     const slots = changes.projectionChange ? { rows: changes.projectionChange === 'rows' ? [{ kind: 'creating' as const, operationId: 'new', boundary: 1 }] : [], columns: changes.projectionChange === 'columns' ? [{ kind: 'creating' as const, operationId: 'new', boundary: 1 }] : [] } : special ? { rows: [{ kind: 'creating' as const, operationId: 'pending-row', boundary: 30 }], columns: [{ kind: 'creating' as const, operationId: 'pending-column', boundary: 30 }] } : undefined;
     return <div ref={ref}><SheetGrid activeCellKey="A1" activeSheetId={changes.activeSheetId ?? sheet.id} axisProjection={projectGridAxes(currentSheet, slots)}
     presentation={special ? { rowHeights: { [mixed ? 'row-2' : 'row-1']: 50 }, columnWidths: { [mixed ? 'column-2' : 'column-1']: 160 } } : undefined}
-    cellInteraction={{ clear: vi.fn(), navigate: vi.fn(), select: vi.fn(), startEditing: vi.fn() }}
+    cellInteraction={{ clear: vi.fn(), navigate: vi.fn(), select: vi.fn(), startEditing: vi.fn(), settleSelectionGesture: settle, focusSelection: focus }}
     editingCell={null} editorInteraction={{ FormulaEditor: FormulaEditorPanel, cancel: vi.fn(), commit: vi.fn(), commitAndNavigate: vi.fn(), updateValue: vi.fn() }}
     formulaResults={{}} keyboardFocusRequest={null} onKeyboardFocusRequestConsumed={vi.fn()} navigationHighlightCellKey={null}
-    logicalSelection={selection} selectionOwner={changes.selectionOwner} interactionsEnabled={changes.interactionsEnabled}
+    logicalSelection={changes.selection ?? selection} selectionOwner={changes.selectionOwner} interactionsEnabled={changes.interactionsEnabled}
     onSelectAxis={select} onGatherAxis={gather} allowColumnGather={changes.allowColumnGather ?? allowColumnGather} modelId={changes.modelId}
     onPointerInteractionChange={activity} scrollContainerRef={ref} sheet={currentSheet} /></div>;
   };
   const rendered = render(view());
   virtualGridGeometry(ref.current!, { width: 400, height: 160 });
-  return { sheet, gather, select, activity, container: ref.current!, grid: screen.getByTestId('sheet-grid'), rerender: (changes: Parameters<typeof view>[0]) => rendered.rerender(view(changes)), unmount: rendered.unmount };
+  return { sheet, gather, select, settle, focus, activity, container: ref.current!, grid: screen.getByTestId('sheet-grid'), rerender: (changes: Parameters<typeof view>[0]) => rendered.rerender(view(changes)), unmount: rendered.unmount };
 }
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); delete (document as Partial<Document>).elementFromPoint; });
 describe('header gather controls', () => {
@@ -224,6 +225,30 @@ describe('header gather controls', () => {
     expect(select).toHaveBeenCalledWith('rows', expect.objectContaining({ cell: expect.objectContaining({ rowId: sheet.rows[1] }) }), false, expect.objectContaining({ start: true }));
     pointer(grid, 'pointermove', 20, 100); pointer(grid, 'pointerup', 20, 100);
     expect(gather).toHaveBeenCalledWith('row', [sheet.rows[1]], 3);
+  });
+  it.each(['accepted', 'pending', 'taken over'] as const)('honors the selection owner when the gather handoff is %s', (handoff) => {
+    const { sheet, gather, select, settle, focus, grid, rerender } = setup();
+    const previousOwner = Symbol('previous');
+    rerender({ activeSheetId: 'another-sheet', selectionOwner: previousOwner });
+    pointer(screen.getAllByRole('rowheader')[1], 'pointerdown', 20, 60);
+    const [, target, , { owner }] = select.mock.lastCall!;
+    expect(target.cell.rowId).toBe(sheet.rows[1]);
+
+    if (handoff !== 'pending') {
+      rerender({ activeSheetId: sheet.id, selectionOwner: handoff === 'accepted' ? owner : Symbol('other action'),
+        selection: { mode: 'rows', anchor: target, extent: target, members: [sheet.rows[1]] } });
+    }
+    pointer(grid, 'pointermove', 20, 100);
+    pointer(grid, 'pointerup', 20, 100);
+    if (handoff === 'accepted') {
+      expect(gather).toHaveBeenCalledExactlyOnceWith('row', [sheet.rows[1]], 3);
+      expect(focus).toHaveBeenCalledExactlyOnceWith(target);
+    } else {
+      expect(gather).not.toHaveBeenCalled();
+      expect(focus).not.toHaveBeenCalled();
+    }
+    expect(settle).toHaveBeenCalledExactlyOnceWith(owner);
+    expect(screen.queryByTestId('axis-gather-line')).not.toBeInTheDocument();
   });
   it('rejects invalid destinations and pointer cancellation', () => {
     const { gather, grid } = setup();

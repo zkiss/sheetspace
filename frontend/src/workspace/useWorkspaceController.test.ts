@@ -182,3 +182,21 @@ describe('useWorkspaceController', () => {
   });
 
 });
+
+it('keeps the creation cascade after attempts to zoom beyond the maximum scale', () => {
+  vi.useFakeTimers();
+  const onCreateSheet = vi.fn();
+  const { result } = renderHook(() => useWorkspaceController({ onCreateSheet, onClearSelection: vi.fn() }));
+  result.current.workspaceSurfaceRef.current = workspaceElement(1000, 800);
+  act(() => result.current.zoomWorkspace(8));
+  act(() => result.current.createSheetAtViewportCenter());
+  const [first, , , confirm] = onCreateSheet.mock.calls[0];
+  act(confirm);
+  act(() => result.current.zoomWorkspace(10));
+  act(() => result.current.zoomWorkspaceBy(2));
+  act(() => vi.advanceTimersByTime(150));
+  act(() => result.current.createSheetAtViewportCenter());
+
+  expect(result.current.viewport.scale).toBe(8);
+  expect(onCreateSheet.mock.calls[1][0]).not.toEqual(first);
+});

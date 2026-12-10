@@ -17,7 +17,7 @@ export function SheetGridHeaders({
   resize,
 }: {
   resize?: ReturnType<typeof useAxisResize>;
-  columnHeaderRef: RefObject<HTMLDivElement>;
+  columnHeaderRef: RefObject<HTMLDivElement | null>;
   columns: readonly GridAxisEntry<ColumnId>[];
   columnLabels?: ReadonlyMap<ColumnId, string>;
   sorting?: readonly SortCriterion[];

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { cellRawContent } from '@workbook/read/queries';
 import { commitCellRawContent } from '@workbook/mutations/operations';
-import { formulaRawForDisplay, formulaRawForStorage } from '@workbook/formula/reference';
+import { copyCanonicalFormula, formatCanonicalFormulaEndpoint, formulaRawForDisplay, formulaRawForStorage, workbookFormulaReferenceResolver } from '@workbook/formula/reference';
+import { cellIdentityAt } from '@workbook/core/cellIdentity';
 
 describe('workbook formula storage and display boundary', () => {
   it('canonicalizes every anchor and preserves qualification and formatting', () => {
@@ -67,4 +68,27 @@ describe('workbook formula storage and display boundary', () => {
     expect(formulaRawForDisplay(stored!, committed, current.id))
       .toBe("=SUM(@'Sales Q1'!A[1]:B[2], @A[2])");
   });
+});
+
+it('reports removed coordinates during copy instead of silently switching to current labels', () => {
+  const sheet = sheetDocument({ id: 'sheet', name: 'Sheet', rowCount: 3, columnCount: 3 });
+  const workbook = workbookWithSheets([sheet]);
+  const moved = { ...sheet, content: { ...sheet.content, columns: sheet.content.columns.slice(0, 2) } };
+  const copyAfterRemoval = workbookFormulaReferenceResolver(workbookWithSheets([moved]), sheet.id);
+  const start = cellIdentityAt(sheet.content, 'A1')!;
+  const target = cellIdentityAt(sheet.content, 'B1')!;
+  const stable = formulaRawForStorage('=@C[1]', workbook, sheet.id);
+  const positional = formatCanonicalFormulaEndpoint({ columnId: sheet.content.columns[2]!, rowIndex: 0 }, { column: false, row: false });
+  for (const stored of [stable, `=@${positional}`]) {
+    expect(copyCanonicalFormula(stored, start, target, copyAfterRemoval, {}, { stored: true })).toEqual({ ok: false, reason: 'unresolved-coordinate' });
+  }
+});
+
+it('copies an anchored open range relative to its new start row', () => {
+  const sheet = sheetDocument({ id: 'sheet', name: 'Sheet', rowCount: 4, columnCount: 4 });
+  const workbook = workbookWithSheets([sheet]);
+  const resolver = workbookFormulaReferenceResolver(workbook, sheet.id);
+  const formula = formulaRawForStorage('=SUM(@$A[$2]:B)', workbook, sheet.id);
+  const copied = copyCanonicalFormula(formula, cellIdentityAt(sheet.content, 'A1')!, cellIdentityAt(sheet.content, 'B2')!, resolver);
+  expect(copied.ok && formulaRawForDisplay(copied.raw, workbook, sheet.id)).toBe('=SUM(@$A[$2]:C)');
 });

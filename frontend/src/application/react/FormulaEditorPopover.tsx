@@ -1,11 +1,11 @@
-import { useLayoutEffect, useRef, useState, type ReactNode, type MutableRefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { BodyPortal } from '@shared/ui/BodyPortal';
 
 export function FormulaEditorPopover({ anchor, children, className, scrollRef }: {
   anchor: () => { left: number; top: number; bottom: number } | undefined;
   children: ReactNode;
   className: string;
-  scrollRef?: MutableRefObject<HTMLDivElement | null>;
+  scrollRef?: RefObject<HTMLDivElement | null>;
 }) {
   const element = useRef<HTMLDivElement | null>(null);
   const [position, setPosition] = useState({ left: 0, top: 0, maxHeight: 0, ready: false });

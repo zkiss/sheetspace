@@ -53,7 +53,7 @@ export function SheetFrame({
   rowCount,
   viewportScale,
 }: {
-  children: (scrollContainerRef: RefObject<HTMLDivElement>) => ReactNode;
+  children: (scrollContainerRef: RefObject<HTMLDivElement | null>) => ReactNode;
   columnCount: number;
   frame: SheetFrameProjection;
   modelName?: string;

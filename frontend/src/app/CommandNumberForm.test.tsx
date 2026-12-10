@@ -23,3 +23,25 @@ describe('command number form', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
+
+it('accepts signed fractional frame positions and names only the constraint that exists', () => {
+  const apply = vi.fn();
+  render(<CommandNumberForm fields={[
+    { label: 'X position', value: 0 },
+    { label: 'Width', value: 48, min: 24 },
+    { label: 'Zoom', value: 1, max: 8 },
+  ]} onApply={apply} />);
+  const applyButton = screen.getByRole('button', { name: 'Apply' });
+  fireEvent.change(screen.getByLabelText('X position'), { target: { value: '-37.25' } });
+  fireEvent.change(screen.getByLabelText('Width'), { target: { value: '20' } });
+  fireEvent.click(applyButton);
+  expect(screen.getByRole('alert')).toHaveTextContent(/^Enter a valid number for Width, at least 24\.$/);
+  fireEvent.change(screen.getByLabelText('Width'), { target: { value: '40.5' } });
+  fireEvent.change(screen.getByLabelText('Zoom'), { target: { value: '9' } });
+  fireEvent.click(applyButton);
+  expect(screen.getByRole('alert')).toHaveTextContent(/^Enter a valid number for Zoom, at most 8\.$/);
+  expect(apply).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Zoom'), { target: { value: '4' } });
+  fireEvent.click(applyButton);
+  expect(apply).toHaveBeenCalledExactlyOnceWith([-37.25, 40.5, 4]);
+});

@@ -89,3 +89,9 @@ describe('model formula type inference', () => {
     expect(inferModelFormulaType('=@A[1]:B[2]', columns)).toBeUndefined();
   });
 });
+
+it('distinguishes signed integer precision from dynamic numeric expressions when inferring rounded types', () => {
+  expect(inferModelFormulaType('=ROUND(42.7,+0)', columns)).toBe('int');
+  expect(inferModelFormulaType('=ROUND(42.7,+2)', columns)).toBe('float');
+  expect(inferModelFormulaType('=ROUND(42.7,-@Quantity[1])', columns)).toBe('float');
+});

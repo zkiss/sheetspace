@@ -20,7 +20,7 @@ it('tracks transform-only position and size without React commits or duplicate r
     disconnect = disconnect;
   });
   const anchor = { current: document.createElement('div') };
-  const measure = vi.spyOn(anchor.current, 'getBoundingClientRect').mockReturnValue(new DOMRect(40, 60, 90, 26));
+  const measure = vi.spyOn(anchor.current, 'getBoundingClientRect').mockReturnValue(new DOMRect(40, 60, 220, 26));
   const interaction = { FormulaEditor: FormulaEditorPanel, cancel: vi.fn(), commit: vi.fn(), commitAndNavigate: vi.fn(), updateValue: vi.fn() };
   let commits = 0;
   const component = (draft: string) => <Profiler id="editor" onRender={() => commits++}>
@@ -41,10 +41,10 @@ it('tracks transform-only position and size without React commits or duplicate r
   expect(commits).toBe(0);
   measure.mockClear();
   for (let frame = 1; frame <= 5; frame++) {
-    measure.mockReturnValue(new DOMRect(40 + frame * 10, 60 + frame * 10, 90 + frame * 10, 26 + frame));
+    measure.mockReturnValue(new DOMRect(40 + frame * 10, 60 + frame * 10, 220 + frame * 10, 26 + frame));
     step();
     expect(panel).toHaveStyle({ left: `${40 + frame * 10}px`, top: `${60 + frame * 10}px` });
-    expect(panel.style.width).toContain(`${90 + frame * 10}px`);
+    expect(panel.style.width).toContain(`${220 + frame * 10}px`);
   }
   expect(measure).toHaveBeenCalledTimes(5);
   expect(commits).toBe(0);
@@ -71,15 +71,15 @@ it('tracks transform-only position and size without React commits or duplicate r
 
 it('clamps a growing validation panel and reclamps when the viewport shrinks', () => {
   let panelHeight = 100;
-  const original = HTMLElement.prototype.getBoundingClientRect;
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+  const original = Element.prototype.getBoundingClientRect;
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     return this.classList.contains('sheet-grid-cell-formula-editor')
       ? new DOMRect(0, 0, 200, panelHeight) : original.call(this);
   });
   vi.stubGlobal('innerWidth', 320);
   vi.stubGlobal('innerHeight', 400);
   const anchor = { current: document.createElement('div') };
-  vi.spyOn(anchor.current, 'getBoundingClientRect').mockReturnValue(new DOMRect(250, 370, 60, 24));
+  anchor.current.getBoundingClientRect = () => new DOMRect(250, 370, 60, 24);
   const interaction = { FormulaEditor: FormulaEditorPanel, cancel: vi.fn(), commit: vi.fn(), commitAndNavigate: vi.fn(), updateValue: vi.fn() };
   const component = (validationMessage?: string) => <SheetGridCellEditor anchor={anchor} cellKey="A1" sheetName="Inputs"
     interaction={interaction} editingCell={{ target: { sheetId: 'inputs', cell: { rowId: 'r1', columnId: 'c1' } },

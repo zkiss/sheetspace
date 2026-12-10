@@ -106,7 +106,7 @@ export function NavigationPalette({ commands, onClose, rowPicker, panel }: {
           <button className="navigation-command" disabled={Boolean(command.unavailable)} onClick={() => command.run()} onMouseEnter={() => { if (!command.unavailable) setIndex(commandIndex); }} type="button">
             <span className="navigation-command-text"><span className="navigation-command-label">{command.label}</span>
               {command.unavailable ? <small className="navigation-command-reason">{command.unavailable}</small> : null}</span>
-            {command.shortcut ? <kbd className="navigation-command-shortcut">{command.shortcut}</kbd> : null}
+            {command.shortcut ? <>{' '}<kbd className="navigation-command-shortcut">{command.shortcut}</kbd></> : null}
           </button>
         </li>)}
       </ul>}

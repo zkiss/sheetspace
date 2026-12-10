@@ -6,7 +6,7 @@ import type { NavigationStages } from './navigationStageCoordinator';
 export function useNavigationStageCoordinator(stages: NavigationStages) {
   const latest = useRef(stages);
   latest.current = stages;
-  const coordinator = useRef<ReturnType<typeof createNavigationStageCoordinator>>();
+  const coordinator = useRef<ReturnType<typeof createNavigationStageCoordinator>>(undefined);
   if (!coordinator.current) coordinator.current = createNavigationStageCoordinator();
   const owner = coordinator.current;
 

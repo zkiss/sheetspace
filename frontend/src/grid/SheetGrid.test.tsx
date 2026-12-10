@@ -109,14 +109,14 @@ describe('SheetGrid appearance rendering', () => {
     const b1 = screen.getByRole('cell', { name: 'Appearance grid B1 empty cell' });
     const a2 = screen.getByRole('cell', { name: 'Appearance grid A2 empty cell' });
     expect(a1).toHaveAttribute('aria-selected', 'true');
-    expect(a1).toHaveStyle({ backgroundColor: '#ffffff', color: '#112233', fontWeight: 'normal', textAlign: 'right' });
-    expect(b1).toHaveStyle({ color: '#112233', fontWeight: 'bold', textAlign: 'left' });
-    expect(a2).toHaveStyle({ backgroundColor: '#445566' });
+    expect(a1).toHaveStyle({ 'background-color': '#ffffff', color: '#112233', 'font-weight': '400', 'text-align': 'right' });
+    expect(b1).toHaveStyle({ color: '#112233', 'font-weight': '700', 'text-align': 'left' });
+    expect(a2).toHaveStyle({ 'background-color': '#445566' });
 
     view.unmount();
     renderGrid();
     expect(screen.getByRole('cell', { name: 'Appearance grid A1 empty cell' }))
-      .toHaveStyle({ backgroundColor: '#ffffff', color: '#112233', fontWeight: 'normal', textAlign: 'right' });
+      .toHaveStyle({ 'background-color': '#ffffff', color: '#112233', 'font-weight': '400', 'text-align': 'right' });
   });
 });
 

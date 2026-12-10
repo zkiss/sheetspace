@@ -53,7 +53,7 @@ function stubPaintedGeometry(...frames: HTMLElement[]) {
   }
 }
 
-async function reachExtractionRetire(clock: ExtractionClock, { maximised, saveGate, row = false }: { maximised: boolean; saveGate?: Promise<void>; row?: boolean }): Promise<ExtractionState> {
+async function reachExtractionRetire(clock: ExtractionClock, { maximised, saveGate, row = false, beforeRequest }: { maximised: boolean; saveGate?: Promise<void>; row?: boolean; beforeRequest?: (source: HTMLElement) => void }): Promise<ExtractionState> {
   const realController = workbookController.useWorkbookController;
   let controller!: ExtractionState['controller'];
   vi.spyOn(workbookController, 'useWorkbookController').mockImplementation((options) => { controller = realController(options); return controller; });
@@ -74,6 +74,7 @@ async function reachExtractionRetire(clock: ExtractionClock, { maximised, saveGa
     fireEvent.click(document.querySelector<HTMLButtonElement>('.sheet-frame-active .sheet-frame-maximise')!, { detail: 1 });
     clock.runFrames(clock.now() + 400);
   }
+  beforeRequest?.(source);
   fireEvent.click(screen.getByRole('button', { name: 'Command palette' }));
   fireEvent.click(screen.getByRole('button', { name: /Extract to new sheet/ }));
   const target = screen.getByRole('article', { name: 'Sheet Sheet 1' });
@@ -232,4 +233,66 @@ it('keeps a successor presentation when the aborted restore publishes stale comp
   expect(target).toHaveAttribute('data-presented');
   expect(target.getAttribute('style')).toBe(successorStyle);
   expect(target).toHaveAttribute('data-position-x', '410');
+});
+
+it.each(['palette', 'model dialog'] as const)('keeps the %s focused when a saved extraction finishes in the background', async (surfaceName) => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
+  const clock = useExtractionClock();
+  const save = deferred<void>();
+  const { target } = await reachExtractionRetire(clock, { maximised: false, saveGate: save.promise });
+  clock.runFrames(clock.now() + 120);
+  clock.runFrames(clock.now() + 250);
+  expect(target).not.toHaveAttribute('data-presented');
+
+  fireEvent.click(screen.getByRole('button', { name: surfaceName === 'palette' ? 'Command palette' : 'Data models' }));
+  const dialog = screen.getByRole('dialog');
+  const owner = document.activeElement;
+  expect(dialog).toContainElement(owner as HTMLElement);
+  await act(async () => { save.resolve(); await save.promise; });
+  expect(owner).toHaveFocus();
+  expect(within(target).getByRole('cell', { name: 'Sheet 1 A1 empty cell' })).not.toHaveAttribute('aria-selected', 'true');
+});
+
+it('settles a failed extraction back to its still-owned source cell', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
+  const clock = useExtractionClock();
+  const save = deferred<void>();
+  const { source, target } = await reachExtractionRetire(clock, { maximised: false, saveGate: save.promise });
+  const sourceCell = within(source).getByRole('cell', { name: 'Inputs A1 empty cell' });
+  await act(async () => { save.reject(new Error('save failed')); await save.promise.catch(() => {}); });
+  clock.runFrames(clock.now() + 500);
+  expect(target).not.toBeInTheDocument();
+  expect(sourceCell).toHaveAttribute('aria-selected', 'true');
+  expect(sourceCell).toHaveFocus();
+  expect(screen.getByRole('alert')).toHaveTextContent('extract');
+});
+
+function cutCell(cell: HTMLElement) {
+  const setData = vi.fn();
+  fireEvent.cut(cell, { clipboardData: { setData } });
+  expect(setData).toHaveBeenCalledWith('application/x-sheetspace-clipboard', expect.stringMatching(/^sheetspace:/));
+  expect(cell).toHaveAttribute('data-pending-cut', 'true');
+}
+
+it.each(['original cut', 'newer cut'] as const)('settles extraction without clearing clipboard work it does not own (%s)', async (ownership) => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
+  const clock = useExtractionClock();
+  const save = deferred<void>();
+  const { source, target } = await reachExtractionRetire(clock, { maximised: false, saveGate: save.promise, beforeRequest: (frame) => {
+    cutCell(within(frame).getByRole('cell', { name: 'Inputs A1 empty cell' }));
+  } });
+  const initial = within(source).getByRole('cell', { name: 'Inputs A1 empty cell' });
+  const later = within(source).getByRole('cell', { name: 'Inputs B1 empty cell' });
+  expect(initial).toHaveAttribute('data-pending-cut', 'true');
+  if (ownership === 'newer cut') {
+    fireEvent.click(later);
+    cutCell(later);
+  }
+
+  await act(async () => { save.resolve(); await save.promise; });
+  clock.runFrames(clock.now() + 120);
+  clock.runFrames(clock.now() + 250);
+  expect(target).not.toHaveAttribute('data-presented');
+  expect(initial).not.toHaveAttribute('data-pending-cut');
+  expect(later.hasAttribute('data-pending-cut')).toBe(ownership === 'newer cut');
 });

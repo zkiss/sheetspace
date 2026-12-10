@@ -78,3 +78,16 @@ it('uses rebound navigation for entry cells without converting foreign modifiers
     expect(screen.getByRole('cell', { name: 'Calculated calculated' })).toHaveFocus();
   } finally { Object.assign(keymap, { 'grid-right': original }); }
 });
+
+it('keeps ordinary Down within the bottom entry row instead of moving the outer grid', () => {
+  const actions = commands();
+  const outerKeyDown = vi.fn();
+  const onNavigateUp = vi.fn();
+  render(<div onKeyDown={outerKeyDown}><ModelEntryRow model={model} session={session()} commands={actions} onNavigateUp={onNavigateUp} /></div>);
+  const cell = screen.getByRole('cell', { name: 'Value new record' });
+  cell.focus();
+  expect(fireEvent.keyDown(cell, { key: 'ArrowDown' })).toBe(false);
+  expect(cell).toHaveFocus();
+  expect(outerKeyDown).not.toHaveBeenCalled();
+  expect(onNavigateUp).not.toHaveBeenCalled();
+});

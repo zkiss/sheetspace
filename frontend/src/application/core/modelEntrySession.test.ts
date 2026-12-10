@@ -82,3 +82,33 @@ describe('entry sessions', () => {
     expect(sessions.protectsTransition(before, { ...before, documents: {} }, 'a')).toBe(false);
   });
 });
+
+it('does not normalize or submit retained input against a different model type', async () => {
+  const sessions = new ModelEntrySessions();
+  sessions.change('a', model, 'n', '1e', workbook);
+  const changed: DataModel = { ...model, columns: [{ id: 'n', name: 'Number now text', kind: 'manual', type: 'string' }] };
+  const staleDraft = structuredClone(sessions.get('a', changed).draft);
+  const admit = vi.fn();
+  const allocate = vi.fn();
+
+  sessions.leave('a', changed, 'n', workbook);
+  expect(await sessions.submit('a', changed, workbook, allocate, admit)).toEqual({});
+  expect(sessions.get('a', changed)).toMatchObject({ stale: true, draft: staleDraft });
+  expect(allocate).not.toHaveBeenCalled();
+  expect(admit).not.toHaveBeenCalled();
+});
+
+it('does not clear the replacement session when an older admission is acknowledged', async () => {
+  const sessions = new ModelEntrySessions();
+  sessions.change('a', model, 'n', '12', workbook);
+  let confirm!: (result: { rowId: string; sheet: SheetDocument }) => void;
+  const admit = vi.fn(() => new Promise<{ rowId: string; sheet: SheetDocument }>((resolve) => { confirm = resolve; }));
+  const pending = sessions.submit('a', model, workbook, () => 'old', admit);
+  sessions.remove('a');
+  sessions.change('a', model, 'n', '34', workbook);
+
+  confirm({ rowId: 'old', sheet });
+  await expect(pending).resolves.toEqual({ result: { rowId: 'old', sheet } });
+  expect(sessions.get('a', model).draft.fields.n?.raw).toBe('34');
+  expect(sessions.get('a', model).pending).toBe(false);
+});

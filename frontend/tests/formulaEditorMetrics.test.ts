@@ -1,4 +1,3 @@
-// @vitest-environment node
 import fs from 'node:fs';
 import { chromium } from 'playwright';
 import { expect, it } from 'vitest';

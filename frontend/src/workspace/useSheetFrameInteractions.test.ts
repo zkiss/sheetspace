@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PointerEvent } from 'react';
 import type { SheetFrameLayoutCommands, SheetFrameResizeDirection } from './workspaceContracts';
 import { Workbook } from '@workbook/core/model';
@@ -11,8 +11,11 @@ let frame: HTMLElement;
 beforeEach(() => {
   frame = document.createElement('article');
   frame.className = 'sheet-frame';
+  document.body.append(frame);
   Object.assign(frame.style, { left: '10px', top: '20px', width: '240px', height: '160px' });
 });
+
+afterEach(() => frame.remove());
 
 function commands() {
   return {

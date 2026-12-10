@@ -15,7 +15,7 @@ const end: SheetPresentation = { frame: { left: 0, top: 0, width: 800, height: 6
 
 function harness(sample?: SheetPresentation, conceal = false, viewportScale = viewport.scale) {
   const noop = vi.fn();
-  let scrollRef: RefObject<HTMLDivElement> | undefined;
+  let scrollRef: RefObject<HTMLDivElement | null> | undefined;
   const content = (sample?: SheetPresentation, conceal = false) => <WorkspaceSurface hasSheets isPanningWorkspace={false} navigationMotion={false} viewport={viewport} workspacePlaneRef={createRef()} workspaceSurfaceRef={createRef()} concealBackground={conceal} concealPeers={conceal}>
     <SheetFrame frame={frame} columnCount={2} rowCount={2} viewportScale={viewportScale} isActiveSheet isNavigationReveal={false}
       presentation={sample ? { sample, viewport } : undefined} retainDetailedBody

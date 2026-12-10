@@ -61,6 +61,27 @@ describe('stored formula move', () => {
     }
   });
 
+  it('allows an open-range formula to move while edits outside its original membership stay independent', () => {
+    const content = prepare('=SUM(@C[$2]:A)+@B[1]+@E[3]');
+    const mappings = [mapping('B1', 'B2'), mapping('E3', 'E4'), {
+      source: { sheetId: other.id, cell: cellIdentityAt(other.content, 'B3')! },
+      destination: { sheetId: other.id, cell: cellIdentityAt(other.content, 'B4')! },
+    }];
+    const result = move(content, mappings, other.id);
+    expect(projectStoredFormula(result, workbook, other.id).text).toBe('=SUM(@Source!C[$2]:A)+@Source!B[2]+@Source!E[4]');
+    expect(analyzeStoredFormula(result, workbook, other.id).references.map(({ reference }) => reference?.sheetId)).toEqual([source.id, source.id, source.id]);
+  });
+
+  it('does not revive a deleted positional column by relocating to a similarly shaped sheet', () => {
+    const content = prepare('=SUM(@A[#2]:B)+@C[2]');
+    const changed = structuredClone(workbook);
+    changed.documents.source.content.columns[0] = 'replacement';
+    const result = move(content, [mapping('C2', 'C3')], other.id, changed);
+
+    expect(projectStoredFormula(result, changed, other.id).text).toBe('=SUM(#REF!)+@Source!C[3]');
+    expect(analyzeStoredFormula(result, changed, other.id).references.map(({ live }) => live)).toEqual([false, true]);
+  });
+
   it('retains a positional start and open end during formula relocation', () => {
     const content = prepare('=SUM(@A[#2]:B)');
     expect(projectStoredFormula(move(content, [], other.id), workbook, other.id).text).toBe('=SUM(@Source!A[#2]:B)');

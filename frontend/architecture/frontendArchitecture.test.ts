@@ -1,4 +1,3 @@
-// @vitest-environment node
 import * as path from 'node:path';
 import { expect, it } from 'vitest';
 import { analyzeArchitecture } from './analyzer';

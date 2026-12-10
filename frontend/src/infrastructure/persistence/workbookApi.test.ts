@@ -468,3 +468,22 @@ describe('workbook API mutations', () => {
     });
   });
 });
+
+it.each([
+  ['domain conflict', '{"error":"sheet-revision-conflict"}', 'sheet-revision-conflict'],
+  ['non-JSON gateway failure', 'Bad gateway', undefined],
+] as const)('preserves status and the optional error code when a delete encounters %s', async (_label, body, code) => {
+  const status = code ? 409 : 502;
+  const fetch = vi.fn().mockResolvedValue(new Response(body, { status }));
+  vi.stubGlobal('fetch', fetch);
+
+  await expect(workbookApi.deleteSheet('a/b', { revision: 4 })).rejects.toMatchObject({
+    status, code, message: code ?? 'Workbook request failed with status 502.',
+  });
+  expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/sheets/a%2Fb', expect.objectContaining({ method: 'DELETE' }));
+});
+
+it('rejects equal-length workbook bundles whose manifest refers to a different sheet', () => {
+  const manifest = { ...contractFixture.manifest, sheetIds: [outputsResponse.id, 'removed'] };
+  expect(() => decodeWorkbookBundle({ ...contractFixture, manifest })).toThrow(/missing sheet document removed/);
+});

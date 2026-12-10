@@ -75,3 +75,18 @@ describe('FunctionEditor', () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith({ name: 'value', parameters: [], body: '=42' }, undefined));
   });
 });
+
+it('moves focus from a light formula editor without saving the function', () => {
+  const save = vi.fn();
+  render(<FunctionEditor functions={[]} onCancel={vi.fn()} onSave={save} />);
+  const body = screen.getByLabelText('Formula body');
+  fireEvent.change(body, { target: { value: '=42' } });
+  body.focus();
+  expect(fireEvent.keyDown(body, { key: 'Tab', shiftKey: true })).toBe(false);
+  expect(screen.getByRole('button', { name: 'Expand editor' })).toHaveFocus();
+  body.focus();
+  expect(fireEvent.keyDown(body, { key: 'Enter' })).toBe(false);
+  expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  expect(body).toHaveValue('=42');
+  expect(save).not.toHaveBeenCalled();
+});
