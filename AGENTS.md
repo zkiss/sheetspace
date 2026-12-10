@@ -95,9 +95,9 @@ Use **fixes mode** only when the user explicitly requests it. Keep the normal ex
 
 ### Rapid feedback
 
-- Create a temporary Markdown fixes log, such as `FIXES.md`, containing this protocol and the fixes made.
-- Address only the requested feedback. After each fixing turn, update the log and commit the changes. Related refinements may share one cohesive area entry rather than a separate entry for every small change.
-- Automated test updates, test execution, and passing results may be deferred during this explicitly selected phase. This is a temporary deferral, not permission to weaken constitution coverage thresholds or build checks, or to claim final assurance. Thoughtful UI design and rendered inspection under UI evaluation still apply.
+- Keep a temporary Markdown log of the fixes, such as `FIXES.md`. Address only the requested feedback, update the log, and commit after each fixing turn. Group related refinements in one entry.
+- Verify the reported behavior with focused existing tests or ad hoc inspection. For visible UI changes, follow the UI evaluation guidance above.
+- Defer automated test updates, full-suite runs, and final assurance until hardening. Keep the constitution's coverage thresholds and required build checks in place.
 
 ### User-requested hardening and assurance
 
