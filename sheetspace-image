@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Build or reuse the Sheetspace Agent Pod image and print its image reference."""
+
+import argparse
+import hashlib
+import subprocess
+import sys
+from pathlib import Path
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verbose", action="store_true", help="report build or cache status to stderr")
+    options = parser.parse_args()
+
+    recipe = Path(__file__).resolve().with_name("Containerfile.sheetspace")
+    contents = recipe.read_bytes()
+    base = subprocess.check_output(["agent-pod", "build"], text=True).strip()
+    podman = ["podman", "--remote=false"]
+    base_id = subprocess.check_output(
+        [*podman, "image", "inspect", "--format", "{{.Id}}", "--", base], text=True,
+    ).strip()
+    key = hashlib.sha256(base_id.encode() + b"\n" + contents).hexdigest()
+    image = f"localhost/sheetspace-agent:{key}"
+    exists = subprocess.run([*podman, "image", "exists", image])
+    if exists.returncode == 1:
+        if options.verbose:
+            print(f"Building {image}", file=sys.stderr)
+        subprocess.run(
+            [*podman, "build", "--build-arg", f"AGENT_POD_BASE={base}", "--tag", image,
+             "--file", str(recipe), str(recipe.parent)],
+            stdout=None if options.verbose else subprocess.DEVNULL,
+            stderr=sys.stderr if options.verbose else subprocess.DEVNULL,
+            check=True,
+        )
+    else:
+        exists.check_returncode()
+        if options.verbose:
+            print(f"Using cached image {image}", file=sys.stderr)
+    print(image)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

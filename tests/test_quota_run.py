@@ -9,6 +9,7 @@ from pathlib import Path
 
 
 RUNNER = Path(__file__).resolve().parents[1] / "quota-run"
+IMAGE_BUILDER = Path(__file__).resolve().parents[1] / "sheetspace-image"
 FAKE_POD = """#!/usr/bin/env python3
 import json
 import os
@@ -104,6 +105,8 @@ class QuotaRunTests(unittest.TestCase):
             path.write_text(contents)
             path.chmod(0o755)
         self.runner = Path(shutil.copy2(RUNNER, self.root))
+        self.image_builder = Path(shutil.copy2(IMAGE_BUILDER, self.root))
+        self.image_builder.chmod(0o755)
         self.recipe = self.root / "Containerfile.sheetspace"
         self.recipe.write_text("ARG AGENT_POD_BASE\nFROM ${AGENT_POD_BASE}\n")
         (self.root / "base-id").write_text("test-base")
@@ -153,6 +156,19 @@ class QuotaRunTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         _, _, third = builds.read_text().splitlines()
         self.assertEqual(len({first, second, third}), 3)
+
+    def test_image_builder_prints_only_the_image_by_default_and_explains_cache_when_verbose(self):
+        command = [self.image_builder]
+        first = subprocess.run(command, cwd=self.root, env=self.env, text=True, capture_output=True)
+        cached = subprocess.run(
+            [self.image_builder, "--verbose"], cwd=self.root, env=self.env, text=True, capture_output=True,
+        )
+
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(first.stdout.strip(), cached.stdout.strip())
+        self.assertEqual(first.stderr, "")
+        self.assertIn("Using cached image", cached.stderr)
+        self.assertEqual(len((self.root / "builds").read_text().splitlines()), 1)
 
     def test_quota_stops_active_pod_before_waiting_and_resumes_same_session(self):
         result = self.run_quota("--agent", "devflow-runner", "Do the work", modes=("quota", "success"))

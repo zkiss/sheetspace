@@ -2,7 +2,6 @@
 """Run one OpenCode prompt in Agent Pod, resuming the session after quota resets."""
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -31,32 +30,14 @@ def report(message):
     print(message, flush=True)
 
 
-def sheetspace_image():
-    recipe = Path(__file__).resolve().with_name("Containerfile.sheetspace")
-    contents = recipe.read_bytes()
-    base = subprocess.check_output(["agent-pod", "build"], text=True).strip()
-    podman = ["podman", "--remote=false"]
-    base_id = subprocess.check_output(
-        [*podman, "image", "inspect", "--format", "{{.Id}}", "--", base], text=True,
-    ).strip()
-    key = hashlib.sha256(base_id.encode() + b"\n" + contents).hexdigest()
-    image = f"localhost/sheetspace-agent:{key}"
-    exists = subprocess.run([*podman, "image", "exists", image])
-    if exists.returncode == 1:
-        subprocess.run(
-            [*podman, "build", "--build-arg", f"AGENT_POD_BASE={base}", "--tag", image,
-             "--file", str(recipe), str(recipe.parent)], stdout=sys.stderr, check=True,
-        )
-    else:
-        exists.check_returncode()
-    return image
-
-
 class AgentPod:
     def __init__(self, options):
         workspace = options.workspace.expanduser().resolve()
         self.directory = f"/workspace/{workspace.name}"
-        self.command = ["agent-pod", "--workspace", str(workspace), "--image", sheetspace_image(),
+        image = subprocess.check_output(
+            [str(Path(__file__).resolve().with_name("sheetspace-image"))], text=True,
+        ).strip()
+        self.command = ["agent-pod", "--workspace", str(workspace), "--image", image,
                         "--opencode-profile", options.opencode_profile, "--git-profile", options.git_profile,
                         "--ssh-profile", options.ssh_profile]
         for flag, paths in (("--skills-dir", options.skills_dir), ("--agents-dir", options.agents_dir)):
