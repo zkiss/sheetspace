@@ -1,4 +1,3 @@
-import type { Virtualizer } from '@tanstack/react-virtual';
 import { describe, expect, it } from 'vitest';
 import { createGridAxisMetrics } from './gridAxisMetrics';
 import { projectGridAxes } from './gridAxisProjection';
@@ -62,7 +61,7 @@ describe('grid projection selection boundaries', () => {
   it('merges pinned virtual rows without duplicates and uses live metrics', () => {
     const existing = { index: 0, key: 'old', start: 999, end: 999, size: 0, lane: 0 };
     const available = { index: 2, key: 'cached', start: 1, end: 2, size: 1, lane: 0 };
-    const virtualizer = { getVirtualItems: () => [available] } as Virtualizer<Element, Element>;
+    const virtualizer = { getVirtualItems: () => [available] } as Parameters<typeof mergeVirtualIndexes>[2];
     const merged = mergeVirtualIndexes([existing], [2, 0, 3], virtualizer, 5, metrics);
     expect(merged.map(({ index }) => index)).toEqual([0, 2, 3]);
     expect(merged[0]).toMatchObject({ start: 5, end: 15, size: 10 });
