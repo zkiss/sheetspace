@@ -142,7 +142,9 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
     add('append-column', 'Append column', 'Sheet', run(() => sheet && commands.appendColumn(sheet.id)), noSheet);
   }
   add('rename-sheet', 'Rename sheet…', 'Sheet', run(() => sheet && onRename(sheet), false), noSheet);
-  add('sort-sheet', 'Sort sheet…', 'Sheet', run(() => sheet && onSortSheet?.(sheet.id, activeCell?.sheetId === sheet.id && selection?.mode !== 'rows' ? activeCell.cell.columnId : undefined), false), noSheet ?? (onSortSheet ? undefined : 'Sorting unavailable'));
+  const sortOrigin = selection?.anchor ?? activeCell;
+  const sortColumn = sortOrigin?.sheetId === sheet?.id && selection?.mode !== 'rows' ? sortOrigin?.cell.columnId : undefined;
+  add('sort-sheet', 'Sort sheet…', 'Sheet', run(() => sheet && onSortSheet?.(sheet.id, sortColumn), false), noSheet ?? (onSortSheet ? undefined : 'Sorting unavailable'));
   add('delete-row', 'Delete row', 'Sheet', () => {
     if (!sheet || !activeCell || activeCell.sheetId !== sheet.id) return;
     const revision = selectionRevision.current.revision;
