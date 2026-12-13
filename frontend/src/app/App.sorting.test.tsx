@@ -21,11 +21,11 @@ it('applies sorting through the real workspace and keeps sheet settings independ
 });
 
 
-it('uses separate cell, row, column and frame menus and sorts from the clicked header', () => {
-  const sheet = smallSheetDocument({ id: 'sheet', name: 'Budget' });
+it('uses separate cell, row, column and frame menus and sorts from the clicked header', async () => {
+  const sheet = smallSheetDocument({ id: 'sheet', name: 'Budget', cells: { A1: '1', A2: '2', B1: '2', B2: '1' } });
   render(<App initialWorkbook={workbookWithSheets([sheet])} />);
   const frame = screen.getByRole('article', { name: 'Sheet Budget' });
-  fireEvent.contextMenu(within(frame).getByRole('cell', { name: 'Budget A1 empty cell' }));
+  fireEvent.contextMenu(within(frame).getByRole('cell', { name: 'Budget A1 cell' }));
   expect(within(screen.getByRole('menu', { name: 'Budget cell menu' })).getByRole('menuitem', { name: 'Edit or inspect cell formula' })).toBeEnabled();
   expect(within(screen.getByRole('menu')).queryByRole('menuitem', { name: 'Bring forward' })).not.toBeInTheDocument();
   fireEvent.contextMenu(within(frame).getByRole('rowheader', { name: /^1 Resize/ }));
@@ -36,7 +36,10 @@ it('uses separate cell, row, column and frame menus and sorts from the clicked h
   const dialog = screen.getByRole('dialog', { name: 'Sort Budget' });
   expect(within(dialog).getByLabelText('Column 1')).toHaveValue(sheet.content.columns[1]);
   expect(within(dialog).getByLabelText('Sort order 1')).toHaveValue('ascending');
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Sort Budget' })).not.toBeInTheDocument());
+  expect(screen.getByRole('cell', { name: 'Budget A1 cell' })).toHaveTextContent('2');
+  expect(screen.getByRole('cell', { name: 'Budget B1 cell' })).toHaveTextContent('1');
   fireEvent.contextMenu(within(frame).getByRole('heading', { name: 'Budget' }));
   expect(within(screen.getByRole('menu', { name: 'Budget sheet menu' })).getByRole('menuitem', { name: 'Bring forward' })).toBeEnabled();
 });

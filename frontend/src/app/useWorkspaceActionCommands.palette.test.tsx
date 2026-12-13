@@ -27,6 +27,16 @@ describe('workspace palette actions', () => {
     expect(props.onSortSheet).toHaveBeenCalledExactlyOnceWith(sheet.id, anchor.cell.columnId);
   });
 
+  it('passes no preferred column for a whole-row selection', () => {
+    const { command, hook, props, sheet, cell } = setup(3);
+    const anchor = { ...cell, cell: { ...cell.cell, columnId: sheet.content.columns[2]! } };
+    props.selection = { mode: 'rows', anchor, extent: anchor };
+    props.onSortSheet = vi.fn();
+    hook.rerender();
+    act(() => command('sort-sheet').run());
+    expect(props.onSortSheet).toHaveBeenCalledExactlyOnceWith(sheet.id, undefined);
+  });
+
   it('makes sorting unavailable without a selected sheet', () => {
     const { command, hook, props } = setup();
     props.sheet = undefined;

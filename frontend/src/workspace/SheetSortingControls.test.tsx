@@ -21,6 +21,14 @@ it('edits ordered distinct criteria as one command and closes after saving', asy
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
 });
 
+it.each([undefined, 'missing-column'])('falls back to the first column when the preferred column is %s', (preferredColumnId) => {
+  const sheet = sheetDocument({ id: 's', name: 'Sheet', columnCount: 2 });
+  const result = { ok: true as const };
+  render(<SheetSortingControls sheet={sheet} preferredColumnId={preferredColumnId} onApply={() => ({ result, completion: Promise.resolve(result) })} onClose={vi.fn()} />);
+  expect(screen.getByLabelText('Column 1')).toHaveValue(sheet.content.columns[0]);
+  expect(screen.getByLabelText('Sort order 1')).toHaveValue('ascending');
+});
+
 it('cancels drafts and clears only on apply while reflecting renamed and deleted columns', () => {
   const sheet = sheetDocument({ id: 's', name: 'Sheet', columnCount: 2 });
   const sorted = { ...sheet, sorting: [{ columnId: sheet.content.columns[0]!, direction: 'ascending' as const }] };
