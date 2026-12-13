@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { measuredElementGeometry, virtualGridGeometry } from '@test-support/domGeometry';
 import { workspaceSurface } from '@test-support/appScreen';
+import { resetWorkspaceViewport } from '@test-support/workspaceActions';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { App } from './App';
 import { prepareCellInput } from '@application/core/cellInputPreparation';
@@ -59,6 +60,7 @@ it('retains the outgoing offscreen sheet only for the normal selection fade', ()
   outputs.content.cells[cellIdentityKey(cellIdentityAt(outputs.content, 'A1')!)] = prepareCellInput('=@Inputs!B[2]', workbook, outputs.id);
   render(<App initialWorkbook={workbook} />);
   act(() => { measuredElementGeometry(workspaceSurface(), { width: 800, height: 600 }); });
+  resetWorkspaceViewport();
   const source = screen.getByRole('cell', { name: 'Outputs A1 cell' });
   fireEvent.click(source);
   fireEvent.keyDown(source, { key: 'F2' });
@@ -79,6 +81,7 @@ it('does not retain the offscreen source for a reduced-motion selection transiti
   outputs.content.cells[cellIdentityKey(cellIdentityAt(outputs.content, 'A1')!)] = prepareCellInput('=@Inputs!B[2]', workbook, outputs.id);
   render(<App initialWorkbook={workbook} />);
   act(() => { measuredElementGeometry(workspaceSurface(), { width: 800, height: 600 }); });
+  resetWorkspaceViewport();
   const source = screen.getByRole('cell', { name: 'Outputs A1 cell' });
   fireEvent.click(source);
   fireEvent.keyDown(source, { key: 'F2' });
@@ -98,6 +101,7 @@ it('interrupts an F4 reference jump with Back and restores the source draft', as
   outputs.content.cells[cellIdentityKey(cellIdentityAt(outputs.content, 'A1')!)] = prepareCellInput('=@Inputs!B[2]', workbook, outputs.id);
   render(<App initialWorkbook={workbook} />);
   act(() => { measuredElementGeometry(workspaceSurface(), { width: 800, height: 600 }); });
+  resetWorkspaceViewport();
   const source = screen.getByRole('cell', { name: 'Outputs A1 cell' });
   fireEvent.click(source);
   fireEvent.keyDown(source, { key: 'F2' });
@@ -152,6 +156,7 @@ it('clears the jump highlight when Back interrupts a modifier-click navigation',
   outputs.content.cells[cellIdentityKey(cellIdentityAt(outputs.content, 'A1')!)] = prepareCellInput('=@Inputs!B[2]', workbook, outputs.id);
   render(<App initialWorkbook={workbook} />);
   act(() => { measuredElementGeometry(workspaceSurface(), { width: 800, height: 600 }); });
+  resetWorkspaceViewport();
   const source = screen.getByRole('cell', { name: 'Outputs A1 cell' });
   fireEvent.click(source);
   fireEvent.keyDown(source, { key: 'F2' });

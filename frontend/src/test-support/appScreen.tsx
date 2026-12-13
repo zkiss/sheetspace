@@ -16,7 +16,7 @@ export async function createSheetFromToolbar(name: string) {
 export async function openCellEditor(user: ReturnType<typeof userEvent.setup>, cell: HTMLElement) {
   await user.click(cell);
   fireEvent.keyDown(cell, { key: 'F2' });
-  return screen.getByRole('textbox');
+  return screen.getByRole('textbox', { name: / editor$/ });
 }
 
 export function openSheetContextMenu(frame: HTMLElement, clientX = 120, clientY = 80) {

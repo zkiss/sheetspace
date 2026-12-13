@@ -160,6 +160,7 @@ describe('formula reference navigation', () => {
     const outputs = sheetDocument({ id: 'outputs', name: 'Outputs', cells: { A1: '=@inputs!B[2]' } });
     render(<App initialWorkbook={workbookWithLegacyFormulaFixtures([inputs, outputs])} />);
     act(() => { setSurfaceSize(800, 600); });
+    resetWorkspaceViewport();
 
     fireEvent.click(screen.getByRole('cell', { name: 'Outputs A1 cell' }));
     act(() => { virtualGridGeometry(within(screen.getByRole('article', { name: 'Sheet Outputs' })).getByTestId('sheet-frame-body'), { height: 126, width: 238 }); });
@@ -184,6 +185,7 @@ describe('formula reference navigation', () => {
     const outputs = sheetDocument({ id: 'outputs', name: 'Outputs', cells: { A1: '=@inputs!J[30]' } });
     render(<App initialWorkbook={workbookWithLegacyFormulaFixtures([inputs, outputs])} />);
     act(() => { setSurfaceSize(800, 600); });
+    resetWorkspaceViewport();
 
     const surface = workspaceSurface();
     const departure = [surface.dataset.viewportX, surface.dataset.viewportY, surface.dataset.viewportScale];
@@ -239,6 +241,7 @@ describe('formula reference navigation', () => {
     const outputs = sheetDocument({ id: 'outputs', name: 'Outputs', cells: { A1: '=@inputs!B[2]' } });
     render(<App initialWorkbook={workbookWithLegacyFormulaFixtures([inputs, outputs])} />);
     act(() => { setSurfaceSize(800, 600); });
+    resetWorkspaceViewport();
 
     fireEvent.click(screen.getByRole('cell', { name: 'Outputs A1 cell' }));
     modifierClickReference();
@@ -260,6 +263,7 @@ describe('formula reference navigation', () => {
     const empty = sheetDocument({ id: 'empty', name: 'Empty', position: { x: 4_000, y: 3_000 }, rowCount: 0, columnCount: 0 });
     render(<App initialWorkbook={workbookWithLegacyFormulaFixtures([source, empty])} />);
     act(() => { setSurfaceSize(800, 600); });
+    resetWorkspaceViewport();
     const surface = workspaceSurface();
     const departure = [surface.dataset.viewportX, surface.dataset.viewportY, surface.dataset.viewportScale];
 
@@ -358,6 +362,7 @@ describe('formula reference navigation', () => {
     };
     render(<App initialWorkbook={workbookWithLegacyFormulaFixtures([inputs, outputs])} />);
     act(() => { setSurfaceSize(800, 600); });
+    resetWorkspaceViewport();
 
     fireEvent.click(screen.getByRole('cell', { name: 'Outputs A1 cell' }));
     modifierClickReference();
@@ -399,6 +404,7 @@ describe('formula reference navigation', () => {
     };
     render(<App initialWorkbook={workbookWithLegacyFormulaFixtures([inputs, outputs])} />);
     act(() => { setSurfaceSize(800, 600); });
+    resetWorkspaceViewport();
 
     fireEvent.click(screen.getByRole('cell', { name: 'Outputs A1 cell' }));
     modifierClickReference();
@@ -470,6 +476,7 @@ describe('formula reference navigation', () => {
     };
     render(<App initialWorkbook={workbookWithLegacyFormulaFixtures([inputs, outputs])} />);
     act(() => { setSurfaceSize(800, 600); });
+    resetWorkspaceViewport();
     expect(screen.queryByRole('article', { name: 'Sheet Inputs' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('cell', { name: 'Outputs A1 cell' }));
@@ -505,6 +512,7 @@ describe('formula reference navigation', () => {
     });
     render(<App initialWorkbook={workbookWithLegacyFormulaFixtures([inputs, outputs, archive])} />);
     act(() => { setSurfaceSize(800, 600); });
+    resetWorkspaceViewport();
     expect(screen.queryByRole('article', { name: 'Sheet Archive' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('cell', { name: 'Outputs A1 cell' }));

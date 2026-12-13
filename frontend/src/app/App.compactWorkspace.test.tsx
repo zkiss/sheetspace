@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { App } from './App';
 import { smallSheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { measuredElementGeometry } from '@test-support/domGeometry';
-import { panWorkspace } from '@test-support/workspaceActions';
+import { panWorkspace, resetWorkspaceViewport } from '@test-support/workspaceActions';
 
 function pointer(element: Element, type: string, options: MouseEventInit = {}) {
   const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: 1, ...options });
@@ -76,6 +76,7 @@ describe('compact workspace interactions', () => {
     render(<App initialWorkbook={workbookWithSheets([smallSheetDocument({ id: 'inputs', name: 'Inputs', position: { x: 50, y: 50 }, cells: { A1: 'old' } })])} />);
     const surface = screen.getByTestId('workspace-surface');
     act(() => { measuredElementGeometry(surface, { width: 800, height: 600 }); });
+    resetWorkspaceViewport();
     const cell = screen.getByRole('cell', { name: 'Inputs A1 cell' });
     activateCellEditor(cell);
     const editor = screen.getByRole('textbox');

@@ -15,8 +15,7 @@ import {
   surfaceSize as measureSurfaceSize,
   viewportForTarget, viewportForAllSheets,
   type WorkspaceTargetRect,
-  zoomScaleBy,
-  zoomViewportAt,
+  zoomScaleBy, zoomViewportAt,
 } from '@workspace/workspaceGeometry';
 
 export function useWorkspaceController({

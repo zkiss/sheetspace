@@ -51,7 +51,8 @@ describe('context-menu ownership in the composed workspace', () => {
       contextMenu(frame);
       expect(screen.getByRole('menu')).toBeInTheDocument();
       expect(contextMenu(target).defaultPrevented).toBe(true);
-      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+      expect(screen.getByRole('menu', { name: 'Workspace menu' })).toBeInTheDocument();
+      expect(screen.queryByRole('menu', { name: 'Inputs sheet menu' })).not.toBeInTheDocument();
       expect(screen.queryByRole('form', { name: 'Create sheet' })).not.toBeInTheDocument();
       expect(cell).toHaveAttribute('data-active-cell', 'true');
       expect([surface.dataset.viewportX, surface.dataset.viewportY, surface.dataset.viewportScale]).toEqual(viewport);
@@ -119,11 +120,11 @@ describe('context-menu ownership in the composed workspace', () => {
     const { surface } = setup();
     const cell = screen.getByRole('cell', { name: 'Inputs A1 cell' });
     activateCellEditor(cell);
-    const editor = screen.getByRole('textbox');
+    const editor = screen.getByRole('textbox', { name: / editor$/ });
     const panel = editor.closest('section')!;
     for (const target of [panel, editor, panel.querySelector('[data-reference-index]')!]) {
       expect(contextMenu(target).defaultPrevented).toBe(false);
-      expect(screen.getByRole('textbox')).toBe(editor);
+      expect(screen.getByRole('textbox', { name: / editor$/ })).toBe(editor);
       expect(cell).toHaveAttribute('data-active-cell', 'true');
       expect(screen.queryByRole('menu')).not.toBeInTheDocument();
       expectStationary(surface);
@@ -134,12 +135,12 @@ describe('context-menu ownership in the composed workspace', () => {
     const { surface } = setup();
     const cell = screen.getByRole('cell', { name: 'Inputs B1 cell' });
     activateCellEditor(cell);
-    const editor = screen.getByRole<HTMLTextAreaElement>('textbox');
+    const editor = screen.getByRole<HTMLTextAreaElement>('textbox', { name: / editor$/ });
     expect(surface).not.toContainElement(editor);
     fireEvent.change(editor, { target: { value: 'draft text' } });
     editor.setSelectionRange(2, 6);
     expect(contextMenu(editor).defaultPrevented).toBe(false);
-    expect(screen.getByRole('textbox')).toBe(editor);
+    expect(screen.getByRole('textbox', { name: / editor$/ })).toBe(editor);
     expect(editor).toHaveFocus();
     expect(editor).toHaveValue('draft text');
     expect([editor.selectionStart, editor.selectionEnd]).toEqual([2, 6]);
@@ -160,7 +161,7 @@ describe('context-menu ownership in the composed workspace', () => {
       scale === 1 ? within(frame).getByRole('cell', { name: 'Inputs B1 cell' }) : within(frame).getByRole('button', { name: 'Select sheet Inputs overview' })];
     for (const target of targets) {
       expect(contextMenu(target).defaultPrevented).toBe(true);
-      expect(screen.getByRole('menu', { name: 'Inputs sheet menu' })).toBeInTheDocument();
+      expect(screen.getByRole('menu', { name: target.getAttribute('role') === 'cell' ? 'Inputs cell menu' : 'Inputs sheet menu' })).toBeInTheDocument();
       expect(screen.queryByRole('form', { name: 'Create sheet' })).not.toBeInTheDocument();
     }
   });

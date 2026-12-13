@@ -10,7 +10,7 @@ function setup() {
   ])} />);
   const cell = screen.getByRole('cell', { name: 'Inputs A1 cell' });
   activateCellEditor(cell);
-  const editor = screen.getByRole('textbox');
+  const editor = screen.getByRole('textbox', { name: / editor$/ });
   const panel = editor.closest('section')!;
   return { cell, editor, panel, token: panel.querySelector('[data-reference-index]')!, surface: screen.getByTestId('workspace-surface') };
 }
@@ -29,7 +29,7 @@ describe('shared formula editor workspace gesture ownership', () => {
       expect(pointer(target, 'pointerdown').defaultPrevented).toBe(false);
       pointer(target, 'pointerup');
       expect(cell).toHaveAttribute('data-active-cell', 'true');
-      expect(screen.getByRole('textbox')).toBe(editor);
+      expect(screen.getByRole('textbox', { name: / editor$/ })).toBe(editor);
       expect(surface).toHaveAttribute('data-viewport-x', '0');
       expect(surface).toHaveAttribute('data-viewport-y', '0');
     }
@@ -52,7 +52,7 @@ describe('shared formula editor workspace gesture ownership', () => {
     expect(event.defaultPrevented).toBe(true);
     await waitFor(() => expect(Number(surface.dataset.viewportScale)).toBeGreaterThan(1));
     expect(cell).toHaveAttribute('data-active-cell', 'true');
-    expect(screen.getByRole('textbox')).toBe(editor);
+    expect(screen.getByRole('textbox', { name: / editor$/ })).toBe(editor);
     expect(editor).toHaveValue('=@B[1]+1');
   });
 
@@ -66,7 +66,7 @@ describe('shared formula editor workspace gesture ownership', () => {
     expect(surface).toHaveAttribute('data-viewport-x', '0');
     expect(surface).toHaveAttribute('data-viewport-y', '0');
     expect(cell).toHaveAttribute('data-active-cell', 'true');
-    expect(screen.getByRole('textbox')).toBe(editor);
+    expect(screen.getByRole('textbox', { name: / editor$/ })).toBe(editor);
   });
 
   it('routes an armed Space pan from the editor into the workspace', () => {

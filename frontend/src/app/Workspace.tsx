@@ -1405,6 +1405,7 @@ export function Workspace({
                     }
                   }
                 }
+                setWorkspaceMenu(null);
                 workspaceController.openSheetMenu(sheetId, event, target);
               }}
               onMaximise={interactionsEnabled && !modeActive && sheet.id !== paintOwner?.source.id && sheet.id !== paintOwner?.targetId && sheet.id !== extractionPresentation?.targetId ? (keyboard) => {

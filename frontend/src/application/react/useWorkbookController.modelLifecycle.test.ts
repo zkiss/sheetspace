@@ -369,7 +369,7 @@ describe('model lifecycle controller wiring', () => {
     expect(decodeCellTextLiteral(cellRawContent(result.current.workbook.documents.one!, 'B1')!)).toBe('=literal');
     expect(result.current.formulaResults.one.B1).toBeUndefined();
     const envelope = encodeCellTextLiteral('user envelope');
-    act(() => result.current.commands.updateCellContent('one', 'A1', envelope));
+    act(() => result.current.commands.updateCellContent('one', 'A1', encodeCellTextLiteral(envelope)));
     expect(decodeCellTextLiteral(cellRawContent(result.current.workbook.documents.one!, 'A1')!)).toBe(envelope);
   });
 

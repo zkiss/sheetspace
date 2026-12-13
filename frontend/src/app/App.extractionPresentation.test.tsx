@@ -62,7 +62,7 @@ it('places both ends of a selected rectangle at the captured maximised body scal
   const workbook = workbookWithSheets([smallSheetDocument({ id: 'inputs', name: 'Inputs', visualScale: 0.8 })]);
   render(<App initialWorkbook={workbook} apiClient={persistedWorkbookClient(workbook)} />);
   const surface = screen.getByTestId('workspace-surface');
-  measuredElementGeometry(surface, { width: 800, height: 600 });
+  act(() => { measuredElementGeometry(surface, { width: 800, height: 600 }); });
   const source = screen.getByRole('article', { name: 'Sheet Inputs' });
   fireEvent.click(within(source).getByRole('cell', { name: 'Inputs A1 empty cell' }));
   fireEvent.click(within(source).getByRole('cell', { name: 'Inputs B2 empty cell' }), { shiftKey: true });
@@ -76,17 +76,20 @@ it('places both ends of a selected rectangle at the captured maximised body scal
   const targetBody = target.querySelector<HTMLElement>('.sheet-frame-body')!;
   const targetScale = Number(targetBody.style.transform.match(/scale\(([^)]+)\)/)![1]);
   expect(targetScale).toBeCloseTo(sourceScale);
-  const left = parseFloat(target.style.left) + parseFloat(targetBody.style.left);
-  const top = parseFloat(target.style.top) + parseFloat(targetBody.style.top);
+  // Target is in the workspace plane; compare its screen position with the
+  // captured maximised source, accounting for the fitted startup viewport.
+  const zoom = Number(surface.dataset.viewportScale);
+  const left = Number(surface.dataset.viewportX) + (parseFloat(target.style.left) + parseFloat(targetBody.style.left)) * zoom;
+  const top = Number(surface.dataset.viewportY) + (parseFloat(target.style.top) + parseFloat(targetBody.style.top)) * zoom;
   for (const key of ['A1', 'B2']) {
     const original = source.querySelector<HTMLElement>(`[data-cell-key="${key}"]`)!;
     const moved = target.querySelector<HTMLElement>(`[data-cell-key="${key}"]`)!;
     const originalRow = original.parentElement!;
     const movedRow = moved.parentElement!;
-    expect(left + parseFloat(moved.style.left) * targetScale).toBeCloseTo(100 + parseFloat(original.style.left) * sourceScale);
-    expect(top + parseFloat(movedRow.style.top) * targetScale).toBeCloseTo(80 + parseFloat(originalRow.style.top) * sourceScale);
-    expect(parseFloat(moved.style.width) * targetScale).toBeCloseTo(parseFloat(original.style.width) * sourceScale);
-    expect(parseFloat(moved.style.height) * targetScale).toBeCloseTo(parseFloat(original.style.height) * sourceScale);
+    expect(left + parseFloat(moved.style.left) * targetScale * zoom).toBeCloseTo(100 + parseFloat(original.style.left) * sourceScale);
+    expect(top + parseFloat(movedRow.style.top) * targetScale * zoom).toBeCloseTo(80 + parseFloat(originalRow.style.top) * sourceScale);
+    expect(parseFloat(moved.style.width) * targetScale * zoom).toBeCloseTo(parseFloat(original.style.width) * sourceScale);
+    expect(parseFloat(moved.style.height) * targetScale * zoom).toBeCloseTo(parseFloat(original.style.height) * sourceScale);
   }
 });
 
