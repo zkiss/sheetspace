@@ -1,6 +1,6 @@
 import { FormulaEditorPanel } from '@application/react/FormulaEditorPanel';
-import { useRef } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { StrictMode, useRef, useState } from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { cellTargetAt } from './cellInteraction';
@@ -160,4 +160,44 @@ it('keeps picker keyboard actions from committing a datetime draft', () => {
   expect(editor).toHaveValue('2024-02-29 13:30');
   fireEvent.keyDown(editor, { key: 'Enter' });
   expect(updateCellContent).toHaveBeenCalledWith('inputs', 'A1', '2024-02-29 13:30');
+});
+
+it('survives Strict Mode ref replay and suspends the live draft on real removal', async () => {
+  const sheet = sheetDocument({ id: 'inputs', name: 'Inputs', cells: { A1: 'saved' } });
+  const workbook = workbookWithSheets([sheet]);
+  const suspend = vi.fn();
+  const commands = { updateCellContent: vi.fn(), writeCells: vi.fn() };
+  function Harness() {
+    const anchor = useRef<HTMLButtonElement>(null);
+    const [visible, setVisible] = useState(true);
+    const editing = useCellEditing({ commands, workbook });
+    return <><button ref={anchor} onClick={() => { setVisible(true); editing.startEditingCell(cellTargetAt(sheet, 'A1')!); }}>Edit</button>
+      <button onClick={() => setVisible(false)}>Remove editor</button>
+      {visible && editing.editingCell && <SheetGridCellEditor anchor={anchor} cellKey="A1" sheetName="Inputs" editingCell={editing.editingCell} interaction={{
+        FormulaEditor: FormulaEditorPanel, cancel: editing.cancelActiveEdit, commit: editing.commitActiveEdit,
+        commitAndNavigate: editing.commitEditAndNavigate, updateValue: editing.updateEditingCellValue,
+        suspend: (session) => { suspend(session); editing.suspendActiveEdit(session); },
+      }} />}</>;
+  }
+  render(<StrictMode><Harness /></StrictMode>);
+  fireEvent.click(screen.getByText('Edit'));
+  await act(async () => { await Promise.resolve(); });
+  const editor = screen.getByRole('textbox');
+  expect(editor).toHaveFocus();
+  expect(suspend).not.toHaveBeenCalled();
+  fireEvent.change(editor, { target: { value: 'unsaved draft' } });
+  (editor as HTMLTextAreaElement).setSelectionRange(2, 6);
+  fireEvent.click(screen.getByText('Remove editor'));
+  await act(async () => { await Promise.resolve(); });
+  expect(suspend).toHaveBeenCalledOnce();
+  expect(suspend.mock.calls[0][0]).toMatchObject({ draft: 'unsaved draft', selection: { start: 2, end: 6 } });
+  fireEvent.click(screen.getByText('Edit'));
+  expect(screen.getByRole('textbox')).toHaveValue('unsaved draft');
+  expect(screen.getByRole('textbox')).toHaveFocus();
+  expect(screen.getByRole('textbox')).toHaveProperty('selectionStart', 2);
+  expect(screen.getByRole('textbox')).toHaveProperty('selectionEnd', 6);
+  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+  fireEvent.click(screen.getByText('Edit'));
+  expect(screen.getByRole('textbox')).toHaveValue('saved');
+  expect(commands.updateCellContent).not.toHaveBeenCalled();
 });
