@@ -40,3 +40,24 @@ it('uses separate cell, row, column and frame menus and sorts from the clicked h
   fireEvent.contextMenu(within(frame).getByRole('heading', { name: 'Budget' }));
   expect(within(screen.getByRole('menu', { name: 'Budget sheet menu' })).getByRole('menuitem', { name: 'Bring forward' })).toBeEnabled();
 });
+
+it('assigns cross-sheet grid context actions to the clicked cell and axes', () => {
+  const first = smallSheetDocument({ id: 'first', name: 'First', cells: { A1: 'keep' } });
+  const second = smallSheetDocument({ id: 'second', name: 'Second', cells: { B1: 'remove', B2: 'row value' } });
+  render(<App initialWorkbook={workbookWithSheets([first, second])} />);
+  const firstCell = screen.getByRole('cell', { name: 'First A1 cell' });
+  const secondCell = screen.getByRole('cell', { name: 'Second B1 cell' });
+  fireEvent.click(firstCell);
+  fireEvent.contextMenu(secondCell);
+  fireEvent.click(within(screen.getByRole('menu', { name: 'Second cell menu' })).getByRole('menuitem', { name: /Clear/ }));
+  expect(firstCell).toHaveTextContent('keep');
+  expect(secondCell).not.toHaveTextContent('remove');
+  const frame = screen.getByRole('article', { name: 'Sheet Second' });
+  fireEvent.contextMenu(within(frame).getByRole('rowheader', { name: /^2 Resize/ }));
+  fireEvent.click(within(screen.getByRole('menu', { name: 'Second row menu' })).getByRole('menuitem', { name: /Clear/ }));
+  expect(screen.getByRole('cell', { name: 'Second B2 empty cell' })).toBeInTheDocument();
+  expect(firstCell).toHaveTextContent('keep');
+  fireEvent.contextMenu(within(frame).getByRole('columnheader', { name: /^B Resize/ }));
+  fireEvent.click(within(screen.getByRole('menu', { name: 'Second column menu' })).getByRole('menuitem', { name: 'Sort by this column…' }));
+  expect(within(screen.getByRole('dialog', { name: 'Sort Second' })).getByLabelText('Column 1')).toHaveValue(second.content.columns[1]);
+});
