@@ -17,6 +17,7 @@ type FormulaContext = {
   sheetNames: readonly string[];
   propertyNames?: readonly string[];
   customFunctions?: readonly CustomFunction[];
+  formulaPreview?: string;
   referenceValues?: (identity: FormulaReferenceIdentity) => FormulaScalarValue | readonly FormulaScalarValue[] | undefined;
   inspectionReferences?: readonly FormulaInspectionReference[];
   referenceColors?: ReadonlyMap<number, string>;
@@ -146,6 +147,7 @@ export function SheetGridCellEditor({ anchor, cellKey, editingCell, interaction,
     propertyNames={interaction.formulaContext?.propertyNames}
     customFunctions={interaction.formulaContext?.customFunctions}
     referenceValues={interaction.formulaContext?.referenceValues}
+    formulaPreview={mode === 'light' ? interaction.formulaContext?.formulaPreview : undefined}
     inspectionReferences={interaction.formulaContext?.inspectionReferences}
     referenceColors={interaction.formulaContext?.referenceColors}
     onReferenceHover={interaction.formulaContext?.onReferenceHover}

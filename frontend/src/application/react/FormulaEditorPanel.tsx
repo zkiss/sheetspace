@@ -17,11 +17,12 @@ import { lookupFunctionHelp, type FunctionHelp, type HelpParameter } from '@calc
 import type { CustomFunction } from '@workbook/core/model';
 
 /** The single rich formula surface used by workspace and model editing. */
-export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = false, readOnly = false, readOnlyText = false, initialView, modelOnly = false, raw, referenceValues, resolver, sheetNames, propertyNames = [], customFunctions, parameters, onApply, onCancel, onEscape, onFocusLeave, onRawChange, onViewChange, cellMode, onToggleMode, onCommitAndNavigate, inputRef, panelRef, sheetId, inspectionReferences, referenceColors, onReferenceHover, onReferenceModifierHover, onReferenceNavigate, onReferenceElementHover, validationMessage }: {
+export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = false, readOnly = false, readOnlyText = false, initialView, modelOnly = false, raw, referenceValues, resolver, sheetNames, propertyNames = [], customFunctions, parameters, onApply, onCancel, onEscape, onFocusLeave, onRawChange, onViewChange, cellMode, onToggleMode, onCommitAndNavigate, inputRef, panelRef, sheetId, inspectionReferences, referenceColors, onReferenceHover, onReferenceModifierHover, onReferenceNavigate, onReferenceElementHover, validationMessage, formulaPreview }: {
   ariaLabel: string; autoFocus?: boolean; disabled?: boolean; initialView?: FormulaEditorSelection & { scrollTop?: number }; modelOnly?: boolean; raw: string;
   readOnly?: boolean;
   readOnlyText?: boolean;
   validationMessage?: string;
+  formulaPreview?: string;
   onReferenceElementHover?: (reference: FormulaInspectionReference | undefined, element?: HTMLElement) => void;
   referenceValues?: (identity: FormulaReferenceIdentity) => FormulaScalarValue | readonly FormulaScalarValue[] | undefined;
   resolver: FormulaReferenceResolver; sheetNames: readonly string[]; propertyNames?: readonly string[]; onApply: () => void; onCancel: () => void; onRawChange: (raw: string) => void;
@@ -64,6 +65,18 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
   const temporal = cellMode && classifyTemporalInput(raw);
   const pickerKind = temporal && temporal.kind === 'valid' ? temporal.value.kind : undefined;
   const picker = pickerKind ? temporalPickerProjection(raw, pickerKind) : undefined;
+  const temporalText = useRef<HTMLSpanElement>(null);
+  const pickerInput = useRef<HTMLInputElement>(null);
+  const openTemporalPicker = (event: MouseEvent<HTMLTextAreaElement>) => {
+    const control = pickerInput.current;
+    if (!control || control.disabled || !containsPoint(temporalText.current, event)) return;
+    try {
+      if (control.showPicker) { control.showPicker(); return; }
+    } catch {
+      // Some browsers restrict native pickers; leave their visible control usable.
+    }
+    control.focus();
+  };
   const completionsList = useRef<HTMLUListElement>(null);
   const helpPopover = useRef<HTMLDivElement | null>(null);
   const openingView = useRef(initialView);
@@ -242,9 +255,7 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
     onViewChange?.({ start: input.current.selectionStart, end: input.current.selectionEnd, scrollTop: input.current.scrollTop });
   };
   function tokenAt(event: MouseEvent<HTMLTextAreaElement>) {
-    return [...(highlight.current?.querySelectorAll<HTMLElement>('[data-reference-index]') ?? [])].find((element) => (
-      [...element.getClientRects()].some((rect) => event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom)
-    ));
+    return [...(highlight.current?.querySelectorAll<HTMLElement>('[data-reference-index]') ?? [])].find((element) => containsPoint(element, event));
   }
   function inspectionAt(index: number) {
     if (readOnlyText) return inspectionReferences?.[index];
@@ -285,7 +296,9 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
   }} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
     {!cellMode ? <div className="formula-editor-heading"><strong>Formula editor</strong><span>{shortcutLabel('editor-apply')} applies · {shortcutLabel('editor-cancel')} cancels</span></div> : null}
     <div className="formula-editor-input-wrap">
-      <pre aria-hidden="true" className="formula-editor-highlight" ref={highlight}>{analysis.tokens.map((token) => {
+      <pre aria-hidden="true" className="formula-editor-highlight" ref={highlight}>{pickerKind
+        ? <span className="formula-editor-temporal-value" ref={temporalText}>{raw}</span>
+        : analysis.tokens.map((token) => {
         const referenceIndex = readOnlyText
           ? (inspectionReferences ?? []).findIndex((reference) => reference.displaySpan.start === token.sourceSpan.start && reference.displaySpan.end === token.sourceSpan.end)
           : analysis.references.findIndex((reference) => reference.sourceSpan.start === token.sourceSpan.start && reference.sourceSpan.end === token.sourceSpan.end);
@@ -298,7 +311,7 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
       aria-invalid={validationMessage ? true : undefined} aria-describedby={[validationMessage ? validationId : '', help ? helpId : ''].filter(Boolean).join(' ') || undefined}
       aria-activedescendant={completionOpen && completionChosen ? `${completionsId}-${completionIndex}` : undefined}
       className={`formula-editor-input${cellMode ? ' sheet-grid-cell-editor' : ''}`} data-workspace-sheet-editor={sheetId}
-      disabled={disabled} aria-readonly={readOnly} onFocus={() => { setFocused(true); reportView(); }} onKeyDown={onKeyDown} onKeyUp={(event) => { setReferenceModifier(event.ctrlKey || event.metaKey); reportView(); }} onScroll={reportView} onMouseMove={hoverReference} onMouseLeave={() => { setHoveredReference(undefined); onReferenceHover?.(null); onReferenceElementHover?.(undefined); }} style={{ cursor: modifierReference ? 'pointer' : undefined }}
+      disabled={disabled} aria-readonly={readOnly} onFocus={() => { setFocused(true); reportView(); }} onKeyDown={onKeyDown} onKeyUp={(event) => { setReferenceModifier(event.ctrlKey || event.metaKey); reportView(); }} onScroll={reportView} onMouseMove={hoverReference} onMouseLeave={() => { setHoveredReference(undefined); onReferenceHover?.(null); onReferenceElementHover?.(undefined); }} style={{ cursor: modifierReference || (pickerKind && !disabled && !readOnly) ? 'pointer' : undefined }} onClick={openTemporalPicker}
       onPaste={(event) => { if (readOnly) { event.preventDefault(); event.stopPropagation(); } }}
       onCut={(event) => { if (readOnly) { event.preventDefault(); event.stopPropagation(); } }}
       onDrop={(event) => { if (readOnly) { event.preventDefault(); event.stopPropagation(); } }}
@@ -321,9 +334,15 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
         reportView();
       }} onValueChange={updateRaw} ref={attachInput} spellCheck={false} value={raw} />
     </div>
+    {cellMode === 'light' && raw.startsWith('=') && formulaPreview !== undefined
+      ? <label className="cell-formula-preview"><span>Value</span><textarea readOnly rows={1} value={formulaPreview} placeholder="Blank"
+        onKeyDown={(event) => {
+          if (matchesShortcut(event, 'editor-close')) { event.preventDefault(); input.current?.focus(); }
+          if (event.key !== 'Tab') event.stopPropagation();
+        }} /></label> : null}
     {pickerKind && picker ? <div className="cell-temporal-picker">
       <label>Choose {pickerKind === 'date' ? 'date' : 'date and time'}
-        <input aria-label={pickerKind === 'date' ? 'Choose date' : 'Choose date and time'} type={pickerKind === 'date' ? 'date' : 'datetime-local'}
+        <input ref={pickerInput} aria-label={pickerKind === 'date' ? 'Choose date' : 'Choose date and time'} type={pickerKind === 'date' ? 'date' : 'datetime-local'}
           disabled={disabled || readOnly} value={picker.value} step="any"
           onKeyDown={(event) => event.stopPropagation()}
           onChange={(event) => {
@@ -360,6 +379,11 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
 
 function HelpScrollHint() {
   return <div className="formula-editor-scroll-hint">{shortcutLabel('editor-help-scroll-up')} / {shortcutLabel('editor-help-scroll-down')} scroll help</div>;
+}
+
+function containsPoint(element: HTMLElement | null, event: MouseEvent<HTMLTextAreaElement>): boolean {
+  return Boolean(element && [...element.getClientRects()].some((rect) =>
+    event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom));
 }
 
 function FunctionHelpView({ id, help, active }: { id: string; help: FunctionHelp; active?: HelpParameter }) {

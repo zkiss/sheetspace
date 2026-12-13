@@ -8,12 +8,12 @@ import { displayedWorkspaceViewport } from './workspaceViewportMotion';
 import { useDisplayedWorkspaceViewport } from './useDisplayedWorkspaceViewport';
 import { navigationViewportMotion } from './navigationViewportMotion';
 import { drawWorkspaceGrid } from './workspaceGrid';
-import type { PendingSheetMenu, WorkspaceViewport } from './workspaceContracts';
-import { SheetFrameSize, WorkspacePosition } from '@workbook/core/model';
+import type { GridMenuTarget, PendingSheetMenu, WorkspaceViewport } from './workspaceContracts';
+import { SheetFrameProjection, SheetFrameSize, WorkspacePosition } from '@workbook/core/model';
 import {
   addFiniteWorkspaceCoordinate,
   surfaceSize as measureSurfaceSize,
-  viewportForTarget,
+  viewportForTarget, viewportForAllSheets,
   type WorkspaceTargetRect,
   zoomScaleBy,
   zoomViewportAt,
@@ -131,7 +131,7 @@ export function useWorkspaceController({
     return () => document.removeEventListener('keydown', cancelMenu, true);
   }, [pendingSheetMenu, interactionsEnabled]);
 
-  function openSheetMenu(sheetId: string, event: MouseEvent<HTMLElement>) {
+  function openSheetMenu(sheetId: string, event: MouseEvent<HTMLElement>, target?: GridMenuTarget) {
     event.preventDefault();
     event.stopPropagation();
     if (!interactionsEnabled) return;
@@ -139,6 +139,7 @@ export function useWorkspaceController({
       sheetId,
       x: event.clientX,
       y: event.clientY,
+      ...(target ? { target } : {}),
     });
   }
 
@@ -324,7 +325,7 @@ export function useWorkspaceController({
     return { x: width / 2, y: height / 2 };
   }
 
-  function resetViewport() {
+  function showAllSheets(frames: readonly SheetFrameProjection[], userInitiated = true) {
     if (unmounted.current) return;
     finishZoomPreview();
     previewGeneration.current++;
@@ -333,14 +334,17 @@ export function useWorkspaceController({
     const notify = detachViewportRestore();
     cancelViewportAnimation();
     navigationMayBeMoving.current = false;
-    viewportMovementIsUser.current = true;
-    setNavigationInterrupted(true);
-    setNavigationMotion(false);
-    if (viewportRef.current.x !== 0 || viewportRef.current.y !== 0 || viewportRef.current.scale !== 1) invalidateCreationSequence();
-    viewportRef.current = { x: 0, y: 0, scale: 1 };
+    viewportMovementIsUser.current = userInitiated;
+    if (userInitiated) {
+      setNavigationInterrupted(true);
+      setNavigationMotion(false);
+      invalidateCreationSequence();
+    }
+    const surface = workspaceSurfaceRef.current ? measureSurfaceSize(workspaceSurfaceRef.current) : { width: 0, height: 0 };
+    viewportRef.current = viewportForAllSheets(frames, surface);
     paintPanViewport(viewportRef.current);
     setViewport(viewportRef.current);
-    onBeforeUserMovement?.();
+    if (userInitiated) onBeforeUserMovement?.();
     notify?.();
   }
 
@@ -531,7 +535,7 @@ export function useWorkspaceController({
       if (!shouldRenderPanViewport || shouldRenderPanViewport(next)) setViewport(next);
     },
     endMinimapNavigation: () => { if (minimapSession.current === previewGeneration.current) finishPanPreview(true); else if (panSessionId.current === minimapSession.current) panSession.current = false; minimapSession.current = null; },
-    pendingSheetMenu, resetViewport, restoreViewport, viewport, displayedViewport,
+    pendingSheetMenu, showAllSheets, restoreViewport, viewport, displayedViewport,
     workspacePlaneRef, workspaceSurfaceRef, workspaceSurfaceSize,
     zoomWorkspace,
     zoomWorkspaceBy,

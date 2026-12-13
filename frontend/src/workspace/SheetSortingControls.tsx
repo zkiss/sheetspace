@@ -28,13 +28,19 @@ function sortingFailure(reason: string): string {
   }
 }
 
-export function SheetSortingControls({ sheet, labels, onApply, onClose }: {
+export function SheetSortingControls({ sheet, labels, preferredColumnId, onApply, onClose }: {
   sheet: SheetDocument;
   labels?: ReadonlyMap<string, string>;
+  preferredColumnId?: string;
   onApply: (sheetId: string, criteria: readonly SortCriterion[]) => SortingSubmission;
   onClose: () => void;
 }) {
-  const [draft, setDraft] = useState<DraftCriterion[]>(() => (sheet.sorting ?? []).map((item, key) => ({ ...item, key })));
+  const [draft, setDraft] = useState<DraftCriterion[]>(() => {
+    if (sheet.sorting?.length) return sheet.sorting.map((item, key) => ({ ...item, key }));
+    const columns = sheet.content.columns;
+    const columnId = preferredColumnId && columns.includes(preferredColumnId) ? preferredColumnId : columns[0];
+    return columnId ? [{ columnId, direction: 'ascending', key: 0 }] : [];
+  });
   const nextKey = useRef(draft.length);
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -100,7 +106,7 @@ export function SheetSortingControls({ sheet, labels, onApply, onClose }: {
         </div>
       </div>)}
       <div className="sheet-sorting-actions">
-        <button className="sheet-sorting-secondary" type="button" disabled={pending || criteria.length === sheet.content.columns.length} onClick={() => { const id = sheet.content.columns.find((column) => !criteria.some((item) => item.columnId === column)); if (id) setDraft([...criteria, { columnId: id, direction: 'ascending', key: nextKey.current++ }]); }}>+ Add another sort column</button>
+        <button className="sheet-sorting-secondary" type="button" disabled={pending || criteria.length === sheet.content.columns.length} onClick={() => { const id = sheet.content.columns.find((column) => !criteria.some((item) => item.columnId === column)); if (id) setDraft([...criteria, { columnId: id, direction: 'ascending', key: nextKey.current++ }]); }}>{criteria.length ? '+ Add another sort column' : '+ Add sort column'}</button>
         <button className="sheet-sorting-secondary" type="button" disabled={pending || !criteria.length} onClick={() => setDraft([])}>Clear sort</button>
         <span />
         <button className="sheet-sorting-secondary" type="button" disabled={pending} onClick={close}>Cancel</button>

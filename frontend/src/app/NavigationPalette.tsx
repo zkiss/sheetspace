@@ -32,9 +32,10 @@ export function NavigationPalette({ commands, onClose, rowPicker, panel }: {
   const panelRef = useRef<HTMLDivElement>(null);
   const panelTitle = panel?.title;
   const cancelHint = shortcutLabel('cancel');
-  const matches = commands.filter((command) => command.label.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+  const search = query.trim().toLocaleLowerCase();
+  const matches = commands.filter((command) => search ? command.label.toLocaleLowerCase().includes(search) : !command.unavailable);
   const matchAvailability = matches.map((command) => command.unavailable ? '0' : '1').join('');
-  const activeId = matches[index] ? `navigation-command-${matches[index]!.id}` : undefined;
+  const activeId = matches[index] && !matches[index]!.unavailable ? `navigation-command-${matches[index]!.id}` : undefined;
   useEffect(() => { input.current?.focus(); }, []);
   useEffect(() => { if (panelTitle) panelRef.current?.querySelector<HTMLElement>('input:not(:disabled), select:not(:disabled), button:not(:disabled)')?.focus(); }, [panelTitle]);
   useEffect(() => {

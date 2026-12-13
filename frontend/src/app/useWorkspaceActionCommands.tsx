@@ -35,7 +35,7 @@ type Panel = { kind: 'format'; title: string } | { kind: 'colour'; title: string
   | { kind: 'numbers'; title: string; fields: readonly CommandNumberField[]; apply: (values: number[]) => unknown };
 
 export function useWorkspaceActionCommands({ commands, controller, sheet, workbook, activeCell, selection, formatting, referencesVisible,
-  maximise, extraction,
+  maximise, extraction, workspaceView,
   selectionSettlement, restoreSelection,
   canUndo, canRedo, canRetryFailedSaves, navigation, closePalette, openPanel, onCreateSheet, onOpenDataModels, onOpenFunctions, onSortSheet, onRename, onDelete, onEdit, onClear,
   onSelectAxis, onSelectAll, onRowDeleted, onColumnDeleted, onToggleReferences, onFeedback, onCopy, onCut, onPaste, onCancelCut, hasPendingCut, clipboardAccess = systemClipboard }: {
@@ -43,6 +43,7 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
   selectionSettlement?: Pick<ReturnType<typeof import('@grid/useCellEditing').useCellEditing>, 'queuedSelection' | 'beginSelectionSettlement' | 'ownsSelectionSettlement' | 'cancelSelectionSettlement' | 'reconcileSelectionPublication'>;
   restoreSelection?: (selection: CellSelection | null) => boolean;
   controller: ReturnType<typeof useWorkspaceController>;
+  workspaceView?: { hasSheets: boolean; showAllSheets: () => void; minimapVisible: boolean; toggleMinimap: () => void };
   maximise?: { active: boolean; toggle: () => void; zoom: (factor: number) => void };
   extraction?: { request: (sheet: SheetDocument, selection: CellSelection) => ExtractionRequest | undefined; publication?: (request: ExtractionRequest, before: Workbook, after: Workbook) => void; onSuccess: (request: ExtractionRequest) => void; onAccepted?: (request: ExtractionRequest, target: SheetDocument) => void; onFailure?: (request?: ExtractionRequest) => void; managesOwnership?: boolean };
   sheet: SheetDocument | undefined; workbook: Workbook; activeCell: CellTarget | null; selection: CellSelection | null;
@@ -52,7 +53,7 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
   closePalette: (restoreFocus?: boolean) => void; openPanel: () => void;
   onCreateSheet: () => void;
   onOpenDataModels?: (modelId?: string) => void; onRename: (sheet: SheetDocument) => void;
-  onOpenFunctions?: () => void; onSortSheet?: (sheetId: string) => void;
+  onOpenFunctions?: () => void; onSortSheet?: (sheetId: string, preferredColumnId?: string) => void;
   onDelete: (sheet: SheetDocument) => void; onEdit: (target: CellTarget) => void; onClear: (target: CellTarget) => void;
   onSelectAxis: (axis: 'rows' | 'columns', target: CellTarget) => void; onSelectAll: (sheet: SheetDocument) => void;
   onRowDeleted: (sheet: SheetDocument, target: CellTarget) => void;
@@ -132,14 +133,16 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
   add('maximise-sheet', maximise?.active ? 'Restore to workspace' : 'Maximise sheet', 'View', run(() => maximise?.toggle()), maximise && (maximise.active || sheet) ? undefined : 'Select a sheet first');
   add('zoom-in', 'Zoom in', 'View', run(() => maximise?.active ? maximise.zoom(1.2) : controller.zoomWorkspaceBy(1.2)));
   add('zoom-out', 'Zoom out', 'View', run(() => maximise?.active ? maximise.zoom(1 / 1.2) : controller.zoomWorkspaceBy(1 / 1.2)));
-  add('reset-view', 'Reset workspace view', 'View', run(controller.resetViewport), maximise?.active ? 'Restore to workspace first' : undefined);
+  const noWorkspaceView = maximise?.active ? 'Restore to workspace first' : !workspaceView?.hasSheets ? 'No sheets to show' : undefined;
+  add('show-all-sheets', 'Show all sheets', 'View', run(() => workspaceView?.showAllSheets()), noWorkspaceView);
+  add('toggle-minimap', workspaceView?.minimapVisible ? 'Hide minimap' : 'Show minimap', 'View', run(() => workspaceView?.toggleMinimap()), noWorkspaceView);
 
   if (!sheet?.modelId) {
     add('append-row', 'Append row', 'Sheet', run(() => sheet && commands.appendRow(sheet.id)), noSheet);
     add('append-column', 'Append column', 'Sheet', run(() => sheet && commands.appendColumn(sheet.id)), noSheet);
   }
   add('rename-sheet', 'Rename sheet…', 'Sheet', run(() => sheet && onRename(sheet), false), noSheet);
-  add('sort-sheet', 'Sort sheet…', 'Sheet', run(() => sheet && onSortSheet?.(sheet.id), false), noSheet ?? (onSortSheet ? undefined : 'Sorting unavailable'));
+  add('sort-sheet', 'Sort sheet…', 'Sheet', run(() => sheet && onSortSheet?.(sheet.id, activeCell?.sheetId === sheet.id && selection?.mode !== 'rows' ? activeCell.cell.columnId : undefined), false), noSheet ?? (onSortSheet ? undefined : 'Sorting unavailable'));
   add('delete-row', 'Delete row', 'Sheet', () => {
     if (!sheet || !activeCell || activeCell.sheetId !== sheet.id) return;
     const revision = selectionRevision.current.revision;

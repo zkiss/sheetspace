@@ -30,3 +30,6 @@
 .formula-function-active { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .formula-function-help p { margin: .4rem 0; }
 .formula-function-help small { color: #526572; }
+.formula-editor-temporal-value { color: #185a72; background: #dceff5; border-radius: 2px; }
+.cell-formula-preview { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: .5rem; padding: .35rem .4rem; border-top: 1px solid #d6dee3; background: #f6f8fa; color: #526572; font: 12px/1.5 system-ui, sans-serif; }
+.cell-formula-preview textarea { width: 100%; box-sizing: border-box; resize: none; field-sizing: content; max-height: 5rem; border: 0; padding: 0 .2rem; background: transparent; color: #17202a; font: 12px/1.5 ui-monospace, SFMono-Regular, monospace; }

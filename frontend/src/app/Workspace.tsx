@@ -19,7 +19,9 @@ import { useReferenceViewports } from './useReferenceViewports';
 import { inspectStoredFormula, navigableReferencesAtCaret } from '@reference-navigation/formulaInspection';
 import { prepareCellInput } from '@application/core/cellInputPreparation';
 import { formulaPanelReferenceValues } from './formulaPanelValues';
+import { cellFormulaPreview } from './cellFormulaPreview';
 import { workbookFormulaReferenceResolver } from '@workbook/formula/reference';
+import { gridMenuCommandIds } from '@workspace/gridMenuCommands';
 import { SheetContextMenu } from '@workspace/SheetContextMenu';
 import { SheetSortingControls } from '@workspace/SheetSortingControls';
 import { SheetFrame } from '@workspace/SheetFrame';
@@ -42,7 +44,7 @@ import { displayedExtractionFramePosition, extractionOverlayPresentation } from 
 import type { ExtractionHandoffResult } from './useExtractionHandoff';
 import { WorkspaceSurface } from '@workspace/WorkspaceSurface';
 import { WorkspaceMinimap } from '@workspace/WorkspaceMinimap';
-import { isOwnedPortalTarget, eventTargetElement, isNativeContentTarget, isSheetMenuTarget } from '@workspace/workspaceEventPolicy';
+import { isOwnedPortalTarget, eventTargetElement, isNativeContentTarget, isSheetMenuTarget, gridMenuTarget } from '@workspace/workspaceEventPolicy';
 import { WorkspaceToolbar } from '@workspace/WorkspaceToolbar';
 import { NumberFormatControls } from '@workspace/NumberFormatControls';
 import { useFormattingSelection } from '@workspace/useFormattingSelection';
@@ -185,11 +187,15 @@ export function Workspace({
   const [entrySheetId, setEntrySheetId] = useState<string | null>(null);
   useEffect(() => { if (activeCell) setEntrySheetId(null); }, [activeCell]);
   const [referenceLinksVisible, setReferenceLinksVisible] = useState(false);
+  const [minimapVisible, setMinimapVisible] = useState(false);
+  const startupFitDone = useRef(false);
   const selectionTransition = useSelectionTransition(activeCell);
   const [hoveredReferenceSpan, setHoveredReferenceSpan] = useState<{ start: number; end: number } | null>(null);
   const [modifierReferenceSpan, setModifierReferenceSpan] = useState<{ start: number; end: number } | null>(null);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
-  const [sortingSheetId, setSortingSheetId] = useState<string | null>(null);
+  const [sorting, setSorting] = useState<{ sheetId: string; preferredColumnId?: string } | null>(null);
+  const sortingSheet = sorting ? workbook.documents[sorting.sheetId] : undefined;
+  const openSort = (sheetId: string, preferredColumnId?: string) => setSorting({ sheetId, preferredColumnId });
   const [errorsOpen, setErrorsOpen] = useState(false);
   const [errorReferenceHover, setErrorReferenceHover] = useState<ErrorReferenceHover>(null);
   const [errorsFocusRequest, setErrorsFocusRequest] = useState(0);
@@ -206,6 +212,11 @@ export function Workspace({
   const propertyDefinitionInvoker = useRef<HTMLElement | null>(null);
   const keyboardCommandsRef = useRef<readonly NavigationCommand[]>([]);
   const [gridInteractionSheetIds, setGridInteractionSheetIds] = useState<ReadonlySet<string>>(() => new Set());
+  const previewTarget = editingCell?.target;
+  const previewDraft = editingCell?.draft;
+  const formulaPreview = useMemo(() => previewTarget && previewDraft?.startsWith('=')
+    ? cellFormulaPreview(workbook, previewTarget, previewDraft, formulaResults)
+    : undefined, [workbook, previewTarget, previewDraft, formulaResults]);
   const sheets = sheetsInOrder(workbook);
   const extractionExit = useRef<(token: number, result: ExtractionHandoffResult) => void>(() => {});
   const extractionHandoff = useExtractionHandoff(sheets.map((sheet) => sheet.id), (token, result) => extractionExit.current(token, result));
@@ -244,7 +255,7 @@ export function Workspace({
     ? inspectStoredFormula(inspectedRaw, workbook, selectedSheet)
     : undefined;
   // A sheet dialog takes ownership from all background transient sessions.
-  const interactionsEnabled = !sheetDialogOpen && !commandPaletteOpen && !sortingSheetId;
+  const interactionsEnabled = !sheetDialogOpen && !commandPaletteOpen && !sorting;
   const formattingProjection = useFormattingSelection(selectedSheet, selectionRange);
   const cancelNavigationBeforeUserMovement = useRef<() => void>(() => {});
   const panViewportNeedsRender = useRef<(viewport: import('@workspace/workspaceContracts').WorkspaceViewport) => boolean>(() => true);
@@ -778,6 +789,12 @@ export function Workspace({
       ? { ...layout, position: frameScalePreview.position, visualScale: frameScalePreview.visualScale }
       : layout;
   });
+  useLayoutEffect(() => {
+    const size = workspaceController.workspaceSurfaceSize;
+    if (startupFitDone.current || !size || size.width <= 0 || size.height <= 0) return;
+    startupFitDone.current = true;
+    if (projectedFrames.length) workspaceController.showAllSheets(projectedFrames, false);
+  });
   const projectedFramesById = new Map(projectedFrames.map((frame) => [frame.id, frame]));
   const extractionSlots = extractionHandoff.handoff
     ? extractionStacking(projectedFrames, extractionHandoff.handoff.source.id)
@@ -844,9 +861,8 @@ export function Workspace({
     workspaceController.closeSheetMenu();
     onOpenRenameDialog(sheet);
   }
-  const menuSheet = workspaceController.pendingSheetMenu
-    ? sheets.find((sheet) => sheet.id === workspaceController.pendingSheetMenu!.sheetId)
-    : undefined;
+  const sheetMenu = workspaceController.pendingSheetMenu;
+  const menuSheet = sheetMenu ? workbook.documents[sheetMenu.sheetId] : undefined;
   function copyGridSelection() {
     const selection = selectionRange ?? (activeCell
       ? { mode: 'cells' as const, anchor: activeCell, extent: activeCell }
@@ -960,6 +976,8 @@ export function Workspace({
     commands: { ...commands, bindSheetToModel, unbindSheetFromModel }, controller: workspaceController, sheet: selectedSheet, workbook, activeCell, selection: selectionRange,
     selectionSettlement, restoreSelection: onRestoreSelection,
     maximise: { active: modeActive, toggle: toggleMaximise, zoom: zoomMaximisedView },
+    workspaceView: { hasSheets: projectedFrames.length > 0, showAllSheets: () => workspaceController.showAllSheets(projectedFrames),
+      minimapVisible, toggleMinimap: () => setMinimapVisible((visible) => !visible) },
     extraction: {
       managesOwnership: true,
       request: (sheet, selection) => {
@@ -1039,7 +1057,7 @@ export function Workspace({
     formatting: formattingProjection, referencesVisible: referenceLinksVisible, canUndo, canRedo, canRetryFailedSaves,
     navigation: navigationHistory, closePalette: closeCommandPalette,
     openPanel: () => { setPaletteChoices(null); setRowPickerOpen(false); setPaletteView((view) => view + 1); setCommandPaletteOpen(true); },
-    onOpenDataModels, onOpenFunctions, onSortSheet: setSortingSheetId, onRename: handleOpenRenameDialog,
+    onOpenDataModels, onOpenFunctions, onSortSheet: openSort, onRename: handleOpenRenameDialog,
     onDelete: (sheet) => { if (editingCell?.target.sheetId === sheet.id) onCancelEdit(); return commands.deleteSheet(sheet.id); },
     onEdit: onStartEdit, onClear: (target) => reportWriteOutcome(onClearCell(target)),
     onSelectAxis: (axis, target) => onSelectAxis(axis, target, false),
@@ -1144,12 +1162,13 @@ export function Workspace({
   }, [activeCell?.sheetId, editingCell, gridFocusLease, interactionsEnabled, navigationKeyboardEnabled, onRestoreGridFocus, workspaceController]);
   return (
     <>
-      {sortingSheetId && workbook.documents[sortingSheetId] && <SheetSortingControls
-        key={sortingSheetId}
-        sheet={workbook.documents[sortingSheetId]}
-        labels={modelColumnPresentation(workbook.documents[sortingSheetId], workbook.dataModels).columnLabels}
+      {sortingSheet && <SheetSortingControls
+        key={sortingSheet.id}
+        sheet={sortingSheet}
+        preferredColumnId={sorting?.preferredColumnId}
+        labels={modelColumnPresentation(sortingSheet, workbook.dataModels).columnLabels}
         onApply={commands.configureSorting}
-        onClose={() => { setSortingSheetId(null); onRestoreGridFocus(); }}
+        onClose={() => { setSorting(null); onRestoreGridFocus(); }}
       />}
       <WorkspaceToolbar
         canMaximise={Boolean(selectedSheet) || modeActive}
@@ -1216,15 +1235,26 @@ export function Workspace({
       <WorkspaceSurface
         concealBackground={maximise.state.mode === 'maximised'}
         concealPeers={maximise.state.mode === 'maximised'}
-        contextMenu={workspaceController.pendingSheetMenu && menuSheet ? (
+        contextMenu={sheetMenu && menuSheet ? (
           <SheetContextMenu
             key={menuSheet.id}
-            menu={workspaceController.pendingSheetMenu}
+            menu={sheetMenu}
+            gridActions={sheetMenu.target && gridMenuCommandIds(sheetMenu.target).flatMap((id) => {
+              const action = actionPalette.commands.find((item) => item.id === id);
+              if (!action) return [];
+              return [{ ...action, unavailable: menuSheet.id === selectedSheet?.id ? action.unavailable : 'Select cells on this sheet first',
+                run: () => {
+                  workspaceController.closeSheetMenu();
+                  const target = sheetMenu.target;
+                  if (id === 'edit-cell' && target?.kind === 'cell') onStartEdit({ sheetId: menuSheet.id, cell: { rowId: target.rowId, columnId: target.columnId } });
+                  else action.run();
+                } }];
+            })}
             extraction={(() => {
               const action = actionPalette.commands.find((item) => item.id === 'extract-selection')!;
               return { unavailable: menuSheet.id === selectedSheet?.id ? action.unavailable : 'Select cells on this sheet first', run: () => { workspaceController.closeSheetMenu(); action.run(); } };
             })()}
-            onSort={() => { setSortingSheetId(menuSheet.id); workspaceController.closeSheetMenu(); }}
+            onSort={() => { openSort(menuSheet.id, sheetMenu.target?.kind === 'column' ? sheetMenu.target.axisId : undefined); workspaceController.closeSheetMenu(); }}
             modelControls={<SheetModelControls key={menuSheet.id} models={dataModels} onBind={bindSheetToModel} onOpenDataModels={(modelId) => { workspaceController.closeSheetMenu(); onOpenDataModels?.(modelId); }} onUnbind={unbindSheetFromModel} sheet={menuSheet} />}
             onAppendColumn={(sheetId) => {
               workspaceController.closeSheetMenu();
@@ -1258,7 +1288,7 @@ export function Workspace({
         onContextMenu={workspaceController.handleWorkspaceContextMenu}
         overlay={(
           <>
-            <WorkspaceMinimap frames={projectedFrames} surface={workspaceController.workspaceSurfaceSize} viewport={workspaceController.viewport} surfaceRef={workspaceController.workspaceSurfaceRef} concealed={modeActive} disabled={!interactionsEnabled || modeActive || Boolean(workspaceController.pendingSheetMenu)} begin={workspaceController.beginMinimapNavigation} move={workspaceController.moveMinimapViewport} finish={workspaceController.endMinimapNavigation} />
+            {minimapVisible && projectedFrames.length > 0 ? <WorkspaceMinimap onHide={() => setMinimapVisible(false)} frames={projectedFrames} surface={workspaceController.workspaceSurfaceSize} viewport={workspaceController.viewport} surfaceRef={workspaceController.workspaceSurfaceRef} concealed={modeActive} disabled={!interactionsEnabled || modeActive || Boolean(workspaceController.pendingSheetMenu)} begin={workspaceController.beginMinimapNavigation} move={workspaceController.moveMinimapViewport} finish={workspaceController.endMinimapNavigation} /> : null}
             {formulaInspection && !modeActive ? <ContextualReferenceLinks editorActive={Boolean(editingCell)} hoveredSourceSpan={hoveredReferenceSpan} pulseSourceSpan={modifierReferenceSpan} onNavigate={navigateReference} references={contextualReferenceItems} source={contextualSourceGeometry} surfaceSize={referenceSurfaceSize} visible={referenceLinksVisible} /> : null}
           </>
         )}
@@ -1350,7 +1380,23 @@ export function Workspace({
                 />
               )}
               key={sheet.id}
-              onOpenSheetMenu={workspaceController.openSheetMenu}
+              onOpenSheetMenu={(sheetId, event) => {
+                const target = gridMenuTarget(event.target);
+                if (target && interactionsEnabled) {
+                  const current = activeCell?.sheetId === sheetId ? activeCell.cell : undefined;
+                  const rowId = target.kind === 'cell' ? target.rowId : target.kind === 'row' ? target.axisId : current?.rowId ?? sheet.content.rows[0];
+                  const columnId = target.kind === 'cell' ? target.columnId : target.kind === 'column' ? target.axisId : current?.columnId ?? sheet.content.columns[0];
+                  if (rowId && columnId) {
+                    const next = { sheetId, cell: { rowId, columnId } };
+                    if (target.kind !== 'cell' || !target.selected || !current) {
+                      cancelNavigationBeforeUserMovement.current();
+                      if (target.kind === 'cell') onSelectCell(next);
+                      else onSelectAxis(target.kind === 'row' ? 'rows' : 'columns', next, false);
+                    }
+                  }
+                }
+                workspaceController.openSheetMenu(sheetId, event, target);
+              }}
               onMaximise={interactionsEnabled && !modeActive && sheet.id !== paintOwner?.source.id && sheet.id !== paintOwner?.targetId && sheet.id !== extractionPresentation?.targetId ? (keyboard) => {
                 const saved = frameProjection(sheet);
                 const displayed = liveFrame(sheet.id, displayedFrames.current.get(sheet.id) ?? saved);
@@ -1459,6 +1505,7 @@ export function Workspace({
                         customFunctions: workbook.functions,
                     propertyNames: [...modelColumnPresentation(sheet, workbook.dataModels).columnLabels.values()],
                         referenceValues: (identity) => formulaPanelReferenceValues(identity, formulaResolver, formulaResults),
+                        formulaPreview: sheetEditingCell ? formulaPreview : undefined,
                         inspectionReferences: sheetEditingCell ? formulaInspection?.references : undefined,
                         referenceColors: formulaReferenceColors,
                         onReferenceHover: setHoveredReferenceSpan,

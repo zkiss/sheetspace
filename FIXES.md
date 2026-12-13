@@ -3,3 +3,6 @@
 - Removed the cell input-type dropdown and its keyboard shortcut. Cell edits infer dates and local datetimes; double-quoted strings stay text. The native picker follows recognized temporal values.
 - Kept the cell editor open when React Strict Mode temporarily detaches its input ref. Actual removal still preserves the draft.
 - Clarified the rapid-feedback guidance in `AGENTS.md`: use the smallest check that confirms the fix, check nearby behavior only when it could be affected, and defer broader testing until hardening.
+- Made the command palette show available actions at rest and include disabled matches when searching. The minimap is off on every load and toggles from the palette; Show all sheets replaces Reset workspace view and fits the initial view.
+- Made grid context menus specific to their target and defaulted new sorts to one ascending rule for the clicked or active column.
+- Added a live selectable formula result in the light cell editor and a clickable, highlighted date or datetime value in the editor.

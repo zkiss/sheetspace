@@ -1,3 +1,5 @@
+import type { GridMenuTarget } from './workspaceContracts';
+
 const NATIVE_EDITOR = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]';
 const NATIVE_BOUNDARY = '[data-workspace-native-content], [role="menu"]';
 const CONTROL = 'button, a';
@@ -56,4 +58,16 @@ export function isOwnedPortalTarget(target: EventTarget | null, surface: HTMLEle
   const sheetId = editor?.dataset.workspaceSheetEditor;
   return sheetId !== undefined
     && surface.querySelector<HTMLElement>(`${SHEET_FRAME}[data-sheet-id="${cssAttributeString(sheetId)}"]`) !== null;
+}
+
+
+export function gridMenuTarget(target: EventTarget | null): GridMenuTarget | undefined {
+  const element = eventTargetElement(target)?.closest<HTMLElement>('[data-cell-key], [data-axis-selection-mode]');
+  const axisId = element?.dataset.axisId;
+  if (axisId && element?.dataset.axisSelectionMode === 'rows') return { kind: 'row', axisId };
+  if (axisId && element?.dataset.axisSelectionMode === 'columns') return { kind: 'column', axisId };
+  const rowId = element?.closest<HTMLElement>('[data-motion-row]')?.dataset.motionRow;
+  const columnId = element?.dataset.motionColumn;
+  if (rowId && columnId) return { kind: 'cell', rowId, columnId, selected: element?.getAttribute('aria-selected') === 'true' };
+  return undefined;
 }
