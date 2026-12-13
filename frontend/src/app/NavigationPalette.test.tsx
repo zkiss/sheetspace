@@ -48,3 +48,19 @@ describe('NavigationPalette', () => {
     expect(screen.getByRole('option', { name: 'Go to Alpha' })).toHaveAttribute('id', 'navigation-command-alpha');
   });
 });
+
+it('hides unavailable actions for blank searches but shows their reason when searched without activating them', async () => {
+  const user = userEvent.setup();
+  const run = vi.fn();
+  render(<NavigationPalette commands={[{ id: 'disabled', label: 'Show all sheets', unavailable: 'No sheets to show', run }]} onClose={vi.fn()} />);
+  const search = screen.getByLabelText('Command search');
+  expect(screen.queryByText('Show all sheets')).not.toBeInTheDocument();
+  await user.type(search, '   ');
+  expect(screen.queryByText('Show all sheets')).not.toBeInTheDocument();
+  await user.clear(search);
+  await user.type(search, 'SHOW ALL');
+  expect(screen.getByText('Show all sheets')).toBeInTheDocument();
+  expect(screen.getByText('No sheets to show')).toBeInTheDocument();
+  await user.keyboard('{ArrowDown}{Enter}');
+  expect(run).not.toHaveBeenCalled();
+});

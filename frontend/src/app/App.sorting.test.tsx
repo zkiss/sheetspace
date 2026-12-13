@@ -11,13 +11,32 @@ it('applies sorting through the real workspace and keeps sheet settings independ
   const menu = screen.getByRole('menu', { name: 'First sheet menu' });
   fireEvent.click(within(menu).getByRole('menuitem', { name: 'Sort…' }));
   const dialog = screen.getByRole('dialog', { name: 'Sort First' });
-  fireEvent.click(within(dialog).getByRole('button', { name: '+ Add another sort column' }));
   fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Sort First' })).not.toBeInTheDocument());
   expect(screen.getByRole('cell', { name: 'First A1 cell' })).toHaveTextContent('1');
   fireEvent.contextMenu(screen.getByRole('article', { name: 'Sheet Second' }));
   fireEvent.click(within(screen.getByRole('menu', { name: 'Second sheet menu' })).getByRole('menuitem', { name: 'Sort…' }));
-  expect(screen.getByRole('dialog', { name: 'Sort Second' })).toHaveTextContent('No sorting applied');
+  expect(within(screen.getByRole('dialog', { name: 'Sort Second' })).getByLabelText('Column 1')).toHaveValue(second.content.columns[0]);
   expect(screen.getByRole('cell', { name: 'Second A1 cell' })).toHaveTextContent('3');
 });
 
+
+it('uses separate cell, row, column and frame menus and sorts from the clicked header', () => {
+  const sheet = smallSheetDocument({ id: 'sheet', name: 'Budget' });
+  render(<App initialWorkbook={workbookWithSheets([sheet])} />);
+  const frame = screen.getByRole('article', { name: 'Sheet Budget' });
+  fireEvent.contextMenu(within(frame).getByRole('cell', { name: 'Budget A1 empty cell' }));
+  expect(within(screen.getByRole('menu', { name: 'Budget cell menu' })).getByRole('menuitem', { name: 'Edit or inspect cell formula' })).toBeEnabled();
+  expect(within(screen.getByRole('menu')).queryByRole('menuitem', { name: 'Bring forward' })).not.toBeInTheDocument();
+  fireEvent.contextMenu(within(frame).getByRole('rowheader', { name: /^1 Resize/ }));
+  expect(within(screen.getByRole('menu', { name: 'Budget row menu' })).getByRole('menuitem', { name: 'Row height…' })).toBeEnabled();
+  fireEvent.contextMenu(within(frame).getByRole('columnheader', { name: /^B Resize/ }));
+  expect(within(screen.getByRole('menu', { name: 'Budget column menu' })).getByRole('menuitem', { name: 'Rename column…' })).toBeEnabled();
+  fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Sort by this column…' }));
+  const dialog = screen.getByRole('dialog', { name: 'Sort Budget' });
+  expect(within(dialog).getByLabelText('Column 1')).toHaveValue(sheet.content.columns[1]);
+  expect(within(dialog).getByLabelText('Sort order 1')).toHaveValue('ascending');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  fireEvent.contextMenu(within(frame).getByRole('heading', { name: 'Budget' }));
+  expect(within(screen.getByRole('menu', { name: 'Budget sheet menu' })).getByRole('menuitem', { name: 'Bring forward' })).toBeEnabled();
+});

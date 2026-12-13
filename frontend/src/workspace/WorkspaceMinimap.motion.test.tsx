@@ -20,7 +20,7 @@ it('tracks interpolated controller navigation and interrupts it from the map', (
       navigationMotion={controller.navigationMotion} viewport={controller.viewport}
       workspacePlaneRef={controller.workspacePlaneRef} workspaceSurfaceRef={controller.workspaceSurfaceRef}
       overlay={<WorkspaceMinimap frames={[{ id: 'near', name: 'Near', position: { x: 0, y: 0 }, size: { width: 200, height: 100 }, visualScale: 1, zIndex: 1 }, { id: 'far', name: 'Far', position: { x: 4000, y: 0 }, size: { width: 200, height: 100 }, visualScale: 1, zIndex: 1 }]} surface={controller.workspaceSurfaceSize} viewport={controller.viewport}
-        surfaceRef={controller.workspaceSurfaceRef} concealed={false} disabled={false}
+        onHide={vi.fn()} surfaceRef={controller.workspaceSurfaceRef} concealed={false} disabled={false}
         begin={controller.beginMinimapNavigation} move={controller.moveMinimapViewport} finish={controller.endMinimapNavigation} />}>
       {null}
     </WorkspaceSurface>;

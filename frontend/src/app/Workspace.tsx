@@ -46,6 +46,7 @@ import { WorkspaceSurface } from '@workspace/WorkspaceSurface';
 import { WorkspaceMinimap } from '@workspace/WorkspaceMinimap';
 import { isOwnedPortalTarget, eventTargetElement, isNativeContentTarget, isSheetMenuTarget, gridMenuTarget } from '@workspace/workspaceEventPolicy';
 import { WorkspaceToolbar } from '@workspace/WorkspaceToolbar';
+import { WorkspaceContextMenu } from '@workspace/WorkspaceContextMenu';
 import { NumberFormatControls } from '@workspace/NumberFormatControls';
 import { useFormattingSelection } from '@workspace/useFormattingSelection';
 import { mountedWorkspaceFrameIds } from '@workspace/workspaceFrameVirtualization';
@@ -189,6 +190,7 @@ export function Workspace({
   const [referenceLinksVisible, setReferenceLinksVisible] = useState(false);
   const [minimapVisible, setMinimapVisible] = useState(false);
   const startupFitDone = useRef(false);
+  const [workspaceMenu, setWorkspaceMenu] = useState<{ x: number; y: number } | null>(null);
   const selectionTransition = useSelectionTransition(activeCell);
   const [hoveredReferenceSpan, setHoveredReferenceSpan] = useState<{ start: number; end: number } | null>(null);
   const [modifierReferenceSpan, setModifierReferenceSpan] = useState<{ start: number; end: number } | null>(null);
@@ -791,7 +793,8 @@ export function Workspace({
   });
   useLayoutEffect(() => {
     const size = workspaceController.workspaceSurfaceSize;
-    if (startupFitDone.current || !size || size.width <= 0 || size.height <= 0) return;
+    const surface = workspaceController.workspaceSurfaceRef.current;
+    if (startupFitDone.current || !size || size.width <= 0 || size.height <= 0 || !surface?.clientWidth || !surface.clientHeight) return;
     startupFitDone.current = true;
     if (projectedFrames.length) workspaceController.showAllSheets(projectedFrames, false);
   });
@@ -1194,6 +1197,8 @@ export function Workspace({
             selection={selectionRange}
           />}
         onCreateSheet={createSheet}
+        canShowAllSheets={interactionsEnabled && !modeActive && projectedFrames.length > 0}
+        onShowAllSheets={() => workspaceController.showAllSheets(projectedFrames)}
         canGoBack={navigationHistory.canGoBack}
         canGoForward={navigationHistory.canGoForward}
         onGoBack={() => navigationHistory.traverse('back')}
@@ -1285,9 +1290,14 @@ export function Workspace({
         isPanningWorkspace={workspaceController.isPanningWorkspace}
         navigationMotion={(navigationMotion || workspaceController.navigationMotion) && !workspaceController.navigationInterrupted && !workspaceController.isPanningWorkspace}
         onCreateSheet={createSheet}
-        onContextMenu={workspaceController.handleWorkspaceContextMenu}
+        onContextMenu={(event) => {
+          const alreadyPrevented = event.defaultPrevented;
+          workspaceController.handleWorkspaceContextMenu(event);
+          if (!alreadyPrevented && event.defaultPrevented && interactionsEnabled && !modeActive) setWorkspaceMenu({ x: event.clientX, y: event.clientY });
+        }}
         overlay={(
           <>
+            {workspaceMenu && interactionsEnabled && !modeActive && <WorkspaceContextMenu position={workspaceMenu} disabled={!projectedFrames.length} onClose={() => setWorkspaceMenu(null)} onShowAllSheets={() => workspaceController.showAllSheets(projectedFrames)} />}
             {minimapVisible && projectedFrames.length > 0 ? <WorkspaceMinimap onHide={() => setMinimapVisible(false)} frames={projectedFrames} surface={workspaceController.workspaceSurfaceSize} viewport={workspaceController.viewport} surfaceRef={workspaceController.workspaceSurfaceRef} concealed={modeActive} disabled={!interactionsEnabled || modeActive || Boolean(workspaceController.pendingSheetMenu)} begin={workspaceController.beginMinimapNavigation} move={workspaceController.moveMinimapViewport} finish={workspaceController.endMinimapNavigation} /> : null}
             {formulaInspection && !modeActive ? <ContextualReferenceLinks editorActive={Boolean(editingCell)} hoveredSourceSpan={hoveredReferenceSpan} pulseSourceSpan={modifierReferenceSpan} onNavigate={navigateReference} references={contextualReferenceItems} source={contextualSourceGeometry} surfaceSize={referenceSurfaceSize} visible={referenceLinksVisible} /> : null}
           </>

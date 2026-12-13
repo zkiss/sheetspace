@@ -60,7 +60,7 @@ it.each(['reset', 'freeze', 'interrupt'] as const)('does not cancel a successor 
     app.animation.cancel.mockClear();
   };
   act(() => {
-    if (action === 'reset') app.controller.resetViewport();
+    if (action === 'reset') app.controller.showAllSheets([]);
     else if (action === 'freeze') app.controller.freezeDisplayedViewport();
     else app.controller.panWorkspace(1, 0);
   });
@@ -113,7 +113,7 @@ it.each(['reset', 'freeze', 'interrupt'] as const)('does not cancel a successor 
     });
   });
   act(() => {
-    if (action === 'reset') app.controller.resetViewport();
+    if (action === 'reset') app.controller.showAllSheets([]);
     else if (action === 'freeze') app.controller.freezeDisplayedViewport(true);
     else app.controller.panWorkspace(1, 0);
   });
@@ -363,7 +363,7 @@ it.each(['reset', 'freeze'] as const)('retires an admitted native pinch across %
   const surface = app.plane.parentElement!;
   gesture(surface, 'gesturestart', 1);
   act(() => {
-    if (handoff === 'reset') app.controller.resetViewport();
+    if (handoff === 'reset') app.controller.showAllSheets([]);
     else app.controller.commitFrozenViewport({ x: 25, y: 35, scale: 1 });
   });
   const expected = app.controller.viewport;

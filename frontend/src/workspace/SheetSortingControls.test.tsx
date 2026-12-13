@@ -10,7 +10,6 @@ it('edits ordered distinct criteria as one command and closes after saving', asy
   const apply = vi.fn(() => ({ result, completion: Promise.resolve(result) }));
   const close = vi.fn();
   render(<SheetSortingControls sheet={sheet} onApply={apply} onClose={close} />);
-  fireEvent.click(screen.getByRole('button', { name: /Add another sort column/ }));
   expect(screen.getByRole('button', { name: 'Move sort rule 1 up' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: /Add another sort column/ }));
   expect(screen.getByRole('button', { name: /Add another sort column/ })).toBeDisabled();
@@ -53,8 +52,7 @@ it('shows rejection and pending feedback without losing the draft', async () => 
     .mockReturnValueOnce({ result: rejected, completion: Promise.resolve(rejected) });
   const close = vi.fn();
   render(<SheetSortingControls sheet={sheet} onApply={apply} onClose={close} />);
-  expect(screen.getByRole('button', { name: /Add another sort column/ })).toHaveFocus();
-  fireEvent.click(screen.getByRole('button', { name: /Add another sort column/ }));
+  expect(screen.getByLabelText('Column 1')).toHaveFocus();
   fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
   expect(screen.getByRole('alert')).toHaveTextContent('could not be applied');
   fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
@@ -75,7 +73,6 @@ it('keeps keyboard focus on the column selector when its value changes', async (
   const sheet = sheetDocument({ id: 's', name: 'Sheet', columnCount: 2 });
   const result = { ok: true as const };
   render(<SheetSortingControls sheet={sheet} onApply={() => ({ result, completion: Promise.resolve(result) })} onClose={vi.fn()} />);
-  await user.click(screen.getByRole('button', { name: /Add another sort column/ }));
   const column = screen.getByLabelText('Column 1');
   column.focus();
   await user.selectOptions(column, 's:column:2');
@@ -111,7 +108,6 @@ it.each([
   const apply = vi.fn(() => ({ result, completion: Promise.resolve(result) }));
   const close = vi.fn();
   render(<SheetSortingControls sheet={sheet} onApply={apply} onClose={close} />);
-  fireEvent.click(screen.getByRole('button', { name: /Add another sort column/ }));
   fireEvent.change(screen.getByLabelText('Sort order 1'), { target: { value: 'descending' } });
   fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
@@ -119,4 +115,21 @@ it.each([
   expect(screen.getByLabelText('Sort order 1')).toHaveValue('descending');
   expect(apply).toHaveBeenCalledExactlyOnceWith(sheet.id, [{ columnId: sheet.content.columns[0], direction: 'descending' }]);
   expect(close).not.toHaveBeenCalled();
+});
+
+it('starts an unsorted sheet at the preferred column and preserves existing sort rules', () => {
+  const sheet = sheetDocument({ id: 's', name: 'Sheet', columnCount: 3 });
+  const [first, second, third] = sheet.content.columns;
+  const result = { ok: true as const };
+  const props = { preferredColumnId: third, onApply: () => ({ result, completion: Promise.resolve(result) }), onClose: vi.fn() };
+  const unsorted = render(<SheetSortingControls sheet={sheet} {...props} />);
+  expect(screen.getByLabelText('Column 1')).toHaveValue(third);
+  expect(screen.getByLabelText('Sort order 1')).toHaveValue('ascending');
+  expect(screen.queryByLabelText('Column 2')).not.toBeInTheDocument();
+  unsorted.unmount();
+  const sorted = { ...sheet, sorting: [{ columnId: second!, direction: 'descending' as const }, { columnId: first!, direction: 'ascending' as const }] };
+  render(<SheetSortingControls sheet={sorted} {...props} />);
+  expect(screen.getByLabelText('Column 1')).toHaveValue(second);
+  expect(screen.getByLabelText('Sort order 1')).toHaveValue('descending');
+  expect(screen.getByLabelText('Column 2')).toHaveValue(first);
 });

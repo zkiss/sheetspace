@@ -17,6 +17,8 @@ export function WorkspaceToolbar({
   referencesVisible = false,
   formatControls,
   onCreateSheet,
+  onShowAllSheets,
+  canShowAllSheets = false,
   onOpenDataModels,
   onOpenFunctions,
   onOpenCommandPalette,
@@ -42,6 +44,8 @@ export function WorkspaceToolbar({
   referencesVisible?: boolean;
   formatControls: ReactNode;
   onCreateSheet: () => void;
+  onShowAllSheets?: () => void;
+  canShowAllSheets?: boolean;
   onOpenDataModels?: () => void;
   onOpenFunctions?: () => void;
   onOpenCommandPalette?: () => void;
@@ -63,6 +67,7 @@ export function WorkspaceToolbar({
     <div className="workspace-chrome">
       <header className="workspace-toolbar" aria-label="Workspace controls">
         <button className="workspace-new-sheet" onClick={onCreateSheet} type="button">New sheet</button>
+        <button className="workspace-new-sheet" data-workspace-navigation disabled={!canShowAllSheets} onClick={onShowAllSheets} type="button">Show all sheets</button>
         <button aria-label="Back" className="workspace-new-sheet" data-workspace-navigation disabled={!canGoBack} onClick={onGoBack} title={titles.back} type="button">Back</button>
         <button aria-label="Forward" className="workspace-new-sheet" data-workspace-navigation disabled={!canGoForward} onClick={onGoForward} title={titles.forward} type="button">Forward</button>
         <button className="workspace-new-sheet" data-workspace-navigation id="data-models-button" onClick={() => onOpenDataModels?.()} type="button">Data models</button>

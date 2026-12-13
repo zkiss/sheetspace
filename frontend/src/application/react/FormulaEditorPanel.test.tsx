@@ -31,6 +31,40 @@ describe('FormulaEditorPanel', () => {
     expect(change).not.toHaveBeenCalled();
   });
 
+  it('shows a read-only preview only for the light editor formula', () => {
+    const onRawChange = vi.fn();
+    const onApply = vi.fn();
+    const props = { ariaLabel: 'Cell', resolver, sheetNames: [], onApply, onCancel: vi.fn(), onRawChange };
+    const { rerender } = render(<FormulaEditorPanel {...props} raw="=1" cellMode="light" formulaPreview="1" autoFocus />);
+    const input = screen.getByRole('textbox', { name: 'Cell' });
+    const preview = screen.getByRole('textbox', { name: 'Value' });
+    expect(input).toHaveFocus();
+    expect(preview).toHaveValue('1');
+    expect(preview).toHaveAttribute('readonly');
+    fireEvent.keyDown(preview, { key: 'Enter' });
+    expect(onApply).not.toHaveBeenCalled();
+    rerender(<FormulaEditorPanel {...props} raw="=SUM(" cellMode="light" formulaPreview="#PARSE!" />);
+    expect(preview).toHaveValue('#PARSE!');
+    rerender(<FormulaEditorPanel {...props} raw="12" cellMode="light" formulaPreview="stale" />);
+    expect(screen.queryByRole('textbox', { name: 'Value' })).not.toBeInTheDocument();
+    rerender(<FormulaEditorPanel {...props} raw="=1" cellMode="heavy" formulaPreview="1" />);
+    expect(screen.queryByRole('textbox', { name: 'Value' })).not.toBeInTheDocument();
+  });
+
+  it('opens the native picker from the highlighted date text, not from empty input space', () => {
+    render(<FormulaEditorPanel ariaLabel="Cell" raw="2024-02-29" resolver={resolver} sheetNames={[]} cellMode="light" onApply={vi.fn()} onCancel={vi.fn()} onRawChange={vi.fn()} />);
+    const input = screen.getByRole('textbox', { name: 'Cell' });
+    const highlight = screen.getByText('2024-02-29', { selector: 'span' });
+    const picker = screen.getByLabelText('Choose date') as HTMLInputElement;
+    const showPicker = vi.fn();
+    Object.defineProperty(picker, 'showPicker', { value: showPicker });
+    vi.spyOn(highlight, 'getClientRects').mockReturnValue([new DOMRect(0, 0, 100, 20)] as unknown as DOMRectList);
+    fireEvent.click(input, { clientX: 105, clientY: 10 });
+    expect(showPicker).not.toHaveBeenCalled();
+    fireEvent.click(input, { clientX: 10, clientY: 10 });
+    expect(showPicker).toHaveBeenCalledOnce();
+  });
+
   it('ignores incomplete native picker changes and clears only with the explicit action', () => {
     const change = vi.fn();
     const exact = '2024-02-29 12:34:00.123456789';

@@ -13,8 +13,18 @@ describe('workspace palette actions', () => {
     act(() => command('functions').run());
     act(() => command('sort-sheet').run());
     expect(props.onOpenFunctions).toHaveBeenCalledOnce();
-    expect(props.onSortSheet).toHaveBeenCalledWith(sheet.id);
+    expect(props.onSortSheet).toHaveBeenCalledWith(sheet.id, sheet.content.columns[0]);
     expect(props.closePalette).toHaveBeenCalledWith(false);
+  });
+
+  it('defaults a range sort to the anchor column even when the active cell is at the other end', () => {
+    const { command, hook, props, sheet, cell } = setup(3);
+    const anchor = { ...cell, cell: { ...cell.cell, columnId: sheet.content.columns[2]! } };
+    props.selection = { mode: 'cells', anchor, extent: cell };
+    props.onSortSheet = vi.fn();
+    hook.rerender();
+    act(() => command('sort-sheet').run());
+    expect(props.onSortSheet).toHaveBeenCalledExactlyOnceWith(sheet.id, anchor.cell.columnId);
   });
 
   it('makes sorting unavailable without a selected sheet', () => {

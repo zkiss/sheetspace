@@ -362,3 +362,21 @@ it('reveals targets off the leading workspace edges without shifting already-vis
   const vertical = viewportForTarget({ ...setup, target: { left: 100, right: 120, top: -40, bottom: -20 } });
   expect(vertical).toEqual({ oversized: false, viewport: { x: 0, y: 88, scale: 1 } });
 });
+
+it('fits actual scaled frame bounds independently of viewport, including negative positions and zoom limits', async () => {
+  const { viewportForAllSheets } = await import('@workspace/workspaceGeometry');
+  const frame = (x: number, y: number, visualScale: number) => ({ id: `${x}`, name: 'Sheet', position: { x, y }, size: { width: 200, height: 100 }, visualScale, zIndex: 1 });
+  expect(viewportForAllSheets([], { width: 800, height: 600 })).toEqual({ x: 0, y: 0, scale: 1 });
+  const single = viewportForAllSheets([frame(-100, -50, 2)], { width: 800, height: 600 });
+  expect(single).toEqual({ x: 300, y: 230, scale: 1 });
+  const bounds = [frame(-1000, -200, 2), frame(1000, 200, 1)];
+  const fit = viewportForAllSheets(bounds, { width: 800, height: 600 });
+  for (const sheet of bounds) {
+    const rect = workspaceRectForFrame(sheet);
+    expect(rect.left * fit.scale + fit.x).toBeGreaterThanOrEqual(0);
+    expect(rect.right * fit.scale + fit.x).toBeLessThanOrEqual(800);
+    expect(rect.top * fit.scale + fit.y).toBeGreaterThanOrEqual(0);
+    expect(rect.bottom * fit.scale + fit.y).toBeLessThanOrEqual(600);
+  }
+  expect(viewportForAllSheets([frame(-1e8, 0, 1), frame(1e8, 0, 1)], { width: 800, height: 600 }).scale).toBe(clampWorkspaceZoom(0.000001));
+});
