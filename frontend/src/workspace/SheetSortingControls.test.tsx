@@ -133,3 +133,10 @@ it('starts an unsorted sheet at the preferred column and preserves existing sort
   expect(screen.getByLabelText('Sort order 1')).toHaveValue('descending');
   expect(screen.getByLabelText('Column 2')).toHaveValue(first);
 });
+
+it('offers an empty draft when a new sheet has no columns', () => {
+  const sheet = sheetDocument({ id: 'empty', name: 'Empty', columnCount: 0 });
+  render(<SheetSortingControls sheet={sheet} preferredColumnId="missing" onApply={vi.fn()} onClose={vi.fn()} />);
+  expect(screen.getByText(/No sorting applied/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '+ Add sort column' })).toBeDisabled();
+});

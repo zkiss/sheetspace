@@ -124,3 +124,32 @@ describe('workspace map', () => {
     expect(screen.getByRole('button', { name: 'Hide minimap' })).toBeDisabled();
   });
 });
+
+it('does not move when a viewport gesture cannot begin', () => {
+  const { map, props } = setup();
+  props.begin.mockReturnValueOnce(null as never);
+  fireEvent.pointerDown(map, { button: 0, pointerId: 1, clientX: 50, clientY: 60 });
+  expect(props.begin).toHaveBeenCalledOnce();
+  expect(props.move).not.toHaveBeenCalled();
+  expect(props.finish).not.toHaveBeenCalled();
+});
+
+it('finishes a drag safely if pointer capture was already lost', () => {
+  const { map, props } = setup();
+  Object.assign(map, { hasPointerCapture: () => false });
+  fireEvent.pointerDown(map, { button: 0, pointerId: 1, clientX: 50, clientY: 60 });
+  fireEvent.pointerMove(map, { pointerId: 1, clientX: 50, clientY: 60 });
+  expect(props.move).not.toHaveBeenCalled();
+  fireEvent.pointerUp(map, { pointerId: 1, clientX: 50, clientY: 60 });
+  expect(props.finish).toHaveBeenCalledOnce();
+  expect(map.releasePointerCapture).not.toHaveBeenCalled();
+});
+
+it('finishes a concealed drag even when capture has already gone', () => {
+  const { map, props, rerender, surfaceRef } = setup();
+  Object.assign(map, { hasPointerCapture: () => false });
+  fireEvent.pointerDown(map, { button: 0, pointerId: 1, clientX: 50, clientY: 60 });
+  rerender(<section ref={surfaceRef}><WorkspaceMinimap {...props} concealed /></section>);
+  expect(props.finish).toHaveBeenCalledOnce();
+  expect(map.releasePointerCapture).not.toHaveBeenCalled();
+});

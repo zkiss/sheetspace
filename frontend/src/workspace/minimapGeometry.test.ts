@@ -157,3 +157,10 @@ describe('minimap geometry', () => {
     }
   });
 });
+
+it('keeps nonfinite coordinates and padding from leaking into map geometry', () => {
+  const projection = minimapProjection([], surface, viewport, size, NaN)!;
+  expect(projection).not.toBeNull();
+  expect(minimapPoint(projection, { x: NaN, y: 0 })).toEqual(minimapPoint(projection, { x: 0, y: 0 }));
+  expect(Object.values(minimapPoint(projection, { x: NaN, y: Infinity })).every(Number.isFinite)).toBe(true);
+});

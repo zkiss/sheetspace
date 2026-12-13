@@ -25,3 +25,21 @@ it('checks cycles against the draft rather than the saved contents', () => {
   const target = { sheetId: sheet.id, cell: cellIdentityAt(sheet.content, 'A1')! };
   expect(cellFormulaPreview(workbook, target, '=@A[1]+1', {})).toBe('#CYCLE!');
 });
+
+it('reports a stale cell or deleted sheet as a broken reference', () => {
+  const sheet = sheetDocument({ id: 'single', name: 'Single', cells: { A1: '2' } });
+  const workbook = workbookWithSheets([sheet]);
+  const cell = cellIdentityAt(sheet.content, 'A1')!;
+  expect(cellFormulaPreview(workbook, { sheetId: 'deleted', cell }, '=1', {})).toBe('#REF!');
+  expect(cellFormulaPreview(workbook, { sheetId: sheet.id, cell: { ...cell, rowId: 'deleted' } }, '=1', {})).toBe('#REF!');
+});
+
+
+it('previews the same inferred temporal value that an edit will commit', () => {
+  const sheet = sheetDocument({ id: 'dates', name: 'Dates', cells: { A1: 'old' } });
+  const workbook = workbookWithSheets([sheet]);
+  const target = { sheetId: sheet.id, cell: cellIdentityAt(sheet.content, 'A1')! };
+  expect(cellFormulaPreview(workbook, target, '2026-12-13', {})).toBe('2026-12-13');
+  expect(cellFormulaPreview(workbook, target, '2026-02-30', {})).toBe('#VALUE!');
+  expect(cellRawContent(sheet, 'A1')).toBe('old');
+});

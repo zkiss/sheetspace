@@ -1,10 +1,11 @@
+import { StrictMode } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { useWorkspaceActionCommands } from './useWorkspaceActionCommands';
 
 type Props = Parameters<typeof useWorkspaceActionCommands>[0];
-function setup(columnCount = 1) {
+function setup(columnCount = 1, strict = false) {
   const sheet = sheetDocument({ id: 'sheet', name: 'Sheet', rowCount: 1, columnCount });
   const cell = { sheetId: sheet.id, cell: { rowId: sheet.content.rows[0]!, columnId: sheet.content.columns[0]! } };
   const commands = { currentWorkbook: () => ({ documents: new Proxy({}, { get: () => sheet }) }), appendRow: vi.fn(), setSheetVisualScale: vi.fn(), changeSheetZOrder: vi.fn(), undo: vi.fn(), redo: vi.fn(), retryFailedSaves: vi.fn(), renameColumn: vi.fn(), deleteRow: vi.fn(), deleteColumn: vi.fn(), replaceModelDeclaration: vi.fn() };
@@ -19,7 +20,7 @@ function setup(columnCount = 1) {
     onSelectAxis: vi.fn(), onSelectAll: vi.fn(), onRowDeleted: vi.fn(), onColumnDeleted: vi.fn(), onToggleReferences: vi.fn(), onFeedback: vi.fn(),
     onCopy: vi.fn(), onCut: vi.fn(), onPaste: vi.fn(), onCancelCut: vi.fn(), hasPendingCut: false, clipboardAccess: clipboard,
   } as unknown as Props;
-  const hook = renderHook(() => useWorkspaceActionCommands(props));
+  const hook = renderHook(() => useWorkspaceActionCommands(props), strict ? { wrapper: StrictMode } : undefined);
   const command = (id: string) => hook.result.current.commands.find((item) => item.id === id)!;
   return { hook, command, props, commands, controller, clipboard, sheet, cell };
 }
@@ -177,4 +178,14 @@ describe('clipboard route ownership', () => {
   });
 
 
+});
+
+
+it('settles a clipboard write after Strict Mode replays effect setup', async () => {
+  const { command, props, hook } = setup(1, true);
+  vi.mocked(props.onCopy).mockReturnValue({ text: 'copied', marker: 'copy' });
+  await act(async () => { command('copy').run(); });
+  expect(props.closePalette).toHaveBeenCalledOnce();
+  expect(props.onFeedback).not.toHaveBeenCalled();
+  expect(hook.result.current.busy).toBe(false);
 });

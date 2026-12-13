@@ -110,3 +110,26 @@ it('respects a rebound cancel chord without stealing ordinary input', async () =
     expect(close).toHaveBeenCalledOnce();
   } finally { map.cancel = original; }
 });
+
+it('skips disabled search matches with the keyboard and never runs them', () => {
+  const disabled = vi.fn(); const next = vi.fn();
+  render(<NavigationPalette onClose={vi.fn()} commands={[
+    { id: 'a', label: 'Format first', run: vi.fn() },
+    { id: 'b', label: 'Format disabled', unavailable: 'Not available', run: disabled },
+    { id: 'c', label: 'Format last', run: next },
+  ]} />);
+  const search = screen.getByLabelText('Command search');
+  fireEvent.change(search, { target: { value: 'format' } });
+  fireEvent.keyDown(search, { key: 'ArrowDown' });
+  expect(search).toHaveAttribute('aria-activedescendant', 'navigation-command-c');
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(next).toHaveBeenCalledOnce();
+  expect(disabled).not.toHaveBeenCalled();
+});
+
+it('keeps focus within the row picker on Tab', () => {
+  render(<NavigationPalette commands={[]} onClose={vi.fn()} rowPicker={{ sheetName: 'Sheet', rowCount: 2, onNavigate: vi.fn() }} />);
+  const row = screen.getByLabelText('Row number');
+  fireEvent.keyDown(row, { key: 'Tab' });
+  expect(screen.getByRole('button', { name: 'Close command palette' })).toHaveFocus();
+});

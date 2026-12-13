@@ -1,4 +1,4 @@
-import { prepareCellInput } from '@application/core/cellInputPreparation';
+import { prepareCellEdit } from '@application/core/cellInputPreparation';
 import { evaluateStoredCell } from '@calculation/formulaEvaluator';
 import { displayFormulaValue, type FormulaEvaluationSnapshot } from '@calculation/formulaValue';
 import type { CellTarget } from '@grid/cellInteractionContracts';
@@ -14,7 +14,9 @@ export function cellFormulaPreview(workbook: Workbook, target: CellTarget, draft
   if (!sheet || !address) return '#REF!';
   const key = cellIdentityKey(target.cell);
   const original = sheet.content.cells[key];
-  const raw = prepareCellInput(draft, workbook, sheet.id, original);
+  const prepared = prepareCellEdit(draft, workbook, sheet.id, original);
+  if (!prepared.ok) return '#VALUE!';
+  const raw = prepared.raw;
   const format = resolveNumberFormat(sheet.presentation.formatOverrides ?? emptySheetFormatOverrides(), target.cell);
   const current = results[sheet.id]?.[cellKey(address)];
   if (raw === original && current) return displayFormulaValue(current, format).display;
