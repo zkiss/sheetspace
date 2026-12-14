@@ -542,7 +542,7 @@ function invalidReadContract(detail: string): never {
 export function decodeDataModel(model: DataModelResponse): DataModel {
   if (!model.id.trim() || !model.name.trim() || new Set(model.columns.map((column) => column.id)).size !== model.columns.length || new Set(model.columns.map((column) => column.name.trim())).size !== model.columns.length) invalidReadContract('invalid model declaration');
   const columns = model.columns.map((column) => {
-    if (!column.id.trim() || !column.name.trim() || !['string', 'int', 'float', 'boolean'].includes(column.type)) invalidReadContract('invalid model column');
+    if (!column.id.trim() || !column.name.trim() || !['string', 'int', 'float', 'boolean', 'date', 'datetime'].includes(column.type)) invalidReadContract('invalid model column');
     if (column.kind === 'manual' && column.formula === undefined) return { id: column.id, name: column.name, kind: 'manual' as const, type: column.type };
     if (column.kind === 'calculated' && typeof column.formula === 'string' && column.formula.trim()) return { id: column.id, name: column.name, kind: 'calculated' as const, type: column.type, formula: column.formula };
     invalidReadContract('invalid model formula');

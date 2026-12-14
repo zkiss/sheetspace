@@ -1,5 +1,5 @@
 import { validRecordValue } from '@calculation/recordValidation';
-import { prepareCellInput } from './cellInputPreparation';
+import { prepareCellEdit, prepareCellInput } from './cellInputPreparation';
 import type { DataModel, Workbook } from '@workbook/core/model';
 
 export type EntryField = { raw: string; invalid: boolean; message?: string };
@@ -9,11 +9,17 @@ export function createModelEntryDraft(model: DataModel): ModelEntryDraft {
   return { modelId: model.id, fields: Object.fromEntries(model.columns.filter((column) => column.kind === 'manual').map((column) => [column.id, { raw: '', invalid: false }])) };
 }
 
+export function prepareEntryValue(raw: string, type: import('@workbook/core/model').ModelColumnType, workbook: Workbook, sheetId: string): string | undefined {
+  if (type !== 'date' && type !== 'datetime') return prepareCellInput(raw, workbook, sheetId);
+  const prepared = prepareCellEdit(raw, workbook, sheetId);
+  return prepared.ok ? prepared.raw : undefined;
+}
+
 function fieldError(model: DataModel, propertyId: string, raw: string, workbook: Workbook, sheetId: string): string | undefined {
   const property = model.columns.find((column) => column.id === propertyId && column.kind === 'manual');
   if (!property) return undefined;
-  const stored = prepareCellInput(raw, workbook, sheetId);
-  if (validRecordValue(workbook, sheetId, stored, property.type)) return undefined;
+  const stored = prepareEntryValue(raw, property.type, workbook, sheetId);
+  if (stored !== undefined && validRecordValue(workbook, sheetId, stored, property.type)) return undefined;
   return `Enter a valid ${property.type} value.`;
 }
 

@@ -466,3 +466,17 @@ describe('workbook operations', () => {
     }
   });
 });
+
+
+it('admits temporal grid formulas only when their result matches the model type', () => {
+  const sheet = { ...sheetDocument({ id: 'typed', name: 'Typed', rowCount: 2, columnCount: 1, cells: { A1: '@date:2026-01-01' } }),
+    modelId: 'model', modelColumnBindings: { day: 'typed:column:1' } };
+  const typed = { ...workbookWithSheets([sheet]), dataModels: { model: { id: 'model', name: 'Model', columns: [
+    { id: 'day', name: 'Day', kind: 'manual' as const, type: 'date' as const },
+  ] } } };
+  const target = cellIdentityAt(sheet.content, 'A2')!;
+  const operation = (raw: string) => ({ kind: 'write-cells' as const, operationId: 'write', writes: [write('typed', target, raw)] });
+  expect(applyWorkbookOperation(typed, operation('=@Day[1]'))).toMatchObject({ ok: true });
+  expect(applyWorkbookOperation(typed, operation('=1'))).toEqual({ ok: false, reason: 'invalid-cell-type' });
+  expect(applyWorkbookOperation(typed, operation('@datetime:2026-01-01 12:00'))).toEqual({ ok: false, reason: 'invalid-cell-type' });
+});

@@ -1,7 +1,6 @@
 import type { DataModel, SheetDocument, Workbook } from '@workbook/core/model';
 import type { RecordAdmissionRequest } from './recordAdmission';
-import { prepareCellInput } from './cellInputPreparation';
-import { changeEntryField, createModelEntryDraft, dismissEntryFeedback, leaveEntryField, validateEntryDraft, type ModelEntryDraft } from './modelEntryDraft';
+import { changeEntryField, createModelEntryDraft, dismissEntryFeedback, leaveEntryField, prepareEntryValue, validateEntryDraft, type ModelEntryDraft } from './modelEntryDraft';
 
 export type EntrySubmission = { rowId: string; request?: RecordAdmissionRequest; values: Readonly<Record<string, string>> };
 export type EntryConfirmation = { rowId: string; sheet?: SheetDocument };
@@ -88,7 +87,7 @@ export class ModelEntrySessions {
       if (validation.firstInvalid) return { firstInvalid: validation.firstInvalid };
       session.submission = {
         rowId: createId(),
-        values: Object.fromEntries(model.columns.filter((column) => column.kind === 'manual').map((column) => [column.id, prepareCellInput(session.draft.fields[column.id]!.raw, workbook, sheetId)])),
+        values: Object.fromEntries(model.columns.filter((column) => column.kind === 'manual').map((column) => [column.id, prepareEntryValue(session.draft.fields[column.id]!.raw, column.type, workbook, sheetId)!])),
       };
     }
     session.pending = true;

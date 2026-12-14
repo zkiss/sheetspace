@@ -112,3 +112,20 @@ it('does not clear the replacement session when an older admission is acknowledg
   expect(sessions.get('a', model).draft.fields.n?.raw).toBe('34');
   expect(sessions.get('a', model).pending).toBe(false);
 });
+
+it('validates and submits the same canonical temporal values', async () => {
+  const temporal: DataModel = { id: 't', name: 'Temporal', columns: [
+    { id: 'd', name: 'Day', kind: 'manual', type: 'date' },
+    { id: 'dt', name: 'When', kind: 'manual', type: 'datetime' },
+  ] };
+  const sessions = new ModelEntrySessions();
+  const admit = vi.fn().mockResolvedValue({ rowId: 'id', sheet });
+  for (const invalid of ['2026-02-30', '2026-01-01 12:30', '"2026-01-01"', '42']) {
+    sessions.change('a', temporal, 'd', invalid, workbook);
+    expect(await sessions.submit('a', temporal, workbook, () => 'id', admit)).toEqual({ firstInvalid: 'd' });
+  }
+  sessions.change('a', temporal, 'd', '2026/01/01', workbook);
+  sessions.change('a', temporal, 'dt', '2026-01-01T12:30:40.123456789', workbook);
+  await sessions.submit('a', temporal, workbook, () => 'id', admit);
+  expect(admit).toHaveBeenCalledWith({ rowId: 'id', values: { d: '@date:2026-01-01', dt: '@datetime:2026-01-01 12:30:40.123456789' } });
+});

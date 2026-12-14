@@ -64,7 +64,7 @@ data class WorkbookState(
 }
 
 data class DataModel(val id: String, val name: String, val columns: List<ModelColumn>)
-enum class ModelColumnType { STRING, INT, FLOAT, BOOLEAN }
+enum class ModelColumnType { STRING, INT, FLOAT, BOOLEAN, DATE, DATETIME }
 sealed interface ModelColumn { val id: String; val name: String; val type: ModelColumnType }
 data class ManualModelColumn(override val id: String, override val name: String, override val type: ModelColumnType) : ModelColumn
 data class CalculatedModelColumn(override val id: String, override val name: String, override val type: ModelColumnType, val formula: String) : ModelColumn

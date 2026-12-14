@@ -1,3 +1,4 @@
+import { validRecordValue } from '@calculation/recordValidation';
 import { applyAxisSizeWrites, validAxisSizeWrites } from '@workbook/core/axisSizePolicy';
 import { calculatedOwnedColumns } from '@workbook/core/calculatedOwnership';
 import { boundColumnType } from '@workbook/core/modelColumnTypes';
@@ -325,8 +326,7 @@ export function replayCellPersistenceWrites(
 ): WorkbookOperationResult {
   const resolved = writes.map((write) => {
     const sheet = findSheetById(workbook, write.sheetId);
-    const cell = { rowId: write.rowId, columnId: write.columnId };
-    return { write, sheet, cell, address: sheet && cellAddressOf(sheet.content, cell) };
+    const cell = { rowId: write.rowId, columnId: write.columnId }; return { write, sheet, cell, address: sheet && cellAddressOf(sheet.content, cell) };
   });
   if (resolved.some(({ sheet }) => !sheet)) return { ok: false, reason: 'unknown-sheet' };
   if (resolved.some(({ address }) => !address)) return { ok: false, reason: 'invalid-cell' };
@@ -428,8 +428,7 @@ export function applyStoredCellWrites(workbook: Workbook, writes: readonly CellW
 function applyCellWrites(workbook: Workbook, operation: Extract<WorkbookOperation, { kind: 'write-cells' }>, stored = false): WorkbookOperationResult {
   const resolved = operation.writes.map((write) => {
     const sheet = findSheetById(workbook, write.sheetId);
-    const cell = { rowId: write.rowId, columnId: write.columnId };
-    return { write, sheet, cell, address: sheet && cellAddressOf(sheet.content, cell) };
+    const cell = { rowId: write.rowId, columnId: write.columnId }; return { write, sheet, cell, address: sheet && cellAddressOf(sheet.content, cell) };
   });
   if (resolved.some(({ sheet }) => !sheet)) return { ok: false, reason: 'unknown-sheet' };
   if (resolved.some(({ address }) => !address)) return { ok: false, reason: 'invalid-cell' };
@@ -446,7 +445,7 @@ function applyCellWrites(workbook: Workbook, operation: Extract<WorkbookOperatio
   }
   if (resolved.some(({ write, sheet }) => {
     const type = sheet && boundColumnType(sheet, workbook.dataModels, write.columnId);
-    return type && !write.raw.startsWith('=') && !matchesModelColumnType(classifyCellValue(write.raw), type);
+    return type && (write.raw.startsWith('=') ? (type === 'date' || type === 'datetime') && !validRecordValue(workbook, write.sheetId, stored ? write.raw : prepareUserFormula(write.raw, workbook, write.sheetId), type) : !matchesModelColumnType(classifyCellValue(write.raw), type));
   })) return { ok: false, reason: 'invalid-cell-type' };
 
   const cellsBySheet = new Map<SheetId, Record<string, string>>();

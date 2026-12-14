@@ -5,7 +5,7 @@ import { prepareUserFormula } from '@workbook/formula/formulaPreparation';
 import { cellIdentityKey } from '@workbook/core/cellIdentity';
 import { calculationProjection } from '@workbook/read/calculationProjection';
 import { FormulaEvaluator } from './formulaEvaluator';
-import { validRecordValues } from './recordValidation';
+import { validRecordValue, validRecordValues } from './recordValidation';
 
 function records(type: ModelColumnType = 'int'): Workbook {
   const sheet = sheetDocument({ id: 'records', name: 'Records', rowCount: 3, columnCount: 2,
@@ -159,4 +159,16 @@ describe('detached record value validation with the shared formula engine', () =
     expect(evaluator.evaluateExpressionContent('=1', 'missing')).toEqual({ kind: 'error', error: '#REF!' });
     expect(evaluator.evaluateExpressionContent('=1', 'records')).toEqual({ kind: 'number', value: 1 });
   });
+});
+
+it('admits only matching temporal kinds including formula references', () => {
+  const workbook = records('date');
+  const sheet = workbook.documents.records;
+  const key = cellIdentityKey({ rowId: sheet.content.rows[0], columnId: sheet.content.columns[0] });
+  sheet.content.cells[key] = '@date:2026-02-28';
+  expect(valid('@date:2026-02-28', 'date', workbook)).toBe(true);
+  expect(valid('=@Value[1]', 'date', workbook)).toBe(true);
+  expect(validRecordValue(workbook, 'records', prepareUserFormula('=@Value[1]', workbook, 'records'), 'datetime')).toBe(false);
+  expect(validRecordValue(workbook, 'records', '@datetime:2026-02-28 12:00:01.123456789', 'datetime')).toBe(true);
+  for (const raw of ['@date:2026-02-30', '"2026-02-28"', '@datetime:2026-02-28 12:00', '4']) expect(valid(raw, 'date', workbook)).toBe(false);
 });

@@ -116,6 +116,7 @@ export function matchesModelColumnType(value: FormulaScalarValue, type: ModelCol
   if (value.kind === 'blank' || value.kind === 'error') return true;
   if (type === 'string') return value.kind === 'text';
   if (type === 'boolean') return value.kind === 'boolean';
+  if (type === 'date' || type === 'datetime') return value.kind === type;
   return value.kind === 'number' && (type === 'float' || Number.isInteger(value.value));
 }
 

@@ -99,6 +99,32 @@ class RecordFormulaValidationTest {
     }
 
     @Test
+    fun `temporal model admission survives reopening a fresh sqlite database`() {
+        val database = java.nio.file.Files.createTempFile("sheetspace-temporal-", ".sqlite")
+        try {
+            for (type in listOf(ModelColumnType.DATE, ModelColumnType.DATETIME)) {
+                java.nio.file.Files.deleteIfExists(database)
+                val content = if (type == ModelColumnType.DATE) "@date:2026-02-28" else "@datetime:2026-02-28 12:34:56.123456789"
+                SqliteWorkbookStore(database).use { store ->
+                    store.saveWorkbook(workbook(type))
+                    val app = DefaultWorkbookApplication(store)
+                    val before = store.loadWorkbookBundle()
+                    val row = RowId.generate()
+                    assertFailsWith<WorkbookApplicationException> {
+                        app.admitRecord(sheetId.value, 0, row.value, mapOf(property to "42"), WorkbookReadTransportAdapter.bundle(before))
+                    }
+                    app.admitRecord(sheetId.value, 0, row.value, mapOf(property to content), WorkbookReadTransportAdapter.bundle(before))
+                }
+                SqliteWorkbookStore(database).use { store ->
+                    val reopened = store.loadWorkbookBundle()
+                    assertEquals(type, reopened.dataModels.getValue(modelId).columns.single().type)
+                    assertEquals(content, reopened.documents.getValue(sheetId).tabularContent.cellContents.values.single())
+                }
+            }
+        } finally { java.nio.file.Files.deleteIfExists(database) }
+    }
+
+    @Test
     fun `real store rejection is atomic and exact formula retry never revalidates changed dependencies`() {
         SqliteWorkbookStore.inMemory().use { store ->
             val source = SheetDocument(id = SheetId.generate(), name = "Source", content = TabularContent(rowCount = 1, columnCount = 1))

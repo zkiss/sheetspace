@@ -95,3 +95,15 @@ it('distinguishes signed integer precision from dynamic numeric expressions when
   expect(inferModelFormulaType('=ROUND(42.7,+2)', columns)).toBe('float');
   expect(inferModelFormulaType('=ROUND(42.7,-@Quantity[1])', columns)).toBe('float');
 });
+
+it('retains temporal property types through references and conditional expressions', () => {
+  const temporal = [
+    { id: 'd', name: 'Day', kind: 'manual' as const, type: 'date' as const },
+    { id: 'dt', name: 'When', kind: 'manual' as const, type: 'datetime' as const },
+    { id: 'copy', name: 'Copy', kind: 'calculated' as const, type: 'date' as const, formula: '=@Day[1]' },
+  ];
+  expect(inferModelFormulaType('=@Day[1]', temporal)).toBe('date');
+  expect(inferModelFormulaType('=@When[1]', temporal)).toBe('datetime');
+  expect(inferModelFormulaType('=@Copy[1]', temporal)).toBe('date');
+  expect(inferModelFormulaType('=IF(TRUE,@Day[1],@When[1])', temporal)).toBeUndefined();
+});
