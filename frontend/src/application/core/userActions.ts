@@ -1,4 +1,3 @@
-import { validRecordValue } from '@calculation/recordValidation';
 import { applyAxisSizeWrites, validAxisSizeWrites } from '@workbook/core/axisSizePolicy';
 import { calculatedOwnedColumns } from '@workbook/core/calculatedOwnership';
 import { boundColumnType } from '@workbook/core/modelColumnTypes';
@@ -428,7 +427,8 @@ export function applyStoredCellWrites(workbook: Workbook, writes: readonly CellW
 function applyCellWrites(workbook: Workbook, operation: Extract<WorkbookOperation, { kind: 'write-cells' }>, stored = false): WorkbookOperationResult {
   const resolved = operation.writes.map((write) => {
     const sheet = findSheetById(workbook, write.sheetId);
-    const cell = { rowId: write.rowId, columnId: write.columnId }; return { write, sheet, cell, address: sheet && cellAddressOf(sheet.content, cell) };
+    const cell = { rowId: write.rowId, columnId: write.columnId };
+    return { write, sheet, cell, address: sheet && cellAddressOf(sheet.content, cell) };
   });
   if (resolved.some(({ sheet }) => !sheet)) return { ok: false, reason: 'unknown-sheet' };
   if (resolved.some(({ address }) => !address)) return { ok: false, reason: 'invalid-cell' };
@@ -443,14 +443,20 @@ function applyCellWrites(workbook: Workbook, operation: Extract<WorkbookOperatio
   if (resolved.some(({ write, sheet }) => sheet && calculatedOwnedColumns(sheet, workbook.dataModels).has(write.columnId))) {
     return { ok: false, reason: 'calculated-cell-write' };
   }
+  if (resolved.some(({ write, sheet }) => {
+    const type = sheet && boundColumnType(sheet, workbook.dataModels, write.columnId);
+    return type && !write.raw.startsWith('=') && !matchesModelColumnType(classifyCellValue(write.raw), type);
+  })) return { ok: false, reason: 'invalid-cell-type' };
 
   const cellsBySheet = new Map<SheetId, Record<string, string>>();
   const inverseWrites: CellWrite[] = [], persistenceWrites: CellPersistenceWrite[] = [];
   const impacts: { sheetId: SheetId; key: string }[] = [];
   const affected: { sheetId: SheetId; cell: StableCellIdentity }[] = [];
   for (const entry of resolved) {
-    const sheet = entry.sheet!; const address = entry.address!;
-    const identityKey = cellIdentityKey(entry.cell); const cells = cellsBySheet.get(sheet.id) ?? { ...sheet.content.cells };
+    const sheet = entry.sheet!;
+    const address = entry.address!;
+    const identityKey = cellIdentityKey(entry.cell);
+    const cells = cellsBySheet.get(sheet.id) ?? { ...sheet.content.cells };
     cellsBySheet.set(sheet.id, cells);
     const before = cells[identityKey];
     const raw = !stored && entry.write.raw.startsWith('=') ? prepareUserFormula(entry.write.raw, workbook, sheet.id) : entry.write.raw;
@@ -467,22 +473,13 @@ function applyCellWrites(workbook: Workbook, operation: Extract<WorkbookOperatio
     affected.push({ sheetId: sheet.id, cell: entry.cell });
     if (raw.length === 0) delete cells[identityKey]; else cells[identityKey] = raw;
   }
+  if (persistenceWrites.length === 0) return noChange(workbook);
   const documents = { ...workbook.documents };
   for (const [sheetId, cells] of cellsBySheet) {
     const sheet = workbook.documents[sheetId]!;
     documents[sheetId] = { ...sheet, content: { ...sheet.content, cells } };
   }
-  // Validate against the entire prospective transaction, not the old workbook: a
-  // formula may depend on another write in this batch or create a cycle itself.
-  const nextWorkbook = { ...workbook, documents };
-  if (resolved.some(({ write, sheet, cell }) => {
-    const type = sheet && boundColumnType(sheet, workbook.dataModels, write.columnId);
-    if (!type) return false;
-    const raw = documents[write.sheetId]!.content.cells[cellIdentityKey(cell)] ?? '';
-    return raw.startsWith('=') ? (type === 'date' || type === 'datetime') && !validRecordValue(nextWorkbook, write.sheetId, raw, type) : !matchesModelColumnType(classifyCellValue(raw), type);
-  })) return { ok: false, reason: 'invalid-cell-type' };
-  if (persistenceWrites.length === 0) return noChange(workbook);
-  return success(nextWorkbook, { kind: 'cells', cells: impacts }, { kind: 'write-cells', writes: persistenceWrites }, { sheetIds: [...new Set(affected.map(({ sheetId }) => sheetId))], cells: affected }, { kind: 'write-cells', writes: inverseWrites });
+  return success({ ...workbook, documents }, { kind: 'cells', cells: impacts }, { kind: 'write-cells', writes: persistenceWrites }, { sheetIds: [...new Set(affected.map(({ sheetId }) => sheetId))], cells: affected }, { kind: 'write-cells', writes: inverseWrites });
 }
 
 function applyFrameChange(workbook: Workbook, operation: Extract<WorkbookOperation, { kind: 'move-sheet-frame' | 'resize-sheet-frame' }>, change: (sheet: SheetDocument) => FrameState): WorkbookOperationResult {
