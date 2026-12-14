@@ -241,5 +241,11 @@ it.each([false, true])('fits explicit views using navigation motion, respecting 
   else {
     expect(animate).toHaveBeenCalledOnce();
     expect(motionSpy.mock.calls[0].slice(0, 2)).toEqual([start, { x: 300, y: 230, scale: 1 }]);
+    act(() => animation.onfinish!());
   }
+  animate.mockClear();
+  act(() => controller.showAllSheets(frames));
+  expect(animate).not.toHaveBeenCalled();
+  expect(controller.navigationMotion).toBe(false);
+  expect(controller.viewport).toEqual({ x: 300, y: 230, scale: 1 });
 });
