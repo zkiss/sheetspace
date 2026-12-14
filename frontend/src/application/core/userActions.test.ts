@@ -480,3 +480,18 @@ it('admits temporal grid formulas only when their result matches the model type'
   expect(applyWorkbookOperation(typed, operation('=1'))).toEqual({ ok: false, reason: 'invalid-cell-type' });
   expect(applyWorkbookOperation(typed, operation('@datetime:2026-01-01 12:00'))).toEqual({ ok: false, reason: 'invalid-cell-type' });
 });
+
+it('validates temporal formulas against the whole prospective write transaction', () => {
+  const sheet = { ...sheetDocument({ id: 'typed', name: 'Typed', rowCount: 2, columnCount: 2, cells: { A1: '@date:2026-01-01', B1: '@date:2026-01-02' } }),
+    modelId: 'model', modelColumnBindings: { day: 'typed:column:1' } };
+  const typed = { ...workbookWithSheets([sheet]), dataModels: { model: { id: 'model', name: 'Model', columns: [
+    { id: 'day', name: 'Day', kind: 'manual' as const, type: 'date' as const },
+  ] } } };
+  const a1 = cellIdentityAt(sheet.content, 'A1')!;
+  const b1 = cellIdentityAt(sheet.content, 'B1')!;
+  const apply = (writes: ReturnType<typeof write>[]) => applyWorkbookOperation(typed, { kind: 'write-cells', operationId: 'write', writes });
+  expect(apply([write('typed', a1, '=@Day[1]')])).toEqual({ ok: false, reason: 'invalid-cell-type' });
+  expect(apply([write('typed', a1, '=@B[1]'), write('typed', b1, '123')])).toEqual({ ok: false, reason: 'invalid-cell-type' });
+  expect(apply([write('typed', a1, '=@B[1]'), write('typed', b1, '@date:2026-02-03')])).toMatchObject({ ok: true });
+  expect(apply([write('typed', a1, '=@B[1]'), write('typed', b1, '=@Day[1]')])).toEqual({ ok: false, reason: 'invalid-cell-type' });
+});
