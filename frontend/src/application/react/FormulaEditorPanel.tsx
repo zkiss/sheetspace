@@ -73,9 +73,8 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
     try {
       if (control.showPicker) { control.showPicker(); return; }
     } catch {
-      // Some browsers restrict native pickers; leave their visible control usable.
+      // The text editor remains available when native pickers are unsupported.
     }
-    control.focus();
   };
   const completionsList = useRef<HTMLUListElement>(null);
   const helpPopover = useRef<HTMLDivElement | null>(null);
@@ -334,13 +333,17 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
         reportView();
       }} onValueChange={updateRaw} ref={attachInput} spellCheck={false} value={raw} />
     </div>
-    {cellMode === 'light' && raw.startsWith('=') && formulaPreview !== undefined
+    {cellMode && raw.startsWith('=') && formulaPreview !== undefined
       ? <label className="cell-formula-preview"><span>Value</span><textarea readOnly rows={1} value={formulaPreview} placeholder="Blank"
         onKeyDown={(event) => {
           if (matchesShortcut(event, 'editor-close')) { event.preventDefault(); input.current?.focus(); }
           if (event.key !== 'Tab') event.stopPropagation();
         }} /></label> : null}
-    {pickerKind && picker ? <div className="cell-temporal-picker">
+    {pickerKind && picker && cellMode === 'light' ? <input ref={pickerInput} className="cell-temporal-backing" aria-hidden="true" tabIndex={-1} aria-label={pickerKind === 'date' ? 'Choose date' : 'Choose date and time'} type={pickerKind === 'date' ? 'date' : 'datetime-local'} disabled={disabled || readOnly} value={picker.value} step="any" onChange={(event) => {
+      const next = temporalPickerChange(event.target.value, pickerKind);
+      if (next !== undefined && !readOnly) onRawChange(next);
+    }} /> : null}
+    {pickerKind && picker && cellMode !== 'light' ? <div className="cell-temporal-picker">
       <label>Choose {pickerKind === 'date' ? 'date' : 'date and time'}
         <input ref={pickerInput} aria-label={pickerKind === 'date' ? 'Choose date' : 'Choose date and time'} type={pickerKind === 'date' ? 'date' : 'datetime-local'}
           disabled={disabled || readOnly} value={picker.value} step="any"

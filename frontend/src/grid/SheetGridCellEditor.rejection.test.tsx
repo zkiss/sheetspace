@@ -120,13 +120,13 @@ it('preserves a precise datetime through picker mounting, focus, and cancel', ()
   const picker = screen.getByLabelText('Choose date and time');
   expect(editor).toHaveValue('2024-02-29 12:34:00.123456789');
   expect(picker).toHaveValue('');
-  expect(screen.getByText('Exact value is in the text above.')).toBeInTheDocument();
+  expect(screen.queryByText('Exact value is in the text above.')).not.toBeInTheDocument();
   fireEvent.blur(editor, { relatedTarget: picker });
   fireEvent.keyDown(editor, { key: 'Escape' });
   expect(screen.getByTestId('raw')).toHaveTextContent('@datetime:2024-02-29 12:34:00.123456789');
   fireEvent.click(screen.getByText('Edit'));
   expect(screen.getByRole('textbox')).toHaveValue('2024-02-29 12:34:00.123456789');
-  fireEvent.click(screen.getByRole('button', { name: 'Clear value' }));
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '' } });
   expect(screen.getByRole('textbox')).toHaveValue('');
   fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
   expect(screen.getByTestId('raw')).toHaveTextContent('@datetime:2024-02-29 12:34:00.123456789');
@@ -200,4 +200,29 @@ it('survives Strict Mode ref replay and suspends the live draft on real removal'
   fireEvent.click(screen.getByText('Edit'));
   expect(screen.getByRole('textbox')).toHaveValue('saved');
   expect(commands.updateCellContent).not.toHaveBeenCalled();
+});
+
+it('keeps the live formula preview when switching to the full editor without saving', () => {
+  const sheet = sheetDocument({ id: 'inputs', name: 'Inputs', cells: { A1: '=1' } });
+  const workbook = workbookWithSheets([sheet]);
+  const updateCellContent = vi.fn().mockReturnValue({ ok: true, changed: true });
+  function Harness() {
+    const anchor = useRef<HTMLButtonElement>(null);
+    const editing = useCellEditing({ commands: { updateCellContent, writeCells: vi.fn() }, workbook });
+    return <><button ref={anchor} onClick={() => editing.startEditingCell(cellTargetAt(sheet, 'A1')!)}>Edit</button>
+      {editing.editingCell && <SheetGridCellEditor anchor={anchor} cellKey="A1" sheetName="Inputs" editingCell={editing.editingCell} interaction={{
+        FormulaEditor: FormulaEditorPanel, cancel: editing.cancelActiveEdit, commit: editing.commitActiveEdit,
+        commitAndNavigate: editing.commitEditAndNavigate, updateValue: editing.updateEditingCellValue,
+        formulaContext: { resolver: { currentSheetId: 'inputs', sheetByQualifier: () => undefined, coordinateAt: () => undefined, addressOf: () => undefined }, sheetNames: [], formulaPreview: editing.editingCell.draft === '=2' ? '2' : '1' },
+      }} />}</>;
+  }
+  render(<Harness />);
+  fireEvent.click(screen.getByText('Edit'));
+  const editor = screen.getByRole('textbox', { name: 'Inputs A1 editor' });
+  expect(screen.getByRole('textbox', { name: 'Value' })).toHaveValue('1');
+  fireEvent.keyDown(editor, { key: 'F2' });
+  expect(screen.getByRole('textbox', { name: 'Value' })).toHaveValue('1');
+  fireEvent.change(editor, { target: { value: '=2' } });
+  expect(screen.getByRole('textbox', { name: 'Value' })).toHaveValue('2');
+  expect(updateCellContent).not.toHaveBeenCalled();
 });

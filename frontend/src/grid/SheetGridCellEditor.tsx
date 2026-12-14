@@ -147,7 +147,7 @@ export function SheetGridCellEditor({ anchor, cellKey, editingCell, interaction,
     propertyNames={interaction.formulaContext?.propertyNames}
     customFunctions={interaction.formulaContext?.customFunctions}
     referenceValues={interaction.formulaContext?.referenceValues}
-    formulaPreview={mode === 'light' ? interaction.formulaContext?.formulaPreview : undefined}
+    formulaPreview={interaction.formulaContext?.formulaPreview}
     inspectionReferences={interaction.formulaContext?.inspectionReferences}
     referenceColors={interaction.formulaContext?.referenceColors}
     onReferenceHover={interaction.formulaContext?.onReferenceHover}

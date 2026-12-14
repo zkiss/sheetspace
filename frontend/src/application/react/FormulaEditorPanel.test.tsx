@@ -27,11 +27,11 @@ describe('FormulaEditorPanel', () => {
     rerender(<FormulaEditorPanel ariaLabel="Cell" raw="2024-02-29" resolver={resolver} sheetNames={[]} cellMode="light" readOnly onApply={vi.fn()} onCancel={vi.fn()} onRawChange={change} />);
     expect(screen.queryByRole('combobox', { name: 'Input type' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Choose date')).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Clear value' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Clear value' })).not.toBeInTheDocument();
     expect(change).not.toHaveBeenCalled();
   });
 
-  it('shows a read-only preview only for the light editor formula', () => {
+  it('shows a read-only preview for formulas in both cell editor modes', () => {
     const onRawChange = vi.fn();
     const onApply = vi.fn();
     const props = { ariaLabel: 'Cell', resolver, sheetNames: [], onApply, onCancel: vi.fn(), onRawChange };
@@ -48,7 +48,7 @@ describe('FormulaEditorPanel', () => {
     rerender(<FormulaEditorPanel {...props} raw="12" cellMode="light" formulaPreview="stale" />);
     expect(screen.queryByRole('textbox', { name: 'Value' })).not.toBeInTheDocument();
     rerender(<FormulaEditorPanel {...props} raw="=1" cellMode="heavy" formulaPreview="1" />);
-    expect(screen.queryByRole('textbox', { name: 'Value' })).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Value' })).toHaveValue('1');
   });
 
   it('opens the native picker from the highlighted date text, not from empty input space', () => {
@@ -56,6 +56,9 @@ describe('FormulaEditorPanel', () => {
     const input = screen.getByRole('textbox', { name: 'Cell' });
     const highlight = screen.getByText('2024-02-29', { selector: 'span' });
     const picker = screen.getByLabelText('Choose date') as HTMLInputElement;
+    expect(picker).toHaveAttribute('tabindex', '-1');
+    expect(picker).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.queryByRole('button', { name: 'Clear value' })).not.toBeInTheDocument();
     const showPicker = vi.fn();
     Object.defineProperty(picker, 'showPicker', { value: showPicker });
     vi.spyOn(highlight, 'getClientRects').mockReturnValue([new DOMRect(0, 0, 100, 20)] as unknown as DOMRectList);
@@ -65,7 +68,7 @@ describe('FormulaEditorPanel', () => {
     expect(showPicker).toHaveBeenCalledOnce();
   });
 
-  it('ignores incomplete native picker changes and clears only with the explicit action', () => {
+  it('ignores incomplete native picker changes and allows clearing by typing', () => {
     const change = vi.fn();
     const exact = '2024-02-29 12:34:00.123456789';
     render(<FormulaEditorPanel ariaLabel="Cell" raw={exact} resolver={resolver} sheetNames={[]} cellMode="light" onApply={vi.fn()} onCancel={vi.fn()} onRawChange={change} />);
@@ -73,7 +76,7 @@ describe('FormulaEditorPanel', () => {
     fireEvent.change(picker, { target: { value: '2024-02-29T12:' } });
     expect(change).not.toHaveBeenCalled();
     expect(screen.getByRole('textbox', { name: 'Cell' })).toHaveValue(exact);
-    fireEvent.click(screen.getByRole('button', { name: 'Clear value' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Cell' }), { target: { value: '' } });
     expect(change).toHaveBeenCalledOnce();
     expect(change).toHaveBeenCalledWith('');
   });
