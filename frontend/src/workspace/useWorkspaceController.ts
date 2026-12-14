@@ -403,7 +403,7 @@ export function useWorkspaceController({
     pendingViewportRestore.current = pending;
     navigationMayBeMoving.current = true;
     viewportMovementIsUser.current = userInitiated;
-    setNavigationInterrupted(userInitiated);
+    setNavigationInterrupted(false);
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     const changed = start.x !== nextViewport.x || start.y !== nextViewport.y || start.scale !== nextViewport.scale
       || (incoming && Object.values(incoming.velocity).some((speed) => Math.abs(speed) > 1e-6));
