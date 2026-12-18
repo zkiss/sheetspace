@@ -12,3 +12,4 @@
 - Animated rows into their new order after the sorting dialog closes.
 - Enabled sheet context menus in maximised view without enabling canvas gestures.
 - Used the same foreground stacking for row and column move commands as for drag-and-drop.
+- The row or column header’s Delete action removes the selected set in one undoable change when you right-click inside that selection. Outside it, Delete removes only the clicked row or column. Model sheets still require deleting one row or column at a time.

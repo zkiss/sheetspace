@@ -22,7 +22,7 @@ import { prepareCellInput } from '@application/core/cellInputPreparation';
 import { formulaPanelReferenceValues } from './formulaPanelValues';
 import { cellFormulaPreview } from './cellFormulaPreview';
 import { workbookFormulaReferenceResolver } from '@workbook/formula/reference';
-import { gridMenuCommandIds } from '@workspace/gridMenuCommands';
+import { gridMenuCommandIds, selectedHeaderIds } from '@workspace/gridMenuCommands';
 import { SheetContextMenu } from '@workspace/SheetContextMenu';
 import { SheetSortingControls } from '@workspace/SheetSortingControls';
 import { SheetFrame } from '@workspace/SheetFrame';
@@ -1258,12 +1258,14 @@ export function Workspace({
             key={menuSheet.id}
             menu={sheetMenu}
             gridActions={sheetMenu.target && gridMenuCommandIds(sheetMenu.target).flatMap((id) => {
-              const action = actionPalette.commands.find((item) => item.id === id);
+              const target = sheetMenu.target;
+              const action = target && target.kind !== 'cell' && id === `delete-${target.kind}`
+                ? actionPalette.axisMenuDeletion(menuSheet, target)
+                : actionPalette.commands.find((item) => item.id === id);
               if (!action) return [];
-              return [{ ...action, unavailable: menuSheet.id === selectedSheet?.id ? action.unavailable : 'Select cells on this sheet first',
+              return [{ ...action, id, unavailable: menuSheet.id === selectedSheet?.id ? action.unavailable : 'Select cells on this sheet first',
                 run: () => {
                   workspaceController.closeSheetMenu();
-                  const target = sheetMenu.target;
                   if (id === 'edit-cell' && target?.kind === 'cell') onStartEdit({ sheetId: menuSheet.id, cell: { rowId: target.rowId, columnId: target.columnId } });
                   else action.run();
                 } }];
@@ -1409,19 +1411,22 @@ export function Workspace({
                   event.stopPropagation();
                   return;
                 }
-                const target = gridMenuTarget(event.target);
+                let target = gridMenuTarget(event.target);
                 if (target) {
                   const current = activeCell?.sheetId === sheetId ? activeCell.cell : undefined;
                   const rowId = target.kind === 'cell' ? target.rowId : target.kind === 'row' ? target.axisId : current?.rowId ?? sheet.content.rows[0];
                   const columnId = target.kind === 'cell' ? target.columnId : target.kind === 'column' ? target.axisId : current?.columnId ?? sheet.content.columns[0];
+                  const selectedIds = target.kind === 'cell' ? undefined
+                    : selectedHeaderIds(sheet, selectionSettlement ? selectionSettlement.queuedSelection() : selectionRange, target);
                   if (rowId && columnId) {
                     const next = { sheetId, cell: { rowId, columnId } };
-                    if (target.kind !== 'cell' || !target.selected || !current) {
+                    if (target.kind === 'cell' ? !target.selected || !current : !selectedIds) {
                       cancelNavigationBeforeUserMovement.current();
                       if (target.kind === 'cell') onSelectCell(next);
                       else onSelectAxis(target.kind === 'row' ? 'rows' : 'columns', next, false);
                     }
                   }
+                  if (target.kind !== 'cell') target = { ...target, deleteIds: selectedIds ?? [target.axisId] };
                 }
                 setWorkspaceMenu(null);
                 workspaceController.openSheetMenu(sheetId, event, target);

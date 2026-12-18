@@ -24,8 +24,8 @@ import { createSortingHistory } from './sortingHistory'; import { submitSortedOr
 import { reportOriginatingFailure, submitOriginatingLifecycle, submitSortedDeletion } from './submitOriginatingLifecycle';
 import { reorderOrigin } from './axisReorder';
 import { ContentHistory } from '@application/core/contentHistory'; import { bindSheetToModel, unbindSheetFromModel, replaceModelDeclaration } from '@application/core/modelLifecycle';
-import { renameColumn } from '@application/core/renameColumn'; import { deleteRow } from '@application/core/deleteRow';
-import { deleteColumn } from '@application/core/deleteColumn'; import { addDataModel } from '@workbook/mutations/dataModel';
+import { renameColumn } from '@application/core/renameColumn'; import { deleteRow, deleteRows } from '@application/core/deleteRow';
+import { deleteColumn, deleteColumns } from '@application/core/deleteColumn'; import { addDataModel } from '@workbook/mutations/dataModel';
 import { appendModelEntry, materializeAppendedModelRow } from '@application/core/modelRowAppend';
 import { settleSorting } from '@application/core/settleSorting';
 import { admitLocalRecord, replayLocalRecord } from '@application/core/localRecordReplay';
@@ -458,9 +458,9 @@ export function useWorkbookController({
       writeAxisSizes: (sheetId, writes) => applyAction({ kind: 'write-axis-sizes', sheetId, writes }),
       appendColumn: (sheetId) => { if (!replayFenceBlocked() && !admissionLocks.current.has(sheetId)) axisCreation.appendColumn(sheetId); else setMutationFailure('pending-model-transition'); },
       appendRow: (sheetId) => { if (!replayFenceBlocked() && !admissionLocks.current.has(sheetId)) axisCreation.appendRow(sheetId); else setMutationFailure('pending-model-transition'); },
-      deleteRow: deleteRowCommand,
-      confirmRecordDeletion: recordDeletion.confirmRetained,
+      deleteRow: deleteRowCommand, confirmRecordDeletion: recordDeletion.confirmRetained,
       deleteColumn: (sheetId, columnId, publication) => applyOriginatingLifecycle((source) => deleteColumn(source, sheetId, columnId), publication),
+      deleteAxes: (sheetId, axis, ids, publication) => applyOriginatingLifecycle((source) => (axis === 'row' ? deleteRows : deleteColumns)(source, sheetId, ids), publication, undefined, undefined, true),
       changeSheetZOrder: (sheetId, direction) => applyAction({ kind: 'change-sheet-z-order', sheetId, direction }),
       createSheet: (...args) => replayFenceBlocked() ? { ok: false, reason: 'pending-model-transition' } : createSheet(...args),
       deleteSheet: deleteSheetCommand,

@@ -1,9 +1,11 @@
 import type { WorkbookOperationResult } from '@application/core/userActions';
 import type { SheetFrameSize, WorkspacePosition } from '@workbook/core/model';
 
+export type GridAxisMenuTarget = { kind: 'row' | 'column'; axisId: string; deleteIds?: readonly string[] };
+
 export type GridMenuTarget =
   | { kind: 'cell'; rowId: string; columnId: string; selected: boolean }
-  | { kind: 'row' | 'column'; axisId: string };
+  | GridAxisMenuTarget;
 
 export type PendingSheetMenu = {
   target?: GridMenuTarget;

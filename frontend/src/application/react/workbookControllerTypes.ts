@@ -41,6 +41,10 @@ export type WorkbookCommands = {
   appendRow: (sheetId: string) => void;
   deleteRow: (sheetId: string, rowId: string, publication?: LifecyclePublication) => Readonly<{ result: ReturnType<typeof import('@application/core/deleteRow').deleteRow> | TransitionFailure; completion: Promise<ReturnType<typeof import('@application/core/deleteRow').deleteRow> | TransitionFailure> }>;
   deleteColumn: (sheetId: string, columnId: string, publication?: LifecyclePublication) => Readonly<{ result: ReturnType<typeof import('@application/core/deleteColumn').deleteColumn> | TransitionFailure; completion: Promise<ReturnType<typeof import('@application/core/deleteColumn').deleteColumn> | TransitionFailure> }>;
+  deleteAxes: (sheetId: string, axis: 'row' | 'column', ids: readonly string[], publication?: LifecyclePublication) => Readonly<{
+    result: ReturnType<typeof import('@application/core/deleteRow').deleteRows> | ReturnType<typeof import('@application/core/deleteColumn').deleteColumns> | TransitionFailure;
+    completion: Promise<ReturnType<WorkbookCommands['deleteAxes']>['result']>;
+  }>;
   changeSheetZOrder: (sheetId: string, direction: SheetZOrderDirection) => WorkbookOperationResult;
   createSheet: (name: string, position: WorkspacePosition, viewportScale?: number, onCreated?: (sheet: SheetDocument) => void) => ValidationResult | { ok: false; reason: 'pending-model-transition' };
   deleteSheet: (sheetId: string) => WorkbookOperationResult;
