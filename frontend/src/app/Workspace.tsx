@@ -1470,6 +1470,7 @@ export function Workspace({
                     pendingCutCells={pendingCutCells}
                     columnLabels={columnLabels}
                     sorting={sheet.sorting}
+                    sortingDialogOpen={sortingSheet?.id === sheet.id}
                     calculatedColumnIds={calculatedColumnIds}
                     logicalSelection={presentingReferenceRange ? undefined : selectionRange}
                     onWriteAxisSizes={(writes) => commands.writeAxisSizes(sheet.id, writes)}

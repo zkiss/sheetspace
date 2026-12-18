@@ -1,25 +1,46 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { smallSheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { App } from './App';
+import { deferred, persistedWorkbookClient } from '@test-support/apiClients';
+import { controlledAxisAnimations } from '@test-support/controlledAxisAnimations';
 
-it('applies sorting through the real workspace and keeps sheet settings independent', async () => {
+it('animates the new row order after sorting saves and keeps sheet settings independent', async () => {
   const first = smallSheetDocument({ id: 'first', name: 'First', cells: { A1: '2', A2: '1' } });
   const second = smallSheetDocument({ id: 'second', name: 'Second', cells: { A1: '3', A2: '4' } });
-  render(<App initialWorkbook={workbookWithSheets([first, second])} />);
-  fireEvent.contextMenu(screen.getByRole('article', { name: 'Sheet First' }));
-  const menu = screen.getByRole('menu', { name: 'First sheet menu' });
-  fireEvent.click(within(menu).getByRole('menuitem', { name: 'Sort…' }));
-  const dialog = screen.getByRole('dialog', { name: 'Sort First' });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Sort First' })).not.toBeInTheDocument());
-  expect(screen.getByRole('cell', { name: 'First A1 cell' })).toHaveTextContent('1');
-  fireEvent.contextMenu(screen.getByRole('article', { name: 'Sheet Second' }));
-  fireEvent.click(within(screen.getByRole('menu', { name: 'Second sheet menu' })).getByRole('menuitem', { name: 'Sort…' }));
-  expect(within(screen.getByRole('dialog', { name: 'Sort Second' })).getByLabelText('Column 1')).toHaveValue(second.content.columns[0]);
-  expect(screen.getByRole('cell', { name: 'Second A1 cell' })).toHaveTextContent('3');
-});
+  const workbook = workbookWithSheets([first, second]);
+  const apiClient = persistedWorkbookClient(workbook);
+  const save = deferred<void>();
+  const admit = apiClient.admitModelLifecycle.getMockImplementation()!;
+  apiClient.admitModelLifecycle.mockImplementationOnce(async (...args: Parameters<typeof admit>) => {
+    await save.promise;
+    return admit(...args);
+  });
+  const animation = controlledAxisAnimations();
+  try {
+    render(<App apiClient={apiClient} initialWorkbook={workbook} />);
+    fireEvent.contextMenu(screen.getByRole('article', { name: 'Sheet First' }));
+    const menu = screen.getByRole('menu', { name: 'First sheet menu' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Sort…' }));
+    const dialog = screen.getByRole('dialog', { name: 'Sort First' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
 
+    await waitFor(() => expect(apiClient.admitModelLifecycle).toHaveBeenCalledOnce());
+    expect(dialog).toBeInTheDocument();
+    expect(animation.effects).toHaveLength(0);
+    await act(async () => save.resolve());
+    expect(dialog).not.toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'First A1 cell' })).toHaveTextContent('1');
+    expect(animation.effects.map(({ element, frames }) => [
+      (element as HTMLElement).dataset.motionRow, frames[0]?.transform,
+    ])).toEqual([[first.content.rows[1], 'translateY(26.4px)'], [first.content.rows[0], 'translateY(-26.4px)']]);
+
+    fireEvent.contextMenu(screen.getByRole('article', { name: 'Sheet Second' }));
+    fireEvent.click(within(screen.getByRole('menu', { name: 'Second sheet menu' })).getByRole('menuitem', { name: 'Sort…' }));
+    expect(within(screen.getByRole('dialog', { name: 'Sort Second' })).getByLabelText('Column 1')).toHaveValue(second.content.columns[0]);
+    expect(screen.getByRole('cell', { name: 'Second A1 cell' })).toHaveTextContent('3');
+  } finally { animation.restore(); }
+});
 
 it('uses separate cell, row, column and frame menus and sorts from the clicked header', async () => {
   const sheet = smallSheetDocument({ id: 'sheet', name: 'Budget', cells: { A1: '1', A2: '2', B1: '2', B2: '1' } });

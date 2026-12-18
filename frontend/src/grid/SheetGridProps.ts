@@ -21,6 +21,7 @@ export type SheetGridProps = {
   allowColumnGather?: boolean;
   modelId?: string;
   interactionsEnabled?: boolean;
+  sortingDialogOpen?: boolean;
   /** Keeps this grid mounted while a live pointer session owns it. */
   onPointerInteractionChange?: (sheetId: string, active: boolean) => void;
   /** Publishes native ownership only after focus reaches a concrete cell. */

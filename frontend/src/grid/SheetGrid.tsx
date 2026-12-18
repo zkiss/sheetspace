@@ -81,6 +81,7 @@ export function SheetGrid({
   allowColumnGather = true,
   modelId,
   interactionsEnabled = true,
+  sortingDialogOpen = false,
   onPointerInteractionChange,
   onNativeFocusTarget,
   pendingCutCells,
@@ -117,7 +118,7 @@ export function SheetGrid({
     enabled: interactionsEnabled, allowColumns: allowColumnGather, modelId, columns, rows, columnLabels, columnMetrics, rowMetrics,
     gridRef, scrollContainerRef, select: onSelectAxis, settle: cellInteraction.settleSelectionGesture, focus: cellInteraction.focusSelection, gather: onGatherAxis });
   const motion = useGridAxisMotion({ gridRef, scrollContainerRef, projection: axisProjection, rowMetrics, columnMetrics,
-    sheetId: sheet.id, activeSheetId, owner: selectionOwner, drop: gather.flight?.drop, enabled: interactionsEnabled });
+    sheetId: sheet.id, activeSheetId, owner: selectionOwner, drop: gather.flight?.drop, enabled: interactionsEnabled, sortingDialogOpen });
   useOwnedScroll(scrollContainerRef, ownedScroll);
   const [gridEntryFocusIntent, setGridEntryFocusIntent] = useState<GridFocusIntent | null>(null);
   const [navigationFocusIntent, setNavigationFocusIntent] = useState<NavigationFocusIntent | null>(null);
