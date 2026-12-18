@@ -1,14 +1,14 @@
-import { matchesShortcut } from '@shared/keyboard/keymap';
-import { MouseEvent, useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { useSheetMenu } from './useSheetMenu';
 import { sheetCreationPlacement } from './sheetCreationPlacement';
 import { useWorkspaceGestures } from './useWorkspaceGestures';
 import { workspacePanHandle } from './workspacePanHandle';
-import { isBackgroundTarget, isSheetMenuTarget } from './workspaceEventPolicy';
+import { isBackgroundTarget } from './workspaceEventPolicy';
 import { displayedWorkspaceViewport } from './workspaceViewportMotion';
 import { useDisplayedWorkspaceViewport } from './useDisplayedWorkspaceViewport';
 import { navigationViewportMotion } from './navigationViewportMotion';
 import { drawWorkspaceGrid } from './workspaceGrid';
-import type { GridMenuTarget, PendingSheetMenu, WorkspaceViewport } from './workspaceContracts';
+import type { WorkspaceViewport } from './workspaceContracts';
 import { SheetFrameProjection, SheetFrameSize, WorkspacePosition } from '@workbook/core/model';
 import {
   addFiniteWorkspaceCoordinate,
@@ -36,8 +36,7 @@ export function useWorkspaceController({
   sheetMenusEnabled?: boolean;
 }) {
   const [viewport, setViewport] = useState<WorkspaceViewport>({ x: 0, y: 0, scale: 1 });
-  const [pendingSheetMenu, setPendingSheetMenu] = useState<PendingSheetMenu | null>(null);
-  const closeSheetMenu = useCallback(() => setPendingSheetMenu(null), []);
+  const { pendingSheetMenu, closeSheetMenu, openSheetMenu } = useSheetMenu(sheetMenusEnabled);
   const [navigationInterrupted, setNavigationInterrupted] = useState(false);
   const [navigationMotion, setNavigationMotion] = useState(false);
   const [workspaceSurfaceSize, setWorkspaceSurfaceSize] = useState<SheetFrameSize | null>(null);
@@ -113,38 +112,6 @@ export function useWorkspaceController({
     observer.observe(workspace);
     return () => observer.disconnect();
   }, []);
-  useLayoutEffect(() => {
-    if (!sheetMenusEnabled) {
-      closeSheetMenu();
-      return;
-    }
-    if (!pendingSheetMenu) return;
-    // The menu owns Escape even when focus is still in the underlying grid.
-    const cancelMenu = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !matchesShortcut(event, 'cancel') || (event.target instanceof Element && event.target.closest('[data-sheet-sorting-editor]'))) return;
-      event.preventDefault();
-      event.stopPropagation();
-      closeSheetMenu();
-    };
-    const dismissOutside = (event: PointerEvent) => { if (!isSheetMenuTarget(event.target)) closeSheetMenu(); };
-    document.addEventListener('keydown', cancelMenu, true);
-    document.addEventListener('pointerdown', dismissOutside, true);
-    return () => {
-      document.removeEventListener('keydown', cancelMenu, true);
-      document.removeEventListener('pointerdown', dismissOutside, true);
-    };
-  }, [pendingSheetMenu, sheetMenusEnabled, closeSheetMenu]);
-  function openSheetMenu(sheetId: string, event: MouseEvent<HTMLElement>, target?: GridMenuTarget) {
-    event.preventDefault();
-    event.stopPropagation();
-    if (!sheetMenusEnabled) return;
-    setPendingSheetMenu({
-      sheetId,
-      x: event.clientX,
-      y: event.clientY,
-      ...(target ? { target } : {}),
-    });
-  }
   function interruptNavigation() {
     if (unmounted.current) return false;
     finishZoomPreview();
