@@ -339,23 +339,10 @@ export function FormulaEditorPanel({ ariaLabel, autoFocus = false, disabled = fa
           if (matchesShortcut(event, 'editor-close')) { event.preventDefault(); input.current?.focus(); }
           if (event.key !== 'Tab') event.stopPropagation();
         }} /></label> : null}
-    {pickerKind && picker && cellMode === 'light' ? <input ref={pickerInput} className="cell-temporal-backing" aria-hidden="true" tabIndex={-1} aria-label={pickerKind === 'date' ? 'Choose date' : 'Choose date and time'} type={pickerKind === 'date' ? 'date' : 'datetime-local'} disabled={disabled || readOnly} value={picker.value} step="any" onChange={(event) => {
+    {pickerKind && picker ? <input ref={pickerInput} className="cell-temporal-backing" aria-hidden="true" tabIndex={-1} aria-label={pickerKind === 'date' ? 'Choose date' : 'Choose date and time'} type={pickerKind === 'date' ? 'date' : 'datetime-local'} disabled={disabled || readOnly} value={picker.value} step="any" onChange={(event) => {
       const next = temporalPickerChange(event.target.value, pickerKind);
       if (next !== undefined && !readOnly) onRawChange(next);
     }} /> : null}
-    {pickerKind && picker && cellMode !== 'light' ? <div className="cell-temporal-picker">
-      <label>Choose {pickerKind === 'date' ? 'date' : 'date and time'}
-        <input ref={pickerInput} aria-label={pickerKind === 'date' ? 'Choose date' : 'Choose date and time'} type={pickerKind === 'date' ? 'date' : 'datetime-local'}
-          disabled={disabled || readOnly} value={picker.value} step="any"
-          onKeyDown={(event) => event.stopPropagation()}
-          onChange={(event) => {
-            const next = temporalPickerChange(event.target.value, pickerKind);
-            if (next !== undefined && !readOnly) onRawChange(next);
-          }} />
-      </label>
-      <button type="button" disabled={disabled || readOnly} onClick={() => { input.current?.focus(); onRawChange(''); }}>Clear value</button>
-      {picker.exactText ? <span>Exact value is in the text above.</span> : null}
-    </div> : null}
     {validationMessage ? <div className="cell-input-validation" id={validationId} role="alert">{validationMessage}</div> : null}
     {referenceFeedback ? <span role="status">{referenceFeedback}</span> : null}
     {!onReferenceNavigate && hoveredReference && analysis.references[hoveredReference.index] ? <FormulaEditorPopover anchor={() => hoveredReference.element.getBoundingClientRect()} className="formula-editor-hover-popover">

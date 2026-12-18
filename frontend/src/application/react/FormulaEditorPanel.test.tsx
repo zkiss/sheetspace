@@ -54,37 +54,44 @@ describe('FormulaEditorPanel', () => {
   it.each([
     ['2024-02-29', 'Choose date', 'date', '2024-03-01', '2024-03-01'],
     ['2024-02-29 12:34', 'Choose date and time', 'datetime-local', '2024-03-01T13:45', '2024-03-01 13:45'],
-  ])('keeps the full editor picker for %s and changes only the draft', (raw, label, type, selection, expected) => {
+  ])('keeps the %s picker off the full editor layout and changes only the draft', (raw, label, type, selection, expected) => {
     const change = vi.fn();
     const apply = vi.fn();
     render(<FormulaEditorPanel ariaLabel="Cell" raw={raw} resolver={resolver} sheetNames={[]} cellMode="heavy" onApply={apply} onCancel={vi.fn()} onRawChange={change} />);
     const picker = screen.getByLabelText(label);
     expect(picker).toHaveAttribute('type', type);
-    expect(picker).toBeVisible();
+    expect(picker).toHaveAttribute('tabindex', '-1');
+    expect(picker).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.queryByText(label)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear value' })).not.toBeInTheDocument();
     fireEvent.change(picker, { target: { value: selection } });
     expect(change).toHaveBeenCalledWith(expected);
     expect(apply).not.toHaveBeenCalled();
   });
 
-  it('preserves precise datetime text for an incomplete full-editor selection and clears only on request', () => {
+  it('preserves precise datetime text when the full-editor picker is emptied', () => {
     const change = vi.fn();
     const raw = '2024-02-29 12:34:00.123456789';
     render(<FormulaEditorPanel ariaLabel="Cell" raw={raw} resolver={resolver} sheetNames={[]} cellMode="heavy" onApply={vi.fn()} onCancel={vi.fn()} onRawChange={change} />);
-    expect(screen.getByText('Exact value is in the text above.')).toBeVisible();
+    expect(screen.queryByText('Exact value is in the text above.')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Choose date and time'), { target: { value: '' } });
     expect(change).not.toHaveBeenCalled();
     expect(screen.getByRole('textbox', { name: 'Cell' })).toHaveValue(raw);
-    fireEvent.click(screen.getByRole('button', { name: 'Clear value' }));
-    expect(change).toHaveBeenCalledWith('');
-    expect(screen.getByRole('textbox', { name: 'Cell' })).toHaveFocus();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Cell' }), { target: { value: '' } });
+    expect(change).toHaveBeenCalledExactlyOnceWith('');
   });
 
-  it.each(['readOnly', 'disabled'] as const)('prevents full-editor picker and clear actions when %s', (restriction) => {
+  it.each(['readOnly', 'disabled'] as const)('prevents the full-editor picker opening when %s', (restriction) => {
     const change = vi.fn();
     render(<FormulaEditorPanel ariaLabel="Cell" raw="2024-02-29" resolver={resolver} sheetNames={[]} cellMode="heavy" {...{ [restriction]: true }} onApply={vi.fn()} onCancel={vi.fn()} onRawChange={change} />);
-    expect(screen.getByLabelText('Choose date')).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Clear value' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Clear value' }));
+    const picker = screen.getByLabelText('Choose date');
+    expect(picker).toBeDisabled();
+    const showPicker = vi.fn();
+    Object.defineProperty(picker, 'showPicker', { value: showPicker });
+    const highlight = screen.getByText('2024-02-29', { selector: 'span' });
+    vi.spyOn(highlight, 'getClientRects').mockReturnValue([new DOMRect(0, 0, 100, 20)] as unknown as DOMRectList);
+    fireEvent.click(screen.getByRole('textbox', { name: 'Cell' }), { clientX: 10, clientY: 10 });
+    expect(showPicker).not.toHaveBeenCalled();
     expect(change).not.toHaveBeenCalled();
   });
 
@@ -101,8 +108,8 @@ describe('FormulaEditorPanel', () => {
     expect(change).not.toHaveBeenCalled();
   });
 
-  it('opens the native picker from the highlighted date text, not from empty input space', () => {
-    render(<FormulaEditorPanel ariaLabel="Cell" raw="2024-02-29" resolver={resolver} sheetNames={[]} cellMode="light" onApply={vi.fn()} onCancel={vi.fn()} onRawChange={vi.fn()} />);
+  it.each(['light', 'heavy'] as const)('opens the %s editor picker from the highlighted date, not from empty input space', (cellMode) => {
+    render(<FormulaEditorPanel ariaLabel="Cell" raw="2024-02-29" resolver={resolver} sheetNames={[]} cellMode={cellMode} onApply={vi.fn()} onCancel={vi.fn()} onRawChange={vi.fn()} />);
     const input = screen.getByRole('textbox', { name: 'Cell' });
     const highlight = screen.getByText('2024-02-29', { selector: 'span' });
     const picker = screen.getByLabelText('Choose date') as HTMLInputElement;
