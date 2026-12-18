@@ -1,6 +1,7 @@
 import type { GridAxisEntry } from './gridAxisProjection';
 import type { GridAxisMetrics } from './gridAxisMetrics';
 
+export type AxisMotionFront = { axis: 'row' | 'column'; ids: readonly string[] };
 export type AxisMotionItem = { id: string; index: number; start: number; size: number; delta: number };
 export type AxisMotionSnapshot = readonly { key: string; saved: boolean; start: number; size: number }[];
 

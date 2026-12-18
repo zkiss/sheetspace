@@ -5,6 +5,7 @@ import { cellTargetAt } from './cellInteraction';
 import type { CellSelection, SelectionGesture, CellTarget } from './cellInteractionContracts';
 import type { GridAxisProjection } from './gridAxisProjection';
 import type { GridAxisMetrics } from './gridAxisMetrics';
+import type { AxisMotionFront } from './gridAxisMotion';
 import { GRID_COLUMN_HEADER_HEIGHT, GRID_ROW_HEADER_WIDTH } from './gridGeometry';
 import { axisDropGap, axisGatherBlock } from './axisDropGeometry';
 import { resizeTargetIds } from './useAxisResize';
@@ -24,7 +25,7 @@ type Options = {
 type CardBase = { id: string; label: string; width: number; height: number; order: number; homeX: number; homeY: number };
 export type AxisGatherCard = CardBase & { x: number; y: number };
 export type AxisGatherDeck = { axis: Axis; cards: readonly AxisGatherCard[]; primaryId: string };
-export type AxisGatherDrop = { axis: Axis; ids: readonly string[]; owner: symbol | null };
+export type AxisGatherDrop = AxisMotionFront & { owner: symbol | null };
 export type AxisGatherFlight = { axis: Axis; drop?: AxisGatherDrop; cards: readonly (AxisGatherCard & { toX: number; toY: number; toWidth: number; toHeight: number })[] };
 type Session = { axis: Axis; ids: readonly string[]; order: readonly string[]; projection: string; sheetId: string; modelId?: string; owner: symbol | null | undefined;
   gesture?: symbol; awaitingOwner: boolean; selection?: CellSelection | null; activeSheetId: string | null | undefined; pointerId: number; element: HTMLElement;

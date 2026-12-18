@@ -1,9 +1,9 @@
-import type { AxisMotionItem } from './gridAxisMotion';
+import type { AxisMotionFront, AxisMotionItem } from './gridAxisMotion';
 
 export type GridAxisMotionPlan = {
   rows: readonly AxisMotionItem[];
   columns: readonly AxisMotionItem[];
-  front?: { axis: 'row' | 'column'; ids: readonly string[] };
+  front?: AxisMotionFront;
 };
 
 const frontAttribute = 'data-axis-motion-front';

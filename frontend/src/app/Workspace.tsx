@@ -9,6 +9,7 @@ import { rectangularSelectionAddressRange, selectionEndpointAddressRange } from 
 import { mappedExtractionSelection } from './extractionSelection';
 import { cellRawContent, findSheetById, frameProjection, sheetsInOrder, tabularProjection } from '@workbook/read/queries';
 import { projectGridAxes } from '@grid/gridAxisProjection';
+import type { AxisMotionFront } from '@grid/gridAxisMotion';
 import type { CreatingGridAxes } from '@application/core/gridAxisCreationState';
 import type { SelectionGesture, CellTarget, CellNavigationDirection, CellEditSession, CellSelection, CellSelectionMode, ReferenceNavigationTarget } from '@grid/cellInteractionContracts';
 import type { SaveStatus } from '@application/core/state';
@@ -195,6 +196,7 @@ export function Workspace({
   const [hoveredReferenceSpan, setHoveredReferenceSpan] = useState<{ start: number; end: number } | null>(null);
   const [modifierReferenceSpan, setModifierReferenceSpan] = useState<{ start: number; end: number } | null>(null);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [axisShift, setAxisShift] = useState<(AxisMotionFront & { sheetId: string })>();
   const [sorting, setSorting] = useState<{ sheetId: string; preferredColumnId?: string } | null>(null);
   const sortingSheet = sorting ? workbook.documents[sorting.sheetId] : undefined;
   const openSort = (sheetId: string, preferredColumnId?: string) => setSorting({ sheetId, preferredColumnId });
@@ -983,7 +985,11 @@ export function Workspace({
   const bindSheetToModel: typeof commands.bindSheetToModel = (sheetId, modelId) => bindingSubmission((publication) => commands.bindSheetToModel(sheetId, modelId, publication));
   const unbindSheetFromModel: typeof commands.unbindSheetFromModel = (sheetId) => bindingSubmission((publication) => commands.unbindSheetFromModel(sheetId, publication));
   const actionPalette = useWorkspaceActionCommands({
-    commands: { ...commands, bindSheetToModel, unbindSheetFromModel }, controller: workspaceController, sheet: selectedSheet, workbook, activeCell, selection: selectionRange,
+    commands: { ...commands, bindSheetToModel, unbindSheetFromModel, shiftAxis: (sheetId, axis, ids, direction) => {
+      const result = commands.shiftAxis(sheetId, axis, ids, direction);
+      if (result.status === 'changed') setAxisShift({ sheetId, axis, ids });
+      return result;
+    } }, controller: workspaceController, sheet: selectedSheet, workbook, activeCell, selection: selectionRange,
     selectionSettlement, restoreSelection: onRestoreSelection,
     maximise: { active: modeActive, toggle: toggleMaximise, zoom: zoomMaximisedView },
     workspaceView: { hasSheets: projectedFrames.length > 0, showAllSheets: () => workspaceController.showAllSheets(projectedFrames),
@@ -1479,6 +1485,7 @@ export function Workspace({
                     columnLabels={columnLabels}
                     sorting={sheet.sorting}
                     sortingDialogOpen={sortingSheet?.id === sheet.id}
+                    axisShift={axisShift?.sheetId === sheet.id ? axisShift : undefined}
                     calculatedColumnIds={calculatedColumnIds}
                     logicalSelection={presentingReferenceRange ? undefined : selectionRange}
                     onWriteAxisSizes={(writes) => commands.writeAxisSizes(sheet.id, writes)}

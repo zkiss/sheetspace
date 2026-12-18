@@ -11,3 +11,4 @@
 - Kept moved rows and columns above displaced neighbours during the drop animation in either direction.
 - Animated rows into their new order after the sorting dialog closes.
 - Enabled sheet context menus in maximised view without enabling canvas gestures.
+- Used the same foreground stacking for row and column move commands as for drag-and-drop.
