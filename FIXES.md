@@ -10,3 +10,4 @@
 - Kept the maximised sheet in front throughout entry and restore, then returned it to its saved stacking position.
 - Kept moved rows and columns above displaced neighbours during the drop animation in either direction.
 - Animated rows into their new order after the sorting dialog closes.
+- Enabled sheet context menus in maximised view without enabling canvas gestures.

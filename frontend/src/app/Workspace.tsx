@@ -277,6 +277,7 @@ export function Workspace({
     onCreateSheet,
     interactionsEnabled: interactionsEnabled && !maximiseActive,
     commandsEnabled: !sheetDialogOpen,
+    sheetMenusEnabled: interactionsEnabled,
   });
   const paintOwner = extractionHandoff.handoff;
   useExtractionPaintCoverage(workspaceController.workspaceSurfaceRef,
@@ -384,6 +385,8 @@ export function Workspace({
   });
   useEffect(() => () => { if (extractionAnimation.current !== undefined) cancelAnimationFrame(extractionAnimation.current); extractionLease.current?.cancel(); extractionOwner.current = null; }, []);
   const modeActive = maximise.state.mode !== 'canvas';
+  const { closeSheetMenu } = workspaceController;
+  useLayoutEffect(closeSheetMenu, [closeSheetMenu, maximise.state.mode, maximise.state.sheetId]);
   useEffect(() => setMaximiseActive(modeActive), [modeActive]);
   // Publish in the commit that changes ownership so a creation result that
   // resolves later cannot select against a superseded presentation.
@@ -1395,8 +1398,13 @@ export function Workspace({
               )}
               key={sheet.id}
               onOpenSheetMenu={(sheetId, event) => {
+                if (!interactionsEnabled || (modeActive && (maximise.state.mode !== 'maximised' || maximise.state.sheetId !== sheetId))) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  return;
+                }
                 const target = gridMenuTarget(event.target);
-                if (target && interactionsEnabled) {
+                if (target) {
                   const current = activeCell?.sheetId === sheetId ? activeCell.cell : undefined;
                   const rowId = target.kind === 'cell' ? target.rowId : target.kind === 'row' ? target.axisId : current?.rowId ?? sheet.content.rows[0];
                   const columnId = target.kind === 'cell' ? target.columnId : target.kind === 'column' ? target.axisId : current?.columnId ?? sheet.content.columns[0];

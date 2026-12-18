@@ -1,9 +1,9 @@
 import { matchesShortcut } from '@shared/keyboard/keymap';
-import { MouseEvent, useLayoutEffect, useRef, useState } from 'react';
+import { MouseEvent, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { sheetCreationPlacement } from './sheetCreationPlacement';
 import { useWorkspaceGestures } from './useWorkspaceGestures';
 import { workspacePanHandle } from './workspacePanHandle';
-import { isBackgroundTarget } from './workspaceEventPolicy';
+import { isBackgroundTarget, isSheetMenuTarget } from './workspaceEventPolicy';
 import { displayedWorkspaceViewport } from './workspaceViewportMotion';
 import { useDisplayedWorkspaceViewport } from './useDisplayedWorkspaceViewport';
 import { navigationViewportMotion } from './navigationViewportMotion';
@@ -25,6 +25,7 @@ export function useWorkspaceController({
   shouldRenderPanViewport,
   interactionsEnabled = true,
   commandsEnabled = interactionsEnabled,
+  sheetMenusEnabled = interactionsEnabled,
 }: {
   onBeforeUserMovement?: () => void;
   onClearSelection: () => void;
@@ -32,9 +33,11 @@ export function useWorkspaceController({
   shouldRenderPanViewport?: (viewport: WorkspaceViewport) => boolean;
   interactionsEnabled?: boolean;
   commandsEnabled?: boolean;
+  sheetMenusEnabled?: boolean;
 }) {
   const [viewport, setViewport] = useState<WorkspaceViewport>({ x: 0, y: 0, scale: 1 });
   const [pendingSheetMenu, setPendingSheetMenu] = useState<PendingSheetMenu | null>(null);
+  const closeSheetMenu = useCallback(() => setPendingSheetMenu(null), []);
   const [navigationInterrupted, setNavigationInterrupted] = useState(false);
   const [navigationMotion, setNavigationMotion] = useState(false);
   const [workspaceSurfaceSize, setWorkspaceSurfaceSize] = useState<SheetFrameSize | null>(null);
@@ -110,10 +113,8 @@ export function useWorkspaceController({
     observer.observe(workspace);
     return () => observer.disconnect();
   }, []);
-  function closeSheetMenu() { setPendingSheetMenu(null); }
-
   useLayoutEffect(() => {
-    if (!interactionsEnabled) {
+    if (!sheetMenusEnabled) {
       closeSheetMenu();
       return;
     }
@@ -125,13 +126,18 @@ export function useWorkspaceController({
       event.stopPropagation();
       closeSheetMenu();
     };
+    const dismissOutside = (event: PointerEvent) => { if (!isSheetMenuTarget(event.target)) closeSheetMenu(); };
     document.addEventListener('keydown', cancelMenu, true);
-    return () => document.removeEventListener('keydown', cancelMenu, true);
-  }, [pendingSheetMenu, interactionsEnabled]);
+    document.addEventListener('pointerdown', dismissOutside, true);
+    return () => {
+      document.removeEventListener('keydown', cancelMenu, true);
+      document.removeEventListener('pointerdown', dismissOutside, true);
+    };
+  }, [pendingSheetMenu, sheetMenusEnabled, closeSheetMenu]);
   function openSheetMenu(sheetId: string, event: MouseEvent<HTMLElement>, target?: GridMenuTarget) {
     event.preventDefault();
     event.stopPropagation();
-    if (!interactionsEnabled) return;
+    if (!sheetMenusEnabled) return;
     setPendingSheetMenu({
       sheetId,
       x: event.clientX,
