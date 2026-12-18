@@ -8,3 +8,4 @@
 - Added a live selectable formula result in the light cell editor and a clickable, highlighted date or datetime value in the editor.
 - Removed the full cell editor’s separate date and time controls. Both editors open the picker by clicking the highlighted value.
 - Kept the maximised sheet in front throughout entry and restore, then returned it to its saved stacking position.
+- Kept moved rows and columns above displaced neighbours during the drop animation in either direction.

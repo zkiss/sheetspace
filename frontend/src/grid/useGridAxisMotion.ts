@@ -3,16 +3,17 @@ import { axisMotionSnapshot, planAxisMotion, type AxisMotionSnapshot } from './g
 import { animateGridAxes, type GridAxisMotionPlan } from './gridAxisMotionEffects';
 import type { GridAxisProjection } from './gridAxisProjection';
 import type { GridAxisMetrics } from './gridAxisMetrics';
+import type { AxisGatherDrop } from './useAxisGather';
 import { GRID_COLUMN_HEADER_HEIGHT, GRID_ROW_HEADER_WIDTH } from './gridGeometry';
 
-type Snapshot = { rows: AxisMotionSnapshot; columns: AxisMotionSnapshot; context: string; owner: symbol | null | undefined };
+type Snapshot = { rows: AxisMotionSnapshot; columns: AxisMotionSnapshot; context: string; owner: symbol | null | undefined; drop?: AxisGatherDrop };
 
 function topology(items: AxisMotionSnapshot) {
   return [items.filter((item) => item.saved).map((item) => [item.key, item.size]).sort(),
     items.flatMap((item, index) => item.saved ? [] : [[index, item.key, item.size]])];
 }
 
-export function useGridAxisMotion({ gridRef, scrollContainerRef, projection, rowMetrics, columnMetrics, sheetId, activeSheetId, owner, completedGatherOwner, enabled }: {
+export function useGridAxisMotion({ gridRef, scrollContainerRef, projection, rowMetrics, columnMetrics, sheetId, activeSheetId, owner, drop, enabled }: {
   gridRef: RefObject<HTMLDivElement | null>;
   scrollContainerRef: RefObject<HTMLElement | null>;
   projection: GridAxisProjection;
@@ -21,7 +22,7 @@ export function useGridAxisMotion({ gridRef, scrollContainerRef, projection, row
   sheetId: string;
   activeSheetId?: string | null;
   owner?: symbol | null;
-  completedGatherOwner?: RefObject<symbol | null>;
+  drop?: AxisGatherDrop;
   enabled: boolean;
 }) {
   const previous = useRef<Snapshot>(undefined);
@@ -61,19 +62,19 @@ export function useGridAxisMotion({ gridRef, scrollContainerRef, projection, row
     const context = JSON.stringify([sheetId, activeSheetId, allowed, topology(rows), topology(columns)]);
     const before = previous.current;
     // Successful gather settlement and its order commit share a React batch, unlike superseding intent.
-    const settledGather = owner === null && before?.owner != null && before.owner === completedGatherOwner?.current;
-    if (completedGatherOwner) completedGatherOwner.current = null;
-    previous.current = { rows, columns, context, owner };
+    const newDrop = before?.drop !== drop ? drop : undefined;
+    const settledGather = owner === null && before?.owner != null && before.owner === newDrop?.owner;
+    previous.current = { rows, columns, context, owner, drop };
     if (!before) return;
     if (before.context !== context || (before.owner !== owner && !settledGather) || !allowed) { clear(); return; }
     if (JSON.stringify([before.rows, before.columns]) === JSON.stringify([rows, columns])) return;
-    const next = { rows: planAxisMotion(before.rows, rows, top, height), columns: planAxisMotion(before.columns, columns, left, width) };
+    const next = { rows: planAxisMotion(before.rows, rows, top, height), columns: planAxisMotion(before.columns, columns, left, width), front: newDrop };
     clear();
     if (next.rows.some((item) => item.delta) || next.columns.some((item) => item.delta)) {
       activePlan.current = next;
       setPlan(next);
     }
-  }, [scrollContainerRef, projection.rows, projection.columns, rowMetrics, columnMetrics, enabled, activeSheetId, sheetId, owner, completedGatherOwner, clear, reduced]);
+  }, [scrollContainerRef, projection.rows, projection.columns, rowMetrics, columnMetrics, enabled, activeSheetId, sheetId, owner, drop, clear, reduced]);
   useLayoutEffect(() => {
     if (!plan || !gridRef.current) return;
     const cancel = animateGridAxes(gridRef.current, plan, () => {

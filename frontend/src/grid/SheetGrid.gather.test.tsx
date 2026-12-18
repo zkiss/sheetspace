@@ -9,6 +9,7 @@ import { tabularProjection } from '@workbook/read/queries';
 import { testRect, virtualGridGeometry } from '@test-support/domGeometry';
 import { gatherAxis } from '@workbook/mutations/reorderAxis';
 import { cellTargetAt } from './cellInteraction';
+import { controlledAxisAnimations } from '@test-support/controlledAxisAnimations';
 import { animateGridAxes } from './gridAxisMotionEffects';
 
 function pointer(element: Element, type: string, x: number, y: number, pointerId = 1, modifiers: MouseEventInit = {}) {
@@ -429,6 +430,45 @@ describe('header gather controls', () => {
       expect(cards.map((card) => parseFloat(card.style[coordinate]) - origin)).toEqual([0, 4, 8, 8, 8]);
     }
   });
+  it.each([
+    ['rows', 0], ['rows', 1], ['columns', 0], ['columns', 1],
+  ] as const)('raises the dragged %s from index %i until their travel ends', (axis, index) => {
+    const animation = controlledAxisAnimations();
+    try {
+      const { sheet, container, grid, gather, rerender } = setup(axis);
+      const row = axis === 'rows';
+      const moved = sheet[axis][index];
+      const anchor = cellTargetAt(sheet, row ? `A${index + 1}` : `${index ? 'B' : 'A'}1`)!;
+      const selection = { mode: axis, anchor, extent: anchor, members: [moved] };
+      rerender({ selection });
+      const header = screen.getAllByRole(row ? 'rowheader' : 'columnheader')
+        .find((item) => item.dataset.axisId === moved)!;
+      const x = row ? 20 : 78 + index * 76;
+      const y = row ? 40 + index * 26.4 : 12;
+      const toX = row ? x : index ? 45 : 181;
+      const toY = row ? index ? 30 : 72 : y;
+      pointer(header, 'pointerdown', x, y);
+      pointer(grid, 'pointermove', toX, toY);
+      act(() => {
+        pointer(grid, 'pointerup', toX, toY);
+        const source = smallSheetDocument({ id: sheet.id, name: sheet.name });
+        const [kind, ids, gap] = gather.mock.calls[0] as ['row' | 'column', string[], number];
+        const result = gatherAxis(workbookWithSheets([source]), sheet.id, kind, ids, gap);
+        expect(result.status).toBe('changed');
+        rerender({ sheet: tabularProjection(result.workbook.documents[sheet.id]!), selection });
+      });
+
+      const raised = [...container.querySelectorAll<HTMLElement>('[data-axis-motion-front]')];
+      expect(raised).toHaveLength(row ? 1 : 1 + sheet.rows.length);
+      expect(raised.every((element) => (row ? element.dataset.motionRow : element.dataset.motionColumn) === moved)).toBe(true);
+      expect(animation.effects.some(({ element }) => !element.hasAttribute('data-axis-motion-front'))).toBe(true);
+
+      if (index === 0) act(() => animation.effects.forEach((effect) => effect.onfinish?.()));
+      else fireEvent.scroll(container);
+      expect(container.querySelector('[data-axis-motion-front]')).toBeNull();
+    } finally { animation.restore(); }
+  });
+
   it('synchronizes the flight transform and easing with real axis motion', () => {
     const root = document.createElement('div');
     root.innerHTML = '<div data-motion-row="row"></div><div data-motion-column="column"></div>';

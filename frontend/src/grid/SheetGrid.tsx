@@ -103,7 +103,6 @@ export function SheetGrid({
   const revealedHistoryIdentity = useRef<string>(undefined);
   const revealedNavigationIdentity = useRef<number>(undefined);
   const gridRef = useRef<HTMLDivElement>(null);
-  const completedGatherOwner = useRef<symbol | null>(null);
   const nextGridFocusRequestId = useRef(1);
   const columnHeaderRef = useRef<HTMLDivElement>(null);
   const rowHeaderRef = useRef<HTMLDivElement>(null);
@@ -114,11 +113,11 @@ export function SheetGrid({
     [axisProjection, presentation, resize.preview]);
   const rowMetrics = axisMetrics?.rows ?? projectedMetrics.rows;
   const columnMetrics = axisMetrics?.columns ?? projectedMetrics.columns;
-  const motion = useGridAxisMotion({ gridRef, scrollContainerRef, projection: axisProjection, rowMetrics, columnMetrics,
-    sheetId: sheet.id, activeSheetId, owner: selectionOwner, completedGatherOwner, enabled: interactionsEnabled });
   const gather = useAxisGather({ sheet, selection: logicalSelection, selectionOwner, activeSheetId,
     enabled: interactionsEnabled, allowColumns: allowColumnGather, modelId, columns, rows, columnLabels, columnMetrics, rowMetrics,
-    gridRef, scrollContainerRef, completedGatherOwner, select: onSelectAxis, settle: cellInteraction.settleSelectionGesture, focus: cellInteraction.focusSelection, gather: onGatherAxis });
+    gridRef, scrollContainerRef, select: onSelectAxis, settle: cellInteraction.settleSelectionGesture, focus: cellInteraction.focusSelection, gather: onGatherAxis });
+  const motion = useGridAxisMotion({ gridRef, scrollContainerRef, projection: axisProjection, rowMetrics, columnMetrics,
+    sheetId: sheet.id, activeSheetId, owner: selectionOwner, drop: gather.flight?.drop, enabled: interactionsEnabled });
   useOwnedScroll(scrollContainerRef, ownedScroll);
   const [gridEntryFocusIntent, setGridEntryFocusIntent] = useState<GridFocusIntent | null>(null);
   const [navigationFocusIntent, setNavigationFocusIntent] = useState<NavigationFocusIntent | null>(null);

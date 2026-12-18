@@ -124,6 +124,10 @@
   pointer-events: none;
 }
 
+.sheet-grid-row[data-axis-motion-front],
+.sheet-grid-cell[data-axis-motion-front]:not(.sheet-grid-cell-editing) { z-index: 3; }
+.sheet-grid-column-header[data-axis-motion-front] { z-index: 31; }
+
 .sheet-grid-axis-deck,
 .sheet-grid-axis-flight {
   position: absolute;
