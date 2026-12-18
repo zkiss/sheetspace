@@ -7,3 +7,4 @@
 - Made grid context menus specific to their target and defaulted new sorts to one ascending rule for the clicked or active column.
 - Added a live selectable formula result in the light cell editor and a clickable, highlighted date or datetime value in the editor.
 - Removed the full cell editor’s separate date and time controls. Both editors open the picker by clicking the highlighted value.
+- Kept the maximised sheet in front throughout entry and restore, then returned it to its saved stacking position.

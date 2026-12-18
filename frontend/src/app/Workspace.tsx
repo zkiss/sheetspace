@@ -802,6 +802,10 @@ export function Workspace({
   const extractionSlots = extractionHandoff.handoff
     ? extractionStacking(projectedFrames, extractionHandoff.handoff.source.id)
     : undefined;
+  const maximiseZIndex = maximise.state.sheetId ? 1 + Math.max(
+    projectedFrames.reduce((top, frame) => Math.max(top, extractionSlots?.slots.get(frame.id) ?? frame.zIndex), 0),
+    creatingFrames.reduce((top, frame) => Math.max(top, frame.zIndex), 0),
+  ) : undefined;
   displayedFrames.current = projectedFramesById;
   const referenceSurfaceSize = useMemo(() => workspaceController.workspaceSurfaceSize ?? { width: 0, height: 0 }, [workspaceController.workspaceSurfaceSize]);
   const frameVisibilityOptions = {
@@ -1359,7 +1363,7 @@ export function Workspace({
               extractionSource={extractionHandoff.handoff?.source.id === sheet.id}
               extractionReady={extractionHandoff.handoff?.ready}
               extractionWaitingZIndex={extractionSlots?.waiting}
-              presentationZIndex={extractionSlots?.slots.get(sheet.id)}
+              presentationZIndex={maximise.state.sheetId === sheet.id ? maximiseZIndex : extractionSlots?.slots.get(sheet.id)}
               columnCount={tabular.columns.length + (creatingSheetAxes?.columns.length ?? 0)}
               frame={frame}
               presentation={extractionPresentation?.targetId === sheet.id ? { sample: extractionPresentation.sample, viewport: workspaceController.viewport } : maximise.state.sheetId === sheet.id && maximise.presentation ? { sample: maximise.currentPresentation() ?? maximise.presentation, viewport: displayedWorkspaceViewport(workspaceController.workspacePlaneRef.current, true) ?? workspaceController.viewport } : undefined}
