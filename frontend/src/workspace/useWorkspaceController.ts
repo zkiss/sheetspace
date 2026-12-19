@@ -1,3 +1,4 @@
+import type { MouseEvent } from 'react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useSheetMenu } from './useSheetMenu';
 import { sheetCreationPlacement } from './sheetCreationPlacement';
