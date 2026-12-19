@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { cellIdentityKey } from '@workbook/core/cellIdentity';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { deleteRow } from './deleteRow';
-import { deleteColumn } from './deleteColumn';
+import { deleteRow, deleteRows } from './deleteRow';
+import { deleteColumn, deleteColumns } from './deleteColumn';
 
 describe('structural deletion', () => {
   function fixture() {
@@ -60,5 +60,9 @@ describe('structural deletion', () => {
     expect(deleteColumn(f.book, 's', 'missing')).toEqual({ ok: false, reason: 'unknown-column' });
     expect(deleteColumn(bound, 's', f.c1)).toEqual({ ok: false, reason: 'bound-sheet-structure' });
     expect(deleteRow(bound, 's', f.r1).ok).toBe(true);
+    expect(deleteRows(bound, 's', [f.r1, f.r2])).toEqual({ ok: false, reason: 'bound-sheet-structure' });
+    expect(deleteRows(f.book, 's', [])).toEqual({ ok: false, reason: 'unknown-row' });
+    expect(deleteRows(f.book, 's', [f.r1, 'stale'])).toEqual({ ok: false, reason: 'unknown-row' });
+    expect(deleteColumns(f.book, 's', [])).toEqual({ ok: false, reason: 'unknown-column' });
   });
 });

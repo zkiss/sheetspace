@@ -32,7 +32,7 @@ CREATE TABLE data_model_columns (
     id BLOB NOT NULL CHECK (typeof(id) = 'blob' AND length(id) = 16),
     name TEXT NOT NULL,
     column_kind TEXT NOT NULL CHECK (column_kind IN ('MANUAL', 'CALCULATED')),
-    column_type TEXT NOT NULL CHECK (column_type IN ('STRING', 'INT', 'FLOAT', 'BOOLEAN')),
+    column_type TEXT NOT NULL CHECK (column_type IN ('STRING', 'INT', 'FLOAT', 'BOOLEAN', 'DATE', 'DATETIME')),
     formula TEXT,
     column_order INTEGER NOT NULL CHECK (column_order >= 0),
     PRIMARY KEY (model_id, id), UNIQUE (model_id, name), UNIQUE (model_id, column_order),

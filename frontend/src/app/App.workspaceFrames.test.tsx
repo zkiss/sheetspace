@@ -5,6 +5,7 @@ import { App } from './App';
 import { autosaveClient } from '@test-support/apiClients';
 import { resizeHandle, workspaceSurface } from '@test-support/appScreen';
 import { measuredElementGeometry } from '@test-support/domGeometry';
+import { resetWorkspaceViewport } from '@test-support/workspaceActions';
 import { positionedSheet, sheetDocument, sparseLargeSheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 
 function measureWorkspace(width = 800, height = 600) {
@@ -74,6 +75,7 @@ describe('App workspace and sheet frame composition', () => {
 
     const baseline = render(<App initialWorkbook={workbookWithSheets([visibleLarge, overlap])} />);
     measureWorkspace();
+    resetWorkspaceViewport();
     await waitFor(() => expect(screen.getAllByTestId('sheet-frame')).toHaveLength(2));
     const baselineCounts = mountedDomCounts();
     baseline.unmount();
@@ -81,6 +83,7 @@ describe('App workspace and sheet frame composition', () => {
     render(<App initialWorkbook={workbookWithSheets([visibleLarge, overlap, ...distant])} />);
     expect(screen.queryByRole('article', { name: 'Sheet Distant 0' })).not.toBeInTheDocument();
     measureWorkspace();
+    resetWorkspaceViewport();
     await waitFor(() => expect(screen.getAllByTestId('sheet-frame')).toHaveLength(2));
     expect(mountedDomCounts()).toEqual(baselineCounts);
     expect(baselineCounts.cells).toBeLessThan(1_200);

@@ -9,6 +9,7 @@ import type { CellEditSession, CellSelection, CellSelectionMode, CellTarget, Sel
 import type { SheetGridCellInteraction } from './SheetGridCell';
 import type { SheetGridCellEditorInteraction } from './SheetGridCellEditor';
 import type { GridAxisMetrics } from './gridAxisMetrics';
+import type { AxisMotionFront } from './gridAxisMotion';
 
 type SheetGridAxisMetrics = { readonly columns: GridAxisMetrics; readonly rows: GridAxisMetrics };
 
@@ -21,6 +22,8 @@ export type SheetGridProps = {
   allowColumnGather?: boolean;
   modelId?: string;
   interactionsEnabled?: boolean;
+  sortingDialogOpen?: boolean;
+  axisShift?: AxisMotionFront;
   /** Keeps this grid mounted while a live pointer session owns it. */
   onPointerInteractionChange?: (sheetId: string, active: boolean) => void;
   /** Publishes native ownership only after focus reaches a concrete cell. */

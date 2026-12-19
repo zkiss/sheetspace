@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { virtualGridGeometry } from '@test-support/domGeometry';
+import { controlledAxisAnimations } from '@test-support/controlledAxisAnimations';
 import { GRID_CELL_HEIGHT, GRID_COLUMN_HEADER_HEIGHT } from '../grid/gridGeometry';
 import { App } from './App';
 
@@ -68,20 +69,32 @@ it('reveals the focused identity after an off-viewport reorder and history repla
   await waitFor(() => expectRowVisible(5));
 });
 
-it('returns focus to the moved cell after a palette reorder', async () => {
+it('keeps the moved row in front and restores focus after palette and keyboard reorders', async () => {
   const user = userEvent.setup();
-  const sheet = sheetDocument({ id: 's', name: 'Inputs', rowCount: 3, columnCount: 1, cells: { A1: 'moving' } });
-  render(<App initialWorkbook={workbookWithSheets([sheet])} />);
-  const frame = screen.getByRole('article', { name: 'Sheet Inputs' });
-  const cell = (key: string) => frame.querySelector<HTMLElement>(`[data-cell-key="${key}"]`)!;
-  await user.click(cell('A1'));
-  await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}');
-  await user.click(screen.getByRole('button', { name: /Move rows down/ }));
-  expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument();
-  expect(cell('A2')).toHaveTextContent('moving');
-  await waitFor(() => expect(cell('A2')).toHaveFocus());
-  await user.keyboard('{Alt>}{Shift>}{ArrowDown}{/Shift}{/Alt}');
-  expect(cell('A3')).toHaveTextContent('moving');
+  const animation = controlledAxisAnimations();
+  try {
+    const sheet = sheetDocument({ id: 's', name: 'Inputs', rowCount: 3, columnCount: 1, cells: { A1: 'moving' } });
+    render(<App initialWorkbook={workbookWithSheets([sheet])} />);
+    const frame = screen.getByRole('article', { name: 'Sheet Inputs' });
+    const cell = (key: string) => frame.querySelector<HTMLElement>(`[data-cell-key="${key}"]`)!;
+    const expectOnlyMovedRowInFront = () => expect(
+      [...frame.querySelectorAll<HTMLElement>('[data-axis-motion-front]')].map((row) => row.dataset.motionRow),
+    ).toEqual([sheet.content.rows[0]]);
+
+    await user.click(cell('A1'));
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}');
+    await user.click(screen.getByRole('button', { name: /Move rows down/ }));
+    expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument();
+    expect(cell('A2')).toHaveTextContent('moving');
+    await waitFor(() => expect(cell('A2')).toHaveFocus());
+    expectOnlyMovedRowInFront();
+
+    await user.keyboard('{Alt>}{Shift>}{ArrowUp}{/Shift}{/Alt}');
+    expect(cell('A1')).toHaveTextContent('moving');
+    expectOnlyMovedRowInFront();
+    act(() => animation.effects.forEach((effect) => effect.onfinish?.()));
+    expect(frame.querySelector('[data-axis-motion-front]')).toBeNull();
+  } finally { animation.restore(); }
 });
 
 it('routes repeated native shortcuts through reorder history without restoring an older selection', async () => {

@@ -6,7 +6,6 @@ import { decodeCellTextLiteral } from '@workbook/core/cellLiteral';
 import type { FormulaEvaluationSnapshot } from '@calculation/formulaValue';
 import type { CalculationRequest } from '@calculation/workbookCalculation';
 import type { AffectedWorkbookEntities, CellPersistenceWrite, CellWriteResult, MovePreparationFailureReason, PastePreparationFailureReason, WorkbookOperationFailureReason, WorkbookOperationResult } from '@application/core/userActions';
-import type { CellInputMode } from '@application/core/cellInputPreparation';
 import type { ClipboardParseResult } from '@application/core/clipboardPayload';
 import type { ModelMutationResult } from '@workbook/mutations/dataModel';
 import type { EntrySessionState } from '@application/core/modelEntrySession';
@@ -42,6 +41,10 @@ export type WorkbookCommands = {
   appendRow: (sheetId: string) => void;
   deleteRow: (sheetId: string, rowId: string, publication?: LifecyclePublication) => Readonly<{ result: ReturnType<typeof import('@application/core/deleteRow').deleteRow> | TransitionFailure; completion: Promise<ReturnType<typeof import('@application/core/deleteRow').deleteRow> | TransitionFailure> }>;
   deleteColumn: (sheetId: string, columnId: string, publication?: LifecyclePublication) => Readonly<{ result: ReturnType<typeof import('@application/core/deleteColumn').deleteColumn> | TransitionFailure; completion: Promise<ReturnType<typeof import('@application/core/deleteColumn').deleteColumn> | TransitionFailure> }>;
+  deleteAxes: (sheetId: string, axis: 'row' | 'column', ids: readonly string[], publication?: LifecyclePublication) => Readonly<{
+    result: ReturnType<typeof import('@application/core/deleteRow').deleteRows> | ReturnType<typeof import('@application/core/deleteColumn').deleteColumns> | TransitionFailure;
+    completion: Promise<ReturnType<WorkbookCommands['deleteAxes']>['result']>;
+  }>;
   changeSheetZOrder: (sheetId: string, direction: SheetZOrderDirection) => WorkbookOperationResult;
   createSheet: (name: string, position: WorkspacePosition, viewportScale?: number, onCreated?: (sheet: SheetDocument) => void) => ValidationResult | { ok: false; reason: 'pending-model-transition' };
   deleteSheet: (sheetId: string) => WorkbookOperationResult;
@@ -57,7 +60,7 @@ export type WorkbookCommands = {
   redo: () => void;
   resizeSheetFrame: (sheetId: string, position: WorkspacePosition, frameSize: SheetFrameSize) => WorkbookOperationResult;
   setSheetVisualScale: (sheetId: string, visualScale: number) => WorkbookOperationResult;
-  updateCellContent: (sheetId: string, cellKey: CellKey, raw: string, mode?: CellInputMode) => CellWriteResult;
+  updateCellContent: (sheetId: string, cellKey: CellKey, raw: string) => CellWriteResult;
   writeCells: (writes: readonly { sheetId: string; rowId: string; columnId: string; raw: string }[]) => CellWriteResult; writeStoredCells: WorkbookCommands['writeCells'];
 };
 

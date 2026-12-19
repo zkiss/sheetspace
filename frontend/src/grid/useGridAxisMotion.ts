@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { axisMotionSnapshot, planAxisMotion, type AxisMotionSnapshot } from './gridAxisMotion';
+import { axisMotionSnapshot, planAxisMotion, type AxisMotionFront, type AxisMotionSnapshot } from './gridAxisMotion';
 import { animateGridAxes, type GridAxisMotionPlan } from './gridAxisMotionEffects';
 import type { GridAxisProjection } from './gridAxisProjection';
 import type { GridAxisMetrics } from './gridAxisMetrics';
+import type { AxisGatherDrop } from './useAxisGather';
 import { GRID_COLUMN_HEADER_HEIGHT, GRID_ROW_HEADER_WIDTH } from './gridGeometry';
 
-type Snapshot = { rows: AxisMotionSnapshot; columns: AxisMotionSnapshot; context: string; owner: symbol | null | undefined };
+type Snapshot = {
+  rows: AxisMotionSnapshot; columns: AxisMotionSnapshot; topologyKey: string;
+  activeSheetId?: string | null; allowed: boolean; owner?: symbol | null; drop?: AxisGatherDrop; shift?: AxisMotionFront;
+};
 
 function topology(items: AxisMotionSnapshot) {
   return [items.filter((item) => item.saved).map((item) => [item.key, item.size]).sort(),
     items.flatMap((item, index) => item.saved ? [] : [[index, item.key, item.size]])];
 }
 
-export function useGridAxisMotion({ gridRef, scrollContainerRef, projection, rowMetrics, columnMetrics, sheetId, activeSheetId, owner, completedGatherOwner, enabled }: {
+export function useGridAxisMotion({ gridRef, scrollContainerRef, projection, rowMetrics, columnMetrics, sheetId, activeSheetId, owner, drop, shift, enabled, sortingDialogOpen }: {
   gridRef: RefObject<HTMLDivElement | null>;
   scrollContainerRef: RefObject<HTMLElement | null>;
   projection: GridAxisProjection;
@@ -21,10 +25,13 @@ export function useGridAxisMotion({ gridRef, scrollContainerRef, projection, row
   sheetId: string;
   activeSheetId?: string | null;
   owner?: symbol | null;
-  completedGatherOwner?: RefObject<symbol | null>;
+  drop?: AxisGatherDrop;
+  shift?: AxisMotionFront;
   enabled: boolean;
+  sortingDialogOpen: boolean;
 }) {
   const previous = useRef<Snapshot>(undefined);
+  const beforeSort = useRef<Snapshot>(undefined);
   const cancelEffects = useRef<() => void>(undefined);
   const activePlan = useRef<GridAxisMotionPlan | null>(null);
   const [plan, setPlan] = useState<GridAxisMotionPlan | null>(null);
@@ -58,22 +65,36 @@ export function useGridAxisMotion({ gridRef, scrollContainerRef, projection, row
     const rows = axisMotionSnapshot(projection.rows, rowMetrics);
     const columns = axisMotionSnapshot(projection.columns, columnMetrics);
     const allowed = enabled && !reduced && (activeSheetId === undefined || activeSheetId === sheetId);
-    const context = JSON.stringify([sheetId, activeSheetId, allowed, topology(rows), topology(columns)]);
+    const topologyKey = JSON.stringify([sheetId, topology(rows), topology(columns)]);
     const before = previous.current;
-    // Successful gather settlement and its order commit share a React batch, unlike superseding intent.
-    const settledGather = owner === null && before?.owner != null && before.owner === completedGatherOwner?.current;
-    if (completedGatherOwner) completedGatherOwner.current = null;
-    previous.current = { rows, columns, context, owner };
+    const snapshot = { rows, columns, topologyKey, activeSheetId, allowed, owner, drop, shift };
+    previous.current = snapshot;
+    if (sortingDialogOpen) {
+      // Sorting publishes optimistically behind the modal. Keep its starting layout
+      // so the user sees the motion after the modal closes, even on a slow save.
+      beforeSort.current ??= snapshot;
+      clear();
+      return;
+    }
+    const fromSort = beforeSort.current;
+    beforeSort.current = undefined;
     if (!before) return;
-    if (before.context !== context || (before.owner !== owner && !settledGather) || !allowed) { clear(); return; }
-    if (JSON.stringify([before.rows, before.columns]) === JSON.stringify([rows, columns])) return;
-    const next = { rows: planAxisMotion(before.rows, rows, top, height), columns: planAxisMotion(before.columns, columns, left, width) };
+    // Successful gather settlement and its order commit share a React batch, unlike superseding intent.
+    const newDrop = before.drop !== drop ? drop : undefined;
+    const newShift = before.shift !== shift ? shift : undefined;
+    const settledGather = owner === null && before.owner != null && before.owner === newDrop?.owner;
+    const origin = fromSort ?? before;
+    if (origin.topologyKey !== topologyKey || (fromSort ? !enabled || reduced
+      : !allowed || (!before.allowed && !newShift) || before.activeSheetId !== activeSheetId || (before.owner !== owner && !settledGather))) { clear(); return; }
+    if (JSON.stringify([origin.rows, origin.columns]) === JSON.stringify([rows, columns])) return;
+    const next = { rows: planAxisMotion(origin.rows, rows, top, height),
+      columns: fromSort ? [] : planAxisMotion(origin.columns, columns, left, width), front: fromSort ? undefined : newDrop ?? newShift };
     clear();
     if (next.rows.some((item) => item.delta) || next.columns.some((item) => item.delta)) {
       activePlan.current = next;
       setPlan(next);
     }
-  }, [scrollContainerRef, projection.rows, projection.columns, rowMetrics, columnMetrics, enabled, activeSheetId, sheetId, owner, completedGatherOwner, clear, reduced]);
+  }, [scrollContainerRef, projection.rows, projection.columns, rowMetrics, columnMetrics, enabled, activeSheetId, sheetId, owner, drop, shift, clear, reduced, sortingDialogOpen]);
   useLayoutEffect(() => {
     if (!plan || !gridRef.current) return;
     const cancel = animateGridAxes(gridRef.current, plan, () => {

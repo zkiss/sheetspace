@@ -504,3 +504,20 @@ it('previews a qualified named reference against its actual sheet without lendin
     expect(screen.queryByText(expected)).not.toBeInTheDocument();
   }
 });
+
+
+it('creates distinct Date and DateTime model properties', async () => {
+  const { onSave } = setup();
+  fireEvent.click(screen.getByRole('button', { name: 'Create model' }));
+  const form = screen.getByRole('form', { name: 'Create data model' });
+  fireEvent.change(within(form).getByLabelText('Model name'), { target: { value: 'Events' } });
+  fireEvent.change(within(form).getByLabelText('Property 1 name'), { target: { value: 'Day' } });
+  fireEvent.change(within(form).getByLabelText('Property 1 type'), { target: { value: 'date' } });
+  fireEvent.click(within(form).getByRole('button', { name: 'Add property' }));
+  fireEvent.change(within(form).getByLabelText('Property 2 name'), { target: { value: 'Time' } });
+  fireEvent.change(within(form).getByLabelText('Property 2 type'), { target: { value: 'datetime' } });
+  fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ columns: [
+    expect.objectContaining({ name: 'Day', type: 'date' }), expect.objectContaining({ name: 'Time', type: 'datetime' }),
+  ] }), true));
+});

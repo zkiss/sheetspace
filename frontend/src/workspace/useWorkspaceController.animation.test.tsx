@@ -203,3 +203,49 @@ it('freezes the displayed animation before cancelling it and rejects stale compl
   act(() => finish());
   expect(settled).not.toHaveBeenCalled();
 });
+
+it.each([false, true])('fits explicit views using navigation motion, respecting reduced motion: %s', (reduced) => {
+  vi.stubGlobal('matchMedia', () => ({ matches: reduced }));
+  vi.stubGlobal('KeyframeEffect', class {});
+  Object.defineProperty(document, 'timeline', { configurable: true, value: { currentTime: 1000 } });
+  const animation = { cancel: vi.fn(), currentTime: 0, effect: null, onfinish: null as (() => void) | null };
+  const animate = vi.fn(() => animation);
+  const beforeMovement = vi.fn();
+  let controller!: ReturnType<typeof useWorkspaceController>;
+  function Harness() {
+    controller = useWorkspaceController({ onCreateSheet: vi.fn(), onClearSelection: vi.fn(), onBeforeUserMovement: beforeMovement });
+    return <WorkspaceSurface hasSheets isPanningWorkspace={controller.isPanningWorkspace} navigationMotion={controller.navigationMotion}
+      onContextMenu={controller.handleWorkspaceContextMenu} viewport={controller.viewport} workspacePlaneRef={controller.workspacePlaneRef}
+      workspaceSurfaceRef={controller.workspaceSurfaceRef}>{null}</WorkspaceSurface>;
+  }
+  render(<Harness />);
+  const surface = screen.getByTestId('workspace-surface');
+  const plane = screen.getByTestId('workspace-plane');
+  measuredElementGeometry(surface, { width: 800, height: 600 });
+  Object.defineProperty(plane, 'animate', { configurable: true, value: animate });
+  Object.defineProperty(plane, 'getAnimations', { configurable: true, value: () => [] });
+  const frames = [{ id: 'a', name: 'Sheet', position: { x: -100, y: -50 }, size: { width: 200, height: 100 }, visualScale: 2, zIndex: 1 }];
+  const motionSpy = vi.spyOn(motion, 'navigationViewportMotion');
+  act(() => controller.showAllSheets(frames, false));
+  expect(animate).not.toHaveBeenCalled();
+  expect(controller.consumeViewportMovementIsUser()).toBe(false);
+  act(() => controller.zoomWorkspace(0.5));
+  controller.consumeViewportMovementIsUser();
+  beforeMovement.mockClear();
+  const start = controller.viewport;
+  act(() => controller.showAllSheets(frames));
+  expect(controller.viewport).toEqual({ x: 300, y: 230, scale: 1 });
+  expect(controller.consumeViewportMovementIsUser()).toBe(true);
+  expect(beforeMovement).toHaveBeenCalledOnce();
+  if (reduced) expect(animate).not.toHaveBeenCalled();
+  else {
+    expect(animate).toHaveBeenCalledOnce();
+    expect(motionSpy.mock.calls[0].slice(0, 2)).toEqual([start, { x: 300, y: 230, scale: 1 }]);
+    act(() => animation.onfinish!());
+  }
+  animate.mockClear();
+  act(() => controller.showAllSheets(frames));
+  expect(animate).not.toHaveBeenCalled();
+  expect(controller.navigationMotion).toBe(false);
+  expect(controller.viewport).toEqual({ x: 300, y: 230, scale: 1 });
+});

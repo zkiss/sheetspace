@@ -1,7 +1,7 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { autosaveClient } from '@test-support/apiClients';
-import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
+import { autosaveClient, persistedWorkbookClient } from '@test-support/apiClients';
+import { sheetDocument, smallSheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { useWorkbookController } from './useWorkbookController';
 
 describe('structural deletion controller', () => {
@@ -36,4 +36,64 @@ describe('structural deletion controller', () => {
     expect(save).toHaveBeenCalledOnce();
     expect(result.current.workbook.documents.s.content).toEqual(sheet.content);
   });
+});
+
+it('saves one unsorted batch and replays all removed identities as one undo and redo', async () => {
+  const sheet = smallSheetDocument({ id: 's', name: 'Inputs', cells: { A1: 'first', A2: 'spared', A3: 'last' } });
+  const [first, spared, last] = sheet.content.rows;
+  const workbook = workbookWithSheets([sheet]);
+  const api = persistedWorkbookClient(workbook);
+  const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
+  const publication = vi.fn();
+
+  await act(async () => {
+    expect((await result.current.commands.deleteAxes(sheet.id, 'row', [last!, first!], publication).completion).ok).toBe(true);
+  });
+  const deleted = result.current.workbook.documents.s!;
+  expect(deleted.content.rows).toEqual([spared]);
+  expect(Object.values(deleted.content.cells)).toEqual(['spared']);
+  expect((await api.loadWorkbook()).documents.s!.content).toEqual(deleted.content);
+  expect(api.admitModelLifecycle).toHaveBeenCalledOnce();
+  expect(publication).toHaveBeenCalledOnce();
+  expect(result.current.canUndo).toBe(true);
+
+  act(() => result.current.commands.undo());
+  await waitFor(() => expect(result.current.workbook.documents.s!.content).toEqual(sheet.content));
+  expect(result.current.canUndo).toBe(false);
+  act(() => result.current.commands.redo());
+  await waitFor(() => expect(result.current.workbook.documents.s!.content).toEqual(deleted.content));
+  await waitFor(async () => expect((await api.loadWorkbook()).documents.s!.content).toEqual(deleted.content));
+  expect(api.admitModelLifecycle).toHaveBeenCalledTimes(3);
+});
+
+it('rejects a stale identity before mutation and rolls back the entire sorted column batch on save failure', async () => {
+  const base = smallSheetDocument({ id: 's', name: 'Inputs', cells: { A1: '1', B1: '2', C1: '3' } });
+  const [first, spared, last] = base.content.columns;
+  const sparedCriterion = { columnId: spared!, direction: 'descending' as const };
+  const sheet = { ...base, sorting: [{ columnId: last!, direction: 'ascending' as const }, sparedCriterion] };
+  const workbook = workbookWithSheets([sheet]);
+  const api = persistedWorkbookClient(workbook);
+  api.admitModelLifecycle.mockRejectedValueOnce(new Error('offline'));
+  const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
+  const publication = vi.fn();
+
+  await act(async () => {
+    const rejected = await result.current.commands.deleteAxes(sheet.id, 'column', [first!, 'stale'], publication).completion;
+    expect(rejected).toEqual({ ok: false, reason: 'unknown-column' });
+  });
+  expect(api.admitModelLifecycle).not.toHaveBeenCalled();
+  expect(publication).not.toHaveBeenCalled();
+
+  await act(async () => {
+    const rejected = await result.current.commands.deleteAxes(sheet.id, 'column', [first!, last!], publication).completion;
+    expect(rejected).toEqual({ ok: false, reason: 'persistence-failed' });
+  });
+  expect(api.admitModelLifecycle).toHaveBeenCalledOnce();
+  const candidate = api.admitModelLifecycle.mock.calls[0]![2].documents.s!;
+  expect(candidate.content.columns).toEqual([spared]);
+  expect(candidate.sorting).toEqual([sparedCriterion]);
+  expect(publication.mock.calls.map(([, , phase]) => phase)).toEqual(['optimistic', 'rollback']);
+  expect(result.current.workbook.documents.s).toEqual(sheet);
+  expect((await api.loadWorkbook()).documents.s).toEqual(sheet);
+  expect(result.current.canUndo).toBe(false);
 });

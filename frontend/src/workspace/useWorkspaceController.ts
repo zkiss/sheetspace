@@ -1,5 +1,6 @@
-import { matchesShortcut } from '@shared/keyboard/keymap';
-import { MouseEvent, useLayoutEffect, useRef, useState } from 'react';
+import type { MouseEvent } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { useSheetMenu } from './useSheetMenu';
 import { sheetCreationPlacement } from './sheetCreationPlacement';
 import { useWorkspaceGestures } from './useWorkspaceGestures';
 import { workspacePanHandle } from './workspacePanHandle';
@@ -8,15 +9,14 @@ import { displayedWorkspaceViewport } from './workspaceViewportMotion';
 import { useDisplayedWorkspaceViewport } from './useDisplayedWorkspaceViewport';
 import { navigationViewportMotion } from './navigationViewportMotion';
 import { drawWorkspaceGrid } from './workspaceGrid';
-import type { PendingSheetMenu, WorkspaceViewport } from './workspaceContracts';
-import { SheetFrameSize, WorkspacePosition } from '@workbook/core/model';
+import type { WorkspaceViewport } from './workspaceContracts';
+import { SheetFrameProjection, SheetFrameSize, WorkspacePosition } from '@workbook/core/model';
 import {
   addFiniteWorkspaceCoordinate,
   surfaceSize as measureSurfaceSize,
-  viewportForTarget,
+  viewportForTarget, viewportForAllSheets,
   type WorkspaceTargetRect,
-  zoomScaleBy,
-  zoomViewportAt,
+  zoomScaleBy, zoomViewportAt,
 } from '@workspace/workspaceGeometry';
 
 export function useWorkspaceController({
@@ -26,6 +26,7 @@ export function useWorkspaceController({
   shouldRenderPanViewport,
   interactionsEnabled = true,
   commandsEnabled = interactionsEnabled,
+  sheetMenusEnabled = interactionsEnabled,
 }: {
   onBeforeUserMovement?: () => void;
   onClearSelection: () => void;
@@ -33,9 +34,10 @@ export function useWorkspaceController({
   shouldRenderPanViewport?: (viewport: WorkspaceViewport) => boolean;
   interactionsEnabled?: boolean;
   commandsEnabled?: boolean;
+  sheetMenusEnabled?: boolean;
 }) {
   const [viewport, setViewport] = useState<WorkspaceViewport>({ x: 0, y: 0, scale: 1 });
-  const [pendingSheetMenu, setPendingSheetMenu] = useState<PendingSheetMenu | null>(null);
+  const { pendingSheetMenu, closeSheetMenu, openSheetMenu } = useSheetMenu(sheetMenusEnabled);
   const [navigationInterrupted, setNavigationInterrupted] = useState(false);
   const [navigationMotion, setNavigationMotion] = useState(false);
   const [workspaceSurfaceSize, setWorkspaceSurfaceSize] = useState<SheetFrameSize | null>(null);
@@ -111,37 +113,6 @@ export function useWorkspaceController({
     observer.observe(workspace);
     return () => observer.disconnect();
   }, []);
-
-  function closeSheetMenu() { setPendingSheetMenu(null); }
-
-  useLayoutEffect(() => {
-    if (!interactionsEnabled) {
-      closeSheetMenu();
-      return;
-    }
-    if (!pendingSheetMenu) return;
-    // The menu owns Escape even when focus is still in the underlying grid.
-    const cancelMenu = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !matchesShortcut(event, 'cancel') || (event.target instanceof Element && event.target.closest('[data-sheet-sorting-editor]'))) return;
-      event.preventDefault();
-      event.stopPropagation();
-      closeSheetMenu();
-    };
-    document.addEventListener('keydown', cancelMenu, true);
-    return () => document.removeEventListener('keydown', cancelMenu, true);
-  }, [pendingSheetMenu, interactionsEnabled]);
-
-  function openSheetMenu(sheetId: string, event: MouseEvent<HTMLElement>) {
-    event.preventDefault();
-    event.stopPropagation();
-    if (!interactionsEnabled) return;
-    setPendingSheetMenu({
-      sheetId,
-      x: event.clientX,
-      y: event.clientY,
-    });
-  }
-
   function interruptNavigation() {
     if (unmounted.current) return false;
     finishZoomPreview();
@@ -165,9 +136,7 @@ export function useWorkspaceController({
     notify?.();
     return !unmounted.current && generation === previewGeneration.current;
   }
-
   function invalidateCreationSequence() { creationSequence.current = { revision: creationSequence.current.revision + 1 }; }
-
   function sampleCreationMotion() {
     const animation = activeViewportMotion.current?.animation;
     if (!animation) return;
@@ -176,7 +145,6 @@ export function useWorkspaceController({
     if (previous?.animation === animation && previous.time !== time) invalidateCreationSequence();
     creationMotionSample.current = { animation, time };
   }
-
   function panWorkspace(deltaX: number, deltaY: number) {
     if (unmounted.current || (panSession.current && panSessionId.current !== previewGeneration.current)) return;
     if (deltaX !== 0 || deltaY !== 0) invalidateCreationSequence();
@@ -211,14 +179,12 @@ export function useWorkspaceController({
       y: addFiniteWorkspaceCoordinate(currentViewport.y, deltaY),
     }));
   }
-
   function beginPanPreview() {
     panSession.current = true;
     panSessionId.current = previewGeneration.current;
     panPreview.current = viewportRef.current;
     panPublication.current = { time: performance.now(), x: viewportRef.current.x, y: viewportRef.current.y };
   }
-
   function startCanvasPan() {
     beginPanPreview();
     const generation = previewGeneration.current;
@@ -227,7 +193,6 @@ export function useWorkspaceController({
       panWorkspace, () => finishPanPreview(true),
     );
   }
-
   function finishPanPreview(endSession = false) {
     const stale = unmounted.current || (panSession.current && panSessionId.current !== previewGeneration.current);
     if (endSession) panSession.current = false;
@@ -242,7 +207,6 @@ export function useWorkspaceController({
     viewportMovementIsUser.current = true;
     setViewport(next);
   }
-
   function paintPanViewport(next: WorkspaceViewport) {
     const surface = workspaceSurfaceRef.current;
     const plane = workspacePlaneRef.current;
@@ -255,13 +219,11 @@ export function useWorkspaceController({
     const grid = surface.querySelector<HTMLCanvasElement>('canvas.workspace-grid');
     if (grid) drawWorkspaceGrid(grid, activeViewportMotion.current ? displayedWorkspaceViewport(plane) ?? next : next);
   }
-
   function paintWorkspaceGrid(next: WorkspaceViewport) {
     workspaceSurfaceRef.current?.dispatchEvent(new CustomEvent('workspace-viewport', { detail: next }));
     const grid = workspaceSurfaceRef.current?.querySelector<HTMLCanvasElement>('canvas.workspace-grid');
     if (grid) drawWorkspaceGrid(grid, next);
   }
-
   function zoomWorkspace(nextScale: number, origin?: WorkspacePosition) {
     if (!interruptNavigation()) return;
     const next = zoomViewportAt(viewportRef.current, nextScale, zoomOrigin(origin));
@@ -269,13 +231,11 @@ export function useWorkspaceController({
     viewportRef.current = next;
     setViewport(next);
   }
-
   function startZoomGesture() {
     if (!interruptNavigation()) return undefined;
     const generation = previewGeneration.current;
     return (factor: number, origin: WorkspacePosition) => zoomWorkspaceBy(factor, origin, generation);
   }
-
   function zoomWorkspaceBy(factor: number, origin?: WorkspacePosition, gestureGeneration?: number) {
     if (unmounted.current || (gestureGeneration !== undefined && gestureGeneration !== previewGeneration.current)) return;
     if (!zoomPreview.current) {
@@ -304,7 +264,6 @@ export function useWorkspaceController({
       if (generation === previewGeneration.current) finishZoomPreview();
     }, 150);
   }
-
   function finishZoomPreview() {
     if (zoomFrame.current !== undefined) cancelAnimationFrame(zoomFrame.current);
     if (zoomTimer.current !== undefined) window.clearTimeout(zoomTimer.current);
@@ -317,47 +276,41 @@ export function useWorkspaceController({
     viewportMovementIsUser.current = true;
     setViewport(next);
   }
-
   function zoomOrigin(origin?: WorkspacePosition): WorkspacePosition | undefined {
     if (origin || !workspaceSurfaceRef.current) return origin;
     const { width, height } = measureSurfaceSize(workspaceSurfaceRef.current);
     return { x: width / 2, y: height / 2 };
   }
-
-  function resetViewport() {
+  function showAllSheets(frames: readonly SheetFrameProjection[], userInitiated = true) {
     if (unmounted.current) return;
+    if (!userInitiated && (pendingViewportRestore.current || activeViewportMotion.current || zoomPreview.current || panPreview.current)) return;
+    if (userInitiated) { const surface = workspaceSurfaceRef.current ? measureSurfaceSize(workspaceSurfaceRef.current) : { width: 0, height: 0 };
+      animateViewport(viewportForAllSheets(frames, surface), undefined, undefined, undefined, true);
+      return;
+    }
     finishZoomPreview();
     previewGeneration.current++;
     if (panFrame.current !== undefined) cancelAnimationFrame(panFrame.current);
     panFrame.current = undefined; panPreview.current = null;
     const notify = detachViewportRestore();
-    cancelViewportAnimation();
-    navigationMayBeMoving.current = false;
-    viewportMovementIsUser.current = true;
-    setNavigationInterrupted(true);
-    setNavigationMotion(false);
-    if (viewportRef.current.x !== 0 || viewportRef.current.y !== 0 || viewportRef.current.scale !== 1) invalidateCreationSequence();
-    viewportRef.current = { x: 0, y: 0, scale: 1 };
-    paintPanViewport(viewportRef.current);
-    setViewport(viewportRef.current);
-    onBeforeUserMovement?.();
+    cancelViewportAnimation(); navigationMayBeMoving.current = false;
+    viewportMovementIsUser.current = false;
+    const surface = workspaceSurfaceRef.current ? measureSurfaceSize(workspaceSurfaceRef.current) : { width: 0, height: 0 };
+    viewportRef.current = viewportForAllSheets(frames, surface);
+    paintPanViewport(viewportRef.current); setViewport(viewportRef.current);
     notify?.();
   }
-
   function detachViewportRestore() {
     const pending = pendingViewportRestore.current;
     if (pending?.timeout !== undefined) window.clearTimeout(pending.timeout);
     pendingViewportRestore.current = undefined;
     return pending?.onCancelled;
   }
-
   function cancelViewportRestore() { detachViewportRestore()?.(); }
-
   function cancelViewportAnimation() {
     activeViewportMotion.current = undefined;
     workspacePlaneRef.current?.getAnimations().forEach((animation) => animation.cancel());
   }
-
   function commitFrozenViewport(next: WorkspaceViewport, beforeNotify?: () => void) {
     if (unmounted.current) return false;
     const owner = ++previewGeneration.current;
@@ -377,16 +330,13 @@ export function useWorkspaceController({
     notify?.();
     return !unmounted.current && owner === previewGeneration.current;
   }
-
   function freezeDisplayedViewportOwned(programmatic = false) {
     const displayed = displayedWorkspaceViewport(workspacePlaneRef.current, true) ?? viewport;
     const owned = commitFrozenViewport(displayed, programmatic ? undefined : onBeforeUserMovement);
     return { viewport: displayed, owned };
   }
   function freezeDisplayedViewport(programmatic = false) { return freezeDisplayedViewportOwned(programmatic).viewport; }
-
   function restoreViewport(nextViewport: WorkspaceViewport, onSettled: () => void = () => {}, onCancelled?: () => void, duration?: number) { return animateViewport(nextViewport, onSettled, onCancelled, duration); }
-
   function navigateToTarget(
     target: WorkspaceTargetRect,
     options: { forceOversized?: boolean; minimumScale?: number; naturalScale?: number; preserveVisibleAxes?: boolean; onSettled?: () => void; onCancelled?: () => void } = {},
@@ -407,8 +357,7 @@ export function useWorkspaceController({
     }).viewport;
     return animateViewport(nextViewport, options.onSettled, options.onCancelled);
   }
-
-  function animateViewport(nextViewport: WorkspaceViewport, onSettled?: () => void, onCancelled?: () => void, duration?: number): () => void {
+  function animateViewport(nextViewport: WorkspaceViewport, onSettled?: () => void, onCancelled?: () => void, duration?: number, userInitiated = false): () => void {
     if (unmounted.current) { onCancelled?.(); return () => {}; }
     finishZoomPreview();
     const active = activeViewportMotion.current;
@@ -427,7 +376,7 @@ export function useWorkspaceController({
     const pending = { id, onSettled: onSettled ?? (() => {}), onCancelled, timeout: undefined as number | undefined };
     pendingViewportRestore.current = pending;
     navigationMayBeMoving.current = true;
-    viewportMovementIsUser.current = false;
+    viewportMovementIsUser.current = userInitiated;
     setNavigationInterrupted(false);
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     const changed = start.x !== nextViewport.x || start.y !== nextViewport.y || start.scale !== nextViewport.scale
@@ -439,7 +388,7 @@ export function useWorkspaceController({
         : navigationViewportMotion(start, nextViewport, incoming?.velocity, incoming?.acceleration, duration);
       const timing = { duration: motion.duration, easing: 'linear', fill: 'both' as const };
       let animation: Animation;
-      if (active?.animation.effect instanceof KeyframeEffect) {
+      if (typeof KeyframeEffect !== 'undefined' && active?.animation.effect instanceof KeyframeEffect) {
         animation = active.animation;
         active.animation.effect.setKeyframes(motion.keyframes);
         active.animation.effect.updateTiming(timing);
@@ -475,6 +424,7 @@ export function useWorkspaceController({
     }
     viewportRef.current = nextViewport;
     setViewport(nextViewport);
+    if (userInitiated) onBeforeUserMovement?.();
     return () => {
       if (pendingViewportRestore.current?.id !== id) return;
       const displayed = displayedWorkspaceViewport(workspacePlaneRef.current) ?? viewportRef.current;
@@ -489,7 +439,6 @@ export function useWorkspaceController({
       pending.onCancelled?.();
     };
   }
-
   function createSheetAtViewportCenter() {
     if (!commandsEnabled) return;
     const workspace = workspaceSurfaceRef.current;
@@ -506,7 +455,6 @@ export function useWorkspaceController({
       if (creationSequence.current.revision === sequence.revision) creationSequence.current.position = position;
     });
   }
-
   function handleWorkspaceContextMenu(event: MouseEvent<HTMLElement>) {
     if (event.defaultPrevented || !isBackgroundTarget(event.target, event.currentTarget)) return;
     event.preventDefault();
@@ -531,7 +479,7 @@ export function useWorkspaceController({
       if (!shouldRenderPanViewport || shouldRenderPanViewport(next)) setViewport(next);
     },
     endMinimapNavigation: () => { if (minimapSession.current === previewGeneration.current) finishPanPreview(true); else if (panSessionId.current === minimapSession.current) panSession.current = false; minimapSession.current = null; },
-    pendingSheetMenu, resetViewport, restoreViewport, viewport, displayedViewport,
+    pendingSheetMenu, showAllSheets, restoreViewport, viewport, displayedViewport,
     workspacePlaneRef, workspaceSurfaceRef, workspaceSurfaceSize,
     zoomWorkspace,
     zoomWorkspaceBy,

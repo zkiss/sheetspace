@@ -185,10 +185,13 @@ describe('keyboard labels and hints', () => {
     vi.spyOn(systemClipboard, 'canWrite').mockReturnValue(false);
     renderWorkspace();
     fireEvent.keyDown(document.body, { key: 'p', ctrlKey: true, shiftKey: true });
+    const search = screen.getByRole('combobox', { name: 'Command search' });
+    fireEvent.change(search, { target: { value: 'selection' } });
     expect(screen.getByText('Ctrl+C / Ctrl+Shift+C')).toBeInTheDocument();
     expect(screen.getByText('Ctrl+X')).toBeInTheDocument();
-    expect(screen.getByText('Ctrl+V')).toBeInTheDocument();
     expect(screen.getByText('Use Ctrl+C in this browser')).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: 'Paste' } });
+    expect(screen.getByText('Ctrl+V')).toBeInTheDocument();
   });
 });
 

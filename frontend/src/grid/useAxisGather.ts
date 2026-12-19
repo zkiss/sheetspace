@@ -5,6 +5,7 @@ import { cellTargetAt } from './cellInteraction';
 import type { CellSelection, SelectionGesture, CellTarget } from './cellInteractionContracts';
 import type { GridAxisProjection } from './gridAxisProjection';
 import type { GridAxisMetrics } from './gridAxisMetrics';
+import type { AxisMotionFront } from './gridAxisMotion';
 import { GRID_COLUMN_HEADER_HEIGHT, GRID_ROW_HEADER_WIDTH } from './gridGeometry';
 import { axisDropGap, axisGatherBlock } from './axisDropGeometry';
 import { resizeTargetIds } from './useAxisResize';
@@ -18,14 +19,14 @@ type Options = {
   columnMetrics: GridAxisMetrics; rowMetrics: GridAxisMetrics;
   columnLabels?: ReadonlyMap<string, string>;
   gridRef: RefObject<HTMLDivElement | null>; scrollContainerRef: RefObject<HTMLElement | null>;
-  completedGatherOwner?: RefObject<symbol | null>;
   select?: (mode: 'rows' | 'columns', target: CellTarget, extend: boolean, gesture?: SelectionGesture) => void;
   settle?: (owner: symbol) => void; focus?: (target: CellTarget) => void; gather?: (axis: Axis, ids: readonly string[], gap: number) => void;
 };
 type CardBase = { id: string; label: string; width: number; height: number; order: number; homeX: number; homeY: number };
 export type AxisGatherCard = CardBase & { x: number; y: number };
 export type AxisGatherDeck = { axis: Axis; cards: readonly AxisGatherCard[]; primaryId: string };
-export type AxisGatherFlight = { axis: Axis; cards: readonly (AxisGatherCard & { toX: number; toY: number; toWidth: number; toHeight: number })[] };
+export type AxisGatherDrop = AxisMotionFront & { owner: symbol | null };
+export type AxisGatherFlight = { axis: Axis; drop?: AxisGatherDrop; cards: readonly (AxisGatherCard & { toX: number; toY: number; toWidth: number; toHeight: number })[] };
 type Session = { axis: Axis; ids: readonly string[]; order: readonly string[]; projection: string; sheetId: string; modelId?: string; owner: symbol | null | undefined;
   gesture?: symbol; awaitingOwner: boolean; selection?: CellSelection | null; activeSheetId: string | null | undefined; pointerId: number; element: HTMLElement;
   primaryId: string; cards: readonly CardBase[]; grabClientX: number; grabClientY: number;
@@ -161,6 +162,7 @@ export function useAxisGather(options: Options) {
     const originalCards = new Map(current.cards.map((card) => [card.id, card]));
     return {
       axis: current.axis,
+      drop: result ? { axis: current.axis, ids: current.ids, owner: current.gesture ?? null } : undefined,
       cards: currentDeck.cards.map((card) => ({
         ...card,
         toX: current.axis === 'row' ? scrollLeft : targets.get(card.id) ?? 0,
@@ -297,7 +299,6 @@ export function useAxisGather(options: Options) {
     const valid = owns() && (!current.awaitingOwner || latest.current.selectionOwner === undefined);
     const moved = current.moved || Math.hypot(event.clientX - current.x, event.clientY - current.y) > 4;
     const result = valid && moved ? target(event.clientX, event.clientY) : null;
-    if (result && latest.current.completedGatherOwner) latest.current.completedGatherOwner.current = current.gesture ?? null;
     if (valid && current.focusTarget) latest.current.focus?.(current.focusTarget);
     if (moved) {
       const nextFlight = flightFor(current, event.clientX, event.clientY, valid ? result : null);

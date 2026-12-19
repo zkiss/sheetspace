@@ -2,14 +2,24 @@ import { cellIdentityFromKey } from '@workbook/core/cellIdentity';
 import type { Workbook } from '@workbook/core/model';
 
 export function deleteRow(workbook: Workbook, sheetId: string, rowId: string) {
+  return removeRows(workbook, sheetId, [rowId], false);
+}
+
+export function deleteRows(workbook: Workbook, sheetId: string, rowIds: readonly string[]) {
+  return removeRows(workbook, sheetId, rowIds, true);
+}
+
+function removeRows(workbook: Workbook, sheetId: string, rowIds: readonly string[], unboundOnly: boolean) {
   const sheet = workbook.documents[sheetId];
-  if (!sheet || !sheet.content.rows.includes(rowId)) return { ok: false, reason: 'unknown-row' } as const;
-  const withoutRow = <T,>(values: Record<string, T>) => Object.fromEntries(Object.entries(values).filter(([id]) => id !== rowId));
-  const withoutRowCells = <T,>(values: Record<string, T>) => Object.fromEntries(Object.entries(values).filter(([key]) => cellIdentityFromKey(key)?.rowId !== rowId));
+  if (!sheet || !rowIds.length || rowIds.some((id) => !sheet.content.rows.includes(id))) return { ok: false, reason: 'unknown-row' } as const;
+  if (unboundOnly && sheet.modelId) return { ok: false, reason: 'bound-sheet-structure' } as const;
+  const deleted = new Set(rowIds);
+  const withoutRow = <T,>(values: Record<string, T>) => Object.fromEntries(Object.entries(values).filter(([id]) => !deleted.has(id)));
+  const withoutRowCells = <T,>(values: Record<string, T>) => Object.fromEntries(Object.entries(values).filter(([key]) => !deleted.has(cellIdentityFromKey(key)?.rowId ?? '')));
   const formats = sheet.presentation.formatOverrides;
   const next = {
     ...sheet,
-    content: { ...sheet.content, rows: sheet.content.rows.filter((id) => id !== rowId), cells: withoutRowCells(sheet.content.cells) },
+    content: { ...sheet.content, rows: sheet.content.rows.filter((id) => !deleted.has(id)), cells: withoutRowCells(sheet.content.cells) },
     presentation: {
       ...sheet.presentation,
       rowHeights: withoutRow(sheet.presentation.rowHeights),

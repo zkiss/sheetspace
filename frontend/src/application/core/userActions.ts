@@ -325,8 +325,7 @@ export function replayCellPersistenceWrites(
 ): WorkbookOperationResult {
   const resolved = writes.map((write) => {
     const sheet = findSheetById(workbook, write.sheetId);
-    const cell = { rowId: write.rowId, columnId: write.columnId };
-    return { write, sheet, cell, address: sheet && cellAddressOf(sheet.content, cell) };
+    const cell = { rowId: write.rowId, columnId: write.columnId }; return { write, sheet, cell, address: sheet && cellAddressOf(sheet.content, cell) };
   });
   if (resolved.some(({ sheet }) => !sheet)) return { ok: false, reason: 'unknown-sheet' };
   if (resolved.some(({ address }) => !address)) return { ok: false, reason: 'invalid-cell' };

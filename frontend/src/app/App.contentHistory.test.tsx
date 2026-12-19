@@ -77,3 +77,35 @@ function replaceCell(cell: HTMLElement, value: string) {
   fireEvent.change(editor, { target: { value } });
   fireEvent.keyDown(editor, { key: 'Enter' });
 }
+
+it('previews a formula draft without changing saved values or history, then commits normally', () => {
+  const sheet = smallSheetDocument({ id: 'inputs', name: 'Inputs', cells: { A1: '2', B1: '=@A[1]*3', C1: '=@B[1]+1' } });
+  render(<App initialWorkbook={workbookWithLegacyFormulaFixtures([sheet])} />);
+  const frame = screen.getByRole('article', { name: 'Sheet Inputs' });
+  const cell = (key: string) => frame.querySelector<HTMLElement>(`[data-cell-key="${key}"]`)!;
+  expect(cell('B1')).toHaveTextContent('6');
+  expect(cell('C1')).toHaveTextContent('7');
+  activateCellEditor(cell('B1'));
+  let editor = screen.getByRole('textbox', { name: 'Inputs B1 editor' });
+  expect(screen.getByRole('textbox', { name: 'Value' })).toHaveValue('6');
+  fireEvent.change(editor, { target: { value: '=@A[1]*5' } });
+  expect(screen.getByRole('textbox', { name: 'Value' })).toHaveValue('10');
+  expect(cell('C1')).toHaveTextContent('7');
+  fireEvent.change(editor, { target: { value: '=@A[1]*' } });
+  expect(screen.getByRole('textbox', { name: 'Value' })).not.toHaveValue('10');
+  fireEvent.keyDown(editor, { key: 'Escape' });
+  expect(cell('B1')).toHaveTextContent('6');
+  expect(cell('C1')).toHaveTextContent('7');
+  fireEvent.keyDown(cell('B1'), { key: 'z', ctrlKey: true });
+  expect(cell('B1')).toHaveTextContent('6');
+  activateCellEditor(cell('B1'));
+  editor = screen.getByRole('textbox', { name: 'Inputs B1 editor' });
+  expect(editor).toHaveValue('=@A[1]*3');
+  fireEvent.change(editor, { target: { value: '=@A[1]*5' } });
+  fireEvent.keyDown(editor, { key: 'Enter' });
+  expect(cell('B1')).toHaveTextContent('10');
+  expect(cell('C1')).toHaveTextContent('11');
+  fireEvent.keyDown(cell('B1'), { key: 'z', ctrlKey: true });
+  expect(cell('B1')).toHaveTextContent('6');
+  expect(cell('C1')).toHaveTextContent('7');
+});

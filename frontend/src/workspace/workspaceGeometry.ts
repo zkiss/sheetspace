@@ -249,6 +249,22 @@ export function workspaceRectForFrame(
   };
 }
 
+export function viewportForAllSheets(frames: readonly SheetFrameProjection[], surface: SheetFrameSize): WorkspaceViewport {
+  if (frames.length === 0 || surface.width <= 0 || surface.height <= 0) return { x: 0, y: 0, scale: 1 };
+  const first = workspaceRectForFrame(frames[0]!);
+  const bounds = frames.slice(1).reduce((all, frame) => {
+    const next = workspaceRectForFrame(frame);
+    return { left: Math.min(all.left, next.left), top: Math.min(all.top, next.top),
+      right: Math.max(all.right, next.right), bottom: Math.max(all.bottom, next.bottom) };
+  }, first);
+  const padding = Math.min(NAVIGATION_PADDING, surface.width / 8, surface.height / 8);
+  const width = bounds.right - bounds.left;
+  const height = bounds.bottom - bounds.top;
+  const scale = clampWorkspaceZoom(Math.min(1, (surface.width - 2 * padding) / width, (surface.height - 2 * padding) / height));
+  return { x: surface.width / 2 - (bounds.left + width / 2) * scale,
+    y: surface.height / 2 - (bounds.top + height / 2) * scale, scale };
+}
+
 export function viewportForTarget({
   currentViewport,
   surfaceHeight,

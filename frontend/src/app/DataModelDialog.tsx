@@ -11,7 +11,7 @@ import { inferModelFormulaType } from './modelFormulaType';
 import './DataModelDialog.css';
 
 type Draft = { id: string; name: string; columns: ModelColumn[] };
-const types: ModelColumnType[] = ['string', 'int', 'float', 'boolean'];
+const types: ModelColumnType[] = ['string', 'int', 'float', 'boolean', 'date', 'datetime'];
 const focusableSelector = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [data-dialog-focus-target], [tabindex]:not([tabindex="-1"])';
 
 function newColumn(): ModelColumn {
@@ -193,7 +193,7 @@ export function DataModelDialog({ formulaResults = {}, initialModelId, initialPr
               const type = event.target.value;
               updateColumn(index, type === 'function' ? { kind: 'calculated' } : { kind: 'manual', type: type as ModelColumnType });
               setEditingFormula(type === 'function' ? column.id : null); setFormulaMode('light');
-            }} value={column.kind === 'calculated' ? 'function' : column.type}>{types.map((type) => <option key={type} value={type}>{type}</option>)}<option value="function">Function</option></select>
+            }} value={column.kind === 'calculated' ? 'function' : column.type}>{types.map((type) => <option key={type} value={type}>{type === 'date' ? 'Date' : type === 'datetime' ? 'DateTime' : type}</option>)}<option value="function">Function</option></select>
             {column.kind === 'calculated' ? <div className="model-property-formula-slot">{editingFormula !== column.id ? <button className="model-property-formula-button" disabled={saving} onClick={() => { setEditingFormula(column.id); setFormulaMode('light'); }} type="button" title={column.formula || 'Edit formula'}><span>{column.formula || 'Edit formula…'}</span><small>{inferModelFormulaType(formulaDrafts[column.id] ?? column.formula, draft.columns, new Set([column.id])) ?? 'unknown'}</small></button> : <div className="model-formula-editor"><FormulaEditorPanel ariaLabel={`Property ${index + 1} formula`} customFunctions={formulaWorkbook.functions} autoFocus cellMode={formulaMode} onToggleMode={() => setFormulaMode((mode) => mode === 'light' ? 'heavy' : 'light')} onCommitAndNavigate={() => {
               const formula = formulaDrafts[column.id];
               if (formula !== undefined) updateColumn(index, { formula });

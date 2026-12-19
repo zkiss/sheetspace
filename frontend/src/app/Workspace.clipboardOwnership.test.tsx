@@ -298,8 +298,7 @@ it('does not consume a cut when the destination type rejects it', () => {
 
 it.each([
   ['invalid-cell-type', undefined, 'The value does not match the data model column type.'],
-  ['invalid-temporal-value', undefined, 'Enter a valid date as YYYY-MM-DD.'],
-  ['invalid-temporal-value', 'Enter a time as HH:MM.', 'Enter a time as HH:MM.'],
+  ['invalid-temporal-value', 'Enter a valid date.', undefined],
 ] as const)('preserves an edit rejected as %s (message: %s)', (reason, message, feedback) => {
   const sheet = smallSheetDocument({ id: 'typed-edit', name: 'Edit', rowCount: 1, columnCount: 1 });
   const target = formattingSelection(sheet, 'cells');
@@ -310,7 +309,8 @@ it.each([
   const input = screen.getByRole('textbox');
   fireEvent.keyDown(input, { key: 'Enter' });
   expect(props.onCommitEditAndNavigate).toHaveBeenCalledOnce();
-  expect(screen.getByRole('alert')).toHaveTextContent(feedback);
+  if (feedback) expect(screen.getByRole('alert')).toHaveTextContent(feedback);
+  else expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(input).toHaveValue('invalid');
   expect(props.onRestoreGridFocus).not.toHaveBeenCalled();
 });

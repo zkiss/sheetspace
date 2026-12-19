@@ -15,6 +15,8 @@ import { cellIdentityAt } from '@workbook/core/cellIdentity';
 import { cellRawContent } from '@workbook/read/queries';
 import { type Workbook } from '@workbook/core/model';
 import { prepareUserFormula } from '@workbook/formula/formulaPreparation';
+import { evaluateFormulaCells } from '@calculation/formulaEvaluator';
+import { calculationProjection } from '@workbook/read/calculationProjection';
 
 const alpha = sheetDocument({ id: 'alpha', name: 'Alpha', revision: 4, zIndex: 1 });
 const beta = sheetDocument({ id: 'beta', name: 'Beta', revision: 7, zIndex: 2 });
@@ -465,4 +467,35 @@ describe('workbook operations', () => {
       expect(applyWorkbookOperation(workbook, operation)).toMatchObject({ ok: true, value: { changed: false, nextWorkbook: workbook } });
     }
   });
+});
+
+
+
+it('rejects wrong temporal literals atomically and diagnoses formula results live through replay', () => {
+  const sheet = { ...sheetDocument({ id: 'typed', name: 'Typed', rowCount: 2, columnCount: 2, cells: { A1: '@date:2026-01-01', B1: '@date:2026-01-02' } }),
+    modelId: 'model', modelColumnBindings: { day: 'typed:column:1' } };
+  const workbook = { ...workbookWithSheets([sheet]), dataModels: { model: { id: 'model', name: 'Model', columns: [
+    { id: 'day', name: 'Day', kind: 'manual' as const, type: 'date' as const },
+  ] } } };
+  const a1 = cellIdentityAt(sheet.content, 'A1')!;
+  const b1 = cellIdentityAt(sheet.content, 'B1')!;
+  const apply = (source: Workbook, writes: CellWrite[]) => applyWorkbookOperation(source, { kind: 'write-cells', operationId: 'write', writes });
+  expect(apply(workbook, [write('typed', a1, '@datetime:2026-01-01 12:00'), write('typed', b1, '123')]))
+    .toEqual({ ok: false, reason: 'invalid-cell-type' });
+  expect(cellRawContent(workbook.documents.typed, 'B1')).toBe('@date:2026-01-02');
+
+  const saved = apply(workbook, [write('typed', a1, '=@B[1]')]);
+  expect(saved.ok).toBe(true);
+  if (!saved.ok || saved.value.persistence?.kind !== 'write-cells') throw new Error('formula not saved');
+  const persistence = saved.value.persistence.writes;
+  expect(evaluateFormulaCells(calculationProjection(saved.value.nextWorkbook)).typed.A1).toMatchObject({ kind: 'date' });
+  const undone = replayCellPersistenceWrites(saved.value.nextWorkbook, persistence, 'after');
+  if (!undone.ok) throw new Error('undo failed');
+  const changed = apply(undone.value.nextWorkbook, [write('typed', b1, '123')]);
+  if (!changed.ok) throw new Error('dependency change failed');
+  const redone = replayCellPersistenceWrites(changed.value.nextWorkbook, persistence, 'before');
+  expect(redone.ok).toBe(true);
+  if (!redone.ok) throw new Error('redo failed');
+  expect(cellRawContent(redone.value.nextWorkbook.documents.typed, 'A1')).toBe(persistence[0].afterRaw);
+  expect(evaluateFormulaCells(calculationProjection(redone.value.nextWorkbook)).typed.A1).toMatchObject({ kind: 'error', error: '#VALUE!' });
 });

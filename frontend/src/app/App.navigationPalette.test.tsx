@@ -174,12 +174,16 @@ describe('navigation palette composition', () => {
     expect(screen.queryByText('Select a named property or property reference first.')).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument();
     fireEvent.keyDown(source, { altKey: true, shiftKey: true, key: 'u', code: 'KeyU' });
-    expect(screen.getByText('No results')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Command palette' })).toBeInTheDocument();
     await user.keyboard('{Escape}');
     expect(source).toHaveFocus();
 
     await user.click(screen.getByRole('button', { name: 'Command palette' }));
+    const search = screen.getByRole('combobox', { name: 'Command search' });
+    await user.type(search, 'Follow reference');
     expect(screen.getByRole('button', { name: /Follow reference/ })).toBeDisabled();
+    await user.clear(search);
+    await user.type(search, 'Go to property definition');
     expect(screen.getByRole('button', { name: /Go to property definition/ })).toBeDisabled();
   });
 

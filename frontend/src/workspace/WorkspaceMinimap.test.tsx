@@ -18,7 +18,7 @@ function setup(disabled = false) {
   const surfaceRef = createRef<HTMLElement>();
   const begin = vi.fn(() => viewport);
   const move = vi.fn();
-  const props = { frames, surface: { width: 1000, height: 800 }, viewport, surfaceRef, disabled, concealed: false, begin, move, finish: vi.fn() };
+  const props = { frames, surface: { width: 1000, height: 800 }, viewport, surfaceRef, disabled, concealed: false, begin, move, finish: vi.fn(), onHide: vi.fn() };
   const result = render(<section ref={surfaceRef}><WorkspaceMinimap {...props} /></section>);
   const map = screen.getByRole('img', { name: 'Workspace map' });
   map.getBoundingClientRect = () => testRect({ left: 0, top: 0, width: 200, height: 130 });
@@ -31,11 +31,11 @@ describe('workspace map', () => {
     const { map, rerender, props, surfaceRef } = setup();
     expect(map.querySelectorAll('.workspace-minimap-sheet')).toHaveLength(1);
     expect(map.querySelector('.workspace-minimap-viewport')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Hide workspace map' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide minimap' }));
     rerender(<section ref={surfaceRef}><WorkspaceMinimap {...props} concealed /></section>);
     rerender(<section ref={surfaceRef}><WorkspaceMinimap {...props} /></section>);
-    fireEvent.click(screen.getByRole('button', { name: 'Show workspace map' }));
-    expect(screen.getByRole('img', { name: 'Workspace map' })).toBeInTheDocument();
+    expect(props.onHide).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: 'Show workspace map' })).not.toBeInTheDocument();
   });
   it('centers on a click outside the viewport and isolates events', () => {
     const { map, move, begin } = setup();
@@ -87,7 +87,7 @@ describe('workspace map', () => {
     const { map, props, rerender, surfaceRef, unmount, move } = setup();
     fireEvent.pointerDown(map, { button: 0, pointerId: 1, clientX: 50, clientY: 60 });
     if (transition === 'unmount') unmount();
-    else if (transition === 'hidden') fireEvent.click(screen.getByRole('button', { name: 'Hide workspace map' }));
+    else if (transition === 'hidden') { fireEvent.click(screen.getByRole('button', { name: 'Hide minimap' })); expect(props.onHide).toHaveBeenCalledOnce(); unmount(); }
     else rerender(<section ref={surfaceRef}><WorkspaceMinimap {...props} disabled={transition === 'disabled'} concealed={transition === 'concealed'} /></section>);
     expect(props.finish).toHaveBeenCalledOnce();
     expect(move).not.toHaveBeenCalled();
@@ -121,6 +121,35 @@ describe('workspace map', () => {
     expect(outline.getAttribute('width')).not.toBe(initial);
     fireEvent.pointerDown(map, { button: 0, pointerId: 1, clientX: 185, clientY: 65 });
     expect(begin).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Hide workspace map' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Hide minimap' })).toBeDisabled();
   });
+});
+
+it('does not move when a viewport gesture cannot begin', () => {
+  const { map, props } = setup();
+  props.begin.mockReturnValueOnce(null as never);
+  fireEvent.pointerDown(map, { button: 0, pointerId: 1, clientX: 50, clientY: 60 });
+  expect(props.begin).toHaveBeenCalledOnce();
+  expect(props.move).not.toHaveBeenCalled();
+  expect(props.finish).not.toHaveBeenCalled();
+});
+
+it('finishes a drag safely if pointer capture was already lost', () => {
+  const { map, props } = setup();
+  Object.assign(map, { hasPointerCapture: () => false });
+  fireEvent.pointerDown(map, { button: 0, pointerId: 1, clientX: 50, clientY: 60 });
+  fireEvent.pointerMove(map, { pointerId: 1, clientX: 50, clientY: 60 });
+  expect(props.move).not.toHaveBeenCalled();
+  fireEvent.pointerUp(map, { pointerId: 1, clientX: 50, clientY: 60 });
+  expect(props.finish).toHaveBeenCalledOnce();
+  expect(map.releasePointerCapture).not.toHaveBeenCalled();
+});
+
+it('finishes a concealed drag even when capture has already gone', () => {
+  const { map, props, rerender, surfaceRef } = setup();
+  Object.assign(map, { hasPointerCapture: () => false });
+  fireEvent.pointerDown(map, { button: 0, pointerId: 1, clientX: 50, clientY: 60 });
+  rerender(<section ref={surfaceRef}><WorkspaceMinimap {...props} concealed /></section>);
+  expect(props.finish).toHaveBeenCalledOnce();
+  expect(map.releasePointerCapture).not.toHaveBeenCalled();
 });

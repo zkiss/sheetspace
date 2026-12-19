@@ -58,7 +58,7 @@ describe('useWorkspaceController', () => {
     act(() => result.current.zoomWorkspace(10));
     expect(result.current.viewport.scale).toBe(8);
 
-    act(() => result.current.resetViewport());
+    act(() => result.current.showAllSheets([]));
     expect(result.current.viewport).toEqual({ x: 0, y: 0, scale: 1 });
   });
 
@@ -72,7 +72,7 @@ describe('useWorkspaceController', () => {
 
     act(() => result.current.panWorkspace(80, -40));
     act(() => result.current.zoomWorkspaceBy(1.2));
-    act(() => result.current.resetViewport());
+    act(() => result.current.showAllSheets([]));
 
     expect(onBeforeUserMovement).toHaveBeenCalledTimes(3);
   });

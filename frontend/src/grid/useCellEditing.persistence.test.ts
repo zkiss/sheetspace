@@ -17,23 +17,23 @@ function renderCellEditing(sheet = positionedSheet('sheet-inputs', 'Inputs', { x
 
 
 describe('useCellEditing edit persistence', () => {
-    it('commits a mode-only change and retains a rejected temporal draft across suspension', () => {
+    it('retains a rejected temporal draft across suspension', () => {
       const sheet = sheetDocument({ id: 'inputs', name: 'Inputs', cells: { A1: '"2024-02-29"' } });
       const { commands, result } = renderCellEditing(sheet);
       const target = cellTargetAt(sheet, 'A1')!;
       act(() => result.current.startEditingCell(target));
-      expect(result.current.editingCell).toMatchObject({ draft: '2024-02-29', mode: 'text' });
-      act(() => result.current.updateEditingCellMode('date'));
+      expect(result.current.editingCell).toMatchObject({ draft: '"2024-02-29"' });
+      act(() => result.current.updateEditingCellValue('2023-02-29'));
       commands.updateCellContent.mockReturnValueOnce({ ok: false, reason: 'invalid-temporal-value', message: 'Correct the date' });
       act(() => result.current.commitActiveEdit());
-      expect(commands.updateCellContent).toHaveBeenCalledWith(sheet.id, 'A1', '2024-02-29', 'date');
-      expect(result.current.editingCell).toMatchObject({ mode: 'date', validationMessage: 'Correct the date' });
+      expect(commands.updateCellContent).toHaveBeenCalledWith(sheet.id, 'A1', '2023-02-29');
+      expect(result.current.editingCell).toMatchObject({ validationMessage: 'Correct the date' });
       act(() => result.current.selectCell(cellTargetAt(sheet, 'B1')!));
       act(() => result.current.startEditingCell(target));
-      expect(result.current.editingCell).toMatchObject({ draft: '2024-02-29', mode: 'date', validationMessage: 'Correct the date' });
+      expect(result.current.editingCell).toMatchObject({ draft: '2023-02-29', validationMessage: 'Correct the date' });
       act(() => result.current.cancelActiveEdit());
       act(() => result.current.startEditingCell(target));
-      expect(result.current.editingCell).toMatchObject({ draft: '2024-02-29', mode: 'text' });
+      expect(result.current.editingCell).toMatchObject({ draft: '"2024-02-29"' });
     });
     it('retains an invalid formula draft through editor handoff and commits its correction', () => {
       const base = sheetDocument({ id: 'inputs', name: 'Inputs', rowCount: 2, columnCount: 2 });

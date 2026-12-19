@@ -34,10 +34,12 @@
   text-align: left;
 }
 
-.sheet-context-menu button:hover {
+.sheet-context-menu button:hover:not(:disabled) {
   color: var(--accent-text);
   background: var(--accent-soft-hover);
 }
+
+.sheet-context-menu > button:disabled { color: #657480; opacity: .7; }
 
 .sheet-context-menu-scale {
   display: grid;

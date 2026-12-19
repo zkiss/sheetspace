@@ -8,10 +8,10 @@ import { autosaveClient, deferred, persistedWorkbookClient } from '@test-support
 
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-it('keeps the workspace visible during both maximise and restore transitions', () => {
+it('keeps the transitioning sheet above its peers until the canvas is restored', () => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
-  const sheet = smallSheetDocument({ id: 'inputs', name: 'Inputs', position: { x: 48, y: 96 } });
-  const peer = smallSheetDocument({ id: 'peer', name: 'Peer', position: { x: 400, y: 96 } });
+  const sheet = smallSheetDocument({ id: 'inputs', name: 'Inputs', position: { x: 48, y: 96 }, zIndex: 2 });
+  const peer = smallSheetDocument({ id: 'peer', name: 'Peer', position: { x: 128, y: 96 }, zIndex: 7 });
   render(<App initialWorkbook={workbookWithSheets([sheet, peer])} />);
   const surface = screen.getByTestId('workspace-surface');
   measuredElementGeometry(surface, { width: 800, height: 600 });
@@ -24,18 +24,39 @@ it('keeps the workspace visible during both maximise and restore transitions', (
   vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => { frames.set(++nextFrame, callback); return nextFrame; });
   vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => { frames.delete(id); });
 
+  function paintAfter(milliseconds: number) {
+    now += milliseconds;
+    const pending = [...frames.values()];
+    frames.clear();
+    act(() => pending.forEach((callback) => callback(now)));
+  }
+
+  const peerFrame = screen.getByRole('article', { name: 'Sheet Peer' });
+  const savedZIndex = frame.style.zIndex;
+  const peerZIndex = peerFrame.style.zIndex;
+  expect(Number(savedZIndex)).toBeLessThan(Number(peerZIndex));
+
   fireEvent.click(within(frame).getByRole('button', { name: 'Maximise Inputs' }));
   expect(surface).not.toHaveClass('workspace-surface-concealed');
   expect(plane).not.toHaveAttribute('data-conceal-peers');
-  now += 500;
-  const pending = [...frames.values()];
-  frames.clear();
-  act(() => pending.forEach((callback) => callback(now)));
+  expect(Number(frame.style.zIndex)).toBeGreaterThan(Number(peerZIndex));
+  paintAfter(500);
   expect(surface).toHaveClass('workspace-surface-concealed');
   expect(plane).toHaveAttribute('data-conceal-peers', 'true');
+
   fireEvent.click(screen.getByRole('button', { name: 'Restore to workspace' }));
   expect(surface).not.toHaveClass('workspace-surface-concealed');
   expect(plane).not.toHaveAttribute('data-conceal-peers');
+  expect(Number(frame.style.zIndex)).toBeGreaterThan(Number(peerZIndex));
+  paintAfter(200);
+  expect(frame).toHaveAttribute('data-presented', 'true');
+  expect(Number(frame.style.zIndex)).toBeGreaterThan(Number(peerZIndex));
+  expect(frame).toHaveAttribute('data-z-index', savedZIndex);
+
+  paintAfter(300);
+  expect(frame).not.toHaveAttribute('data-presented');
+  expect(frame.style.zIndex).toBe(savedZIndex);
+  expect(peerFrame.style.zIndex).toBe(peerZIndex);
 });
 
 it('maximises the existing grid, isolates zoom and restores the unchanged frame', () => {

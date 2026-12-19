@@ -16,11 +16,12 @@ function renderCellEditing(sheet = positionedSheet('sheet-inputs', 'Inputs', { x
 }
 
 describe('useCellEditing', () => {
-  it.each(['=1+2', '123', 'TRUE', '', '\u001eSheetspace:text:"nested"'])('edits frozen text %j without exposing storage quoting or executing an unchanged draft', (text) => {
-    const sheet = sheetDocument({ id: 'literal', name: 'Literal', cells: { A1: encodeCellTextLiteral(text) } });
+  it.each(['=1+2', '123', 'TRUE', '', '\u001eSheetspace:text:"nested"'])('opens frozen text %j as a string without executing an unchanged draft', (text) => {
+    const literal = encodeCellTextLiteral(text);
+    const sheet = sheetDocument({ id: 'literal', name: 'Literal', cells: { A1: literal } });
     const { result, commands } = renderCellEditing(sheet);
     act(() => result.current.startEditingCell(cellTargetAt(sheet, 'A1')!));
-    expect(result.current.editingCell?.draft).toBe(text);
+    expect(result.current.editingCell?.draft).toBe(literal);
     act(() => result.current.commitActiveEdit());
     expect(commands.updateCellContent).not.toHaveBeenCalled();
   });

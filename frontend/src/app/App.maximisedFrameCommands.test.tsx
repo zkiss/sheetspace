@@ -48,3 +48,41 @@ function restoreAndExpectNativeCentredFrame(frame: HTMLElement, surface: HTMLEle
   expect(Number(surface.dataset.viewportX) + Number(frame.dataset.positionX) * scale).toBeCloseTo((800 - Number(frame.dataset.frameWidth)) / 2);
   expect(Number(surface.dataset.viewportY) + Number(frame.dataset.positionY) * scale).toBeCloseTo((600 - Number(frame.dataset.frameHeight)) / 2);
 }
+
+it('opens and dismisses grid context menus without leaving the maximised sheet', () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
+  const sheet = smallSheetDocument({ id: 'inputs', name: 'Inputs', cells: { A1: 'keep' } });
+  render(<App initialWorkbook={workbookWithSheets([sheet])} />);
+  const surface = screen.getByTestId('workspace-surface');
+  measuredElementGeometry(surface, { width: 800, height: 600 });
+  const frame = screen.getByRole('article', { name: 'Sheet Inputs' });
+  fireEvent.click(within(frame).getByRole('button', { name: 'Maximise Inputs' }));
+
+  const cell = within(frame).getByRole('cell', { name: 'Inputs A1 cell' });
+  fireEvent.contextMenu(cell);
+  expect(within(screen.getByRole('menu', { name: 'Inputs cell menu' })).getByRole('menuitem', { name: 'Edit or inspect cell formula' })).toBeEnabled();
+  fireEvent.keyDown(cell, { key: 'Escape' });
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  expect(frame).toHaveAttribute('data-presented', 'true');
+
+  fireEvent.contextMenu(within(frame).getByRole('rowheader', { name: /^1 Resize/ }));
+  expect(within(screen.getByRole('menu', { name: 'Inputs row menu' })).getByRole('menuitem', { name: 'Row height…' })).toBeEnabled();
+  fireEvent.pointerDown(cell);
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+
+  fireEvent.contextMenu(within(frame).getByRole('columnheader', { name: /^A Resize/ }));
+  const sort = within(screen.getByRole('menu', { name: 'Inputs column menu' })).getByRole('menuitem', { name: 'Sort by this column…' });
+  fireEvent.pointerDown(sort);
+  expect(sort).toBeInTheDocument();
+  fireEvent.click(sort);
+  expect(screen.getByRole('dialog', { name: 'Sort Inputs' })).toBeInTheDocument();
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+  fireEvent.contextMenu(surface);
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  fireEvent.contextMenu(cell);
+  fireEvent.click(screen.getByRole('button', { name: 'Restore to workspace' }));
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  expect(frame).not.toHaveAttribute('data-presented');
+});

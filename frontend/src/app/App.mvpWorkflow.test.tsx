@@ -108,7 +108,7 @@ function openSmokeCellEditor(cell: HTMLElement) {
   // Focused interaction suites cover browser-like event sequences. This broad smoke test emits
   // one semantic event per action so parallel coverage load measures product work, not event expansion.
   activateCellEditor(cell);
-  return screen.getByRole('textbox');
+  return screen.getByRole('textbox', { name: / editor$/ });
 }
 
 function cellAt(frame: HTMLElement, cellKey: string) {

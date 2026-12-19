@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { measuredElementGeometry, testRect, virtualGridGeometry } from '@test-support/domGeometry';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { panWorkspace } from '@test-support/workspaceActions';
+import { panWorkspace, resetWorkspaceViewport } from '@test-support/workspaceActions';
 import { App } from './App';
 
 afterEach(() => vi.useRealTimers());
@@ -49,6 +49,7 @@ function setup(target = 'A1', visualScale = 1, variableSizes = false) {
       fireEvent.scroll(body);
     }
   });
+  resetWorkspaceViewport();
   const cell = within(frame).getByRole('cell', { name: `Inputs ${target} cell` });
   activateCellEditor(cell);
   const editor = screen.getByRole('textbox');

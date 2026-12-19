@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { testRect } from '@test-support/domGeometry';
 import { workbookWithSheets, smallSheetDocument } from '@test-support/workbookFactories';
@@ -11,7 +11,27 @@ class TestPointerEvent extends MouseEvent {
   constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 0; }
 }
 
+function render(ui: Parameters<typeof rtlRender>[0]) {
+  const result = rtlRender(ui);
+  fireEvent.click(screen.getByRole('button', { name: 'Command palette' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Show minimap' }));
+  return result;
+}
+
 describe('workspace minimap integration', () => {
+  it('starts hidden, closes completely and starts hidden on a fresh load', () => {
+    const workbook = workbookWithSheets([smallSheetDocument({ id: 'near', name: 'Near' })]);
+    const result = rtlRender(<App initialWorkbook={workbook} />);
+    expect(screen.queryByRole('img', { name: 'Workspace map' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Command palette' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show minimap' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide minimap' }));
+    expect(screen.queryByRole('img', { name: 'Workspace map' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show workspace map' })).not.toBeInTheDocument();
+    result.unmount();
+    rtlRender(<App initialWorkbook={workbook} />);
+    expect(screen.queryByRole('img', { name: 'Workspace map' })).not.toBeInTheDocument();
+  });
   it('keeps a successor canvas preview when an interrupted map pointer ends', () => {
     vi.stubGlobal('PointerEvent', TestPointerEvent);
     try {
@@ -272,7 +292,7 @@ describe('workspace minimap integration', () => {
       frame();
       expect(outline.getAttribute('width')).not.toBe(width);
       fireEvent.click(screen.getByRole('button', { name: 'New sheet' }));
-      expect(screen.getByRole('button', { name: 'Hide workspace map' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Hide minimap' })).toBeDisabled();
       const position = surface.dataset.viewportX;
       fireEvent.pointerDown(map, { button: 0, pointerId: 1, clientX: 190, clientY: 65 });
       expect(surface.dataset.viewportX).toBe(position);

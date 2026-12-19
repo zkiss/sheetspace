@@ -6,7 +6,6 @@ import type { FormulaReferenceIdentity } from '@workbook/core/referenceIdentity'
 import type { FormulaScalarValue } from '@calculation/formulaValue';
 import type { CellEditSession, CellNavigationRequest } from './cellInteractionContracts';
 import type { CellWriteResult } from '@application/core/userActions';
-import type { CellInputMode } from '@application/core/cellInputPreparation';
 import type { CustomFunction } from '@workbook/core/model';
 import './SheetGridCell.css';
 
@@ -18,6 +17,7 @@ type FormulaContext = {
   sheetNames: readonly string[];
   propertyNames?: readonly string[];
   customFunctions?: readonly CustomFunction[];
+  formulaPreview?: string;
   referenceValues?: (identity: FormulaReferenceIdentity) => FormulaScalarValue | readonly FormulaScalarValue[] | undefined;
   inspectionReferences?: readonly FormulaInspectionReference[];
   referenceColors?: ReadonlyMap<number, string>;
@@ -31,8 +31,7 @@ export type CellFormulaEditorProps = FormulaContext & {
   initialView: { start: number; end: number; scrollTop?: number };
   inputRef: Ref<HTMLTextAreaElement>; panelRef: RefObject<HTMLElement | null>;
   sheetId: string; raw: string; readOnly?: boolean;
-  inputMode: CellInputMode; validationMessage?: string;
-  onInputModeChange: (mode: CellInputMode) => void;
+  validationMessage?: string;
   onToggleMode: () => void; onRawChange: (value: string) => void;
   onViewChange: (view: { start: number; end: number; scrollTop: number }) => void;
   onApply: () => void; onCancel: () => void;
@@ -47,7 +46,6 @@ export type SheetGridCellEditorInteraction = {
   suspend?: (session: CellEditSession) => void;
   commitAndNavigate: (session: CellEditSession, request: Pick<CellNavigationRequest, 'key' | 'shift'>) => CellWriteResult | void;
   updateValue: (value: string, session?: CellEditSession) => void;
-  updateMode?: (mode: CellInputMode, session?: CellEditSession) => void;
   updateView?: (selection: { start: number; end: number }, scrollTop: number, session?: CellEditSession) => void;
   formulaContext?: FormulaContext;
 };
@@ -67,22 +65,18 @@ export function SheetGridCellEditor({ anchor, cellKey, editingCell, interaction,
   const hasFinishedEditing = useRef(false);
   const latest = useRef({ editingCell, interaction });
   latest.current = { editingCell, interaction };
-  const lastEditor = useRef<HTMLTextAreaElement | null>(null);
   const attachEditor = useCallback((editor: HTMLTextAreaElement | null) => {
-    if (editor) {
-      lastEditor.current = editor;
-      editorRef.current = editor;
-      return;
-    }
-    const previous = lastEditor.current;
-    lastEditor.current = null;
-    editorRef.current = null;
-    if (!previous || hasFinishedEditing.current) return;
-    // Conditional removal after pointer navigation need not emit native blur.
-    // Capture the actual node before it disappears through the same atomic path.
+    const previous = editorRef.current;
+    editorRef.current = editor;
+    if (editor || !previous || hasFinishedEditing.current) return;
+    // Removing the editor need not emit blur. Capture the draft now, but let
+    // React Strict Mode reattach the ref before treating the editor as closed.
     const { editingCell: session, interaction: latestInteraction } = latest.current;
-    latestInteraction.suspend?.({ ...session, draft: previous.value,
-      selection: { start: previous.selectionStart, end: previous.selectionEnd }, scrollTop: previous.scrollTop });
+    const snapshot = { ...session, draft: previous.value,
+      selection: { start: previous.selectionStart, end: previous.selectionEnd }, scrollTop: previous.scrollTop };
+    queueMicrotask(() => {
+      if (!editorRef.current && !hasFinishedEditing.current) latestInteraction.suspend?.(snapshot);
+    });
   }, []);
   const anchorElement = anchor.current;
   const updatePosition = useCallback((force = false) => {
@@ -128,7 +122,7 @@ export function SheetGridCellEditor({ anchor, cellKey, editingCell, interaction,
     const editor = editorRef.current;
     if (!editor || !panelRef.current || !anchorRect.current) return;
     placeEditor(panelRef.current, editor, anchorRect.current, mode);
-  }, [isAnchored, editingCell.draft, editingCell.validationMessage, editingCell.mode, mode]);
+  }, [isAnchored, editingCell.draft, editingCell.validationMessage, mode]);
 
   function currentSession(): CellEditSession {
     const editor = editorRef.current;
@@ -147,14 +141,13 @@ export function SheetGridCellEditor({ anchor, cellKey, editingCell, interaction,
     sheetId={editingCell.target.sheetId}
     raw={editingCell.draft}
     readOnly={editingCell.readOnly}
-    inputMode={editingCell.mode ?? 'auto'}
     validationMessage={editingCell.validationMessage}
-    onInputModeChange={(next) => interaction.updateMode?.(next, currentSession())}
     resolver={interaction.formulaContext?.resolver ?? { currentSheetId: editingCell.target.sheetId, sheetByQualifier: () => undefined, coordinateAt: () => undefined, addressOf: () => undefined }}
     sheetNames={interaction.formulaContext?.sheetNames ?? []}
     propertyNames={interaction.formulaContext?.propertyNames}
     customFunctions={interaction.formulaContext?.customFunctions}
     referenceValues={interaction.formulaContext?.referenceValues}
+    formulaPreview={interaction.formulaContext?.formulaPreview}
     inspectionReferences={interaction.formulaContext?.inspectionReferences}
     referenceColors={interaction.formulaContext?.referenceColors}
     onReferenceHover={interaction.formulaContext?.onReferenceHover}

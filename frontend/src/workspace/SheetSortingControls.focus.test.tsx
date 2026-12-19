@@ -30,11 +30,10 @@ it('focuses Add after removing the final draft rule and cancels from the keyboar
   const apply = vi.fn(() => ({ result, completion: Promise.resolve(result) }));
   const close = vi.fn();
   render(<SheetSortingControls sheet={sheet} onApply={apply} onClose={close} />);
-  await user.click(screen.getByRole('button', { name: /Add another sort column/ }));
 
   await user.click(screen.getByRole('button', { name: 'Remove sort rule 1' }));
 
-  expect(screen.getByRole('button', { name: /Add another sort column/ })).toHaveFocus();
+  expect(screen.getByRole('button', { name: /Add sort column/ })).toHaveFocus();
   await user.keyboard('{Escape}');
   expect(close).toHaveBeenCalledOnce();
   expect(apply).not.toHaveBeenCalled();
@@ -49,7 +48,7 @@ it('returns focus to Add when clearing disables the focused Clear button', async
 
   await user.click(screen.getByRole('button', { name: 'Clear sort' }));
 
-  expect(screen.getByRole('button', { name: /Add another sort column/ })).toHaveFocus();
+  expect(screen.getByRole('button', { name: /Add sort column/ })).toHaveFocus();
 });
 
 it.each(['up', 'down'])('reconciles focus when moving a rule %s disables the focused action', async (direction) => {
@@ -69,8 +68,9 @@ it('promotes disabled Add focus and preserves legitimate selection focus across 
   const sheet = sheetDocument({ id: 's', name: 'Sheet', columnCount: 1 });
   const result = { ok: true as const };
   const view = render(<SheetSortingControls sheet={sheet} onApply={() => ({ result, completion: Promise.resolve(result) })} onClose={vi.fn()} />);
-  expect(screen.getByRole('button', { name: /Add another sort column/ })).toHaveFocus();
-  await user.click(screen.getByRole('button', { name: /Add another sort column/ }));
+  await user.click(screen.getByRole('button', { name: 'Clear sort' }));
+  expect(screen.getByRole('button', { name: /Add sort column/ })).toHaveFocus();
+  await user.click(screen.getByRole('button', { name: /Add sort column/ }));
   expect(screen.getByLabelText('Column 1')).toHaveFocus();
   await user.selectOptions(screen.getByLabelText('Sort order 1'), 'descending');
   expect(screen.getByLabelText('Sort order 1')).toHaveFocus();

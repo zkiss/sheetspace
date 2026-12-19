@@ -18,7 +18,5 @@
 .workspace-minimap svg.dragging { cursor: grabbing; }
 .workspace-minimap-sheet { fill: #9eb8c4; stroke: #607d8b; stroke-width: 0.5; }
 .workspace-minimap-viewport { fill: #3981af20; stroke: #226a98; stroke-width: 2; }
-.workspace-minimap-hidden { width: auto; }
-.workspace-minimap-hidden button { border: 0; background: #fff; color: #405462; font-size: 12px; font-weight: 600; padding: 8px 10px; }
 .workspace-minimap-disabled { opacity: 0.55; }
 .workspace-minimap-disabled svg { cursor: default; }

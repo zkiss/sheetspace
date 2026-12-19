@@ -90,3 +90,63 @@ it.each(['still owned', 'selection changed'] as const)('only restores the old ro
   if (ownership === 'still owned') expect(restore).toHaveBeenCalledExactlyOnceWith(selected);
   else expect(restore).not.toHaveBeenCalled();
 });
+
+it.each(['row', 'column'] as const)('refuses model %s batches without bypassing the existing single-item command', (axis) => {
+  const { commands, hook, props, sheet, cell } = setup(2);
+  const second = { ...cell, cell: { rowId: 'second-row', columnId: sheet.content.columns[1]! } };
+  const document = { ...sheet, modelId: 'model', content: { ...sheet.content, rows: [...sheet.content.rows, second.cell.rowId] },
+    modelColumnBindings: { amount: cell.cell.columnId, note: second.cell.columnId } };
+  const model = { id: 'model', name: 'Model', columns: [
+    { id: 'amount', name: 'Amount', kind: 'manual' as const, type: 'float' as const },
+    { id: 'note', name: 'Note', kind: 'manual' as const, type: 'string' as const },
+  ] };
+  props.sheet = document;
+  props.workbook = { ...props.workbook, documents: { [document.id]: document }, dataModels: { model } };
+  const deleteAxes = vi.fn();
+  props.commands = { ...props.commands, currentWorkbook: () => props.workbook, deleteAxes };
+  const mode = axis === 'row' ? 'rows' : 'columns';
+  const ids = document.content[mode];
+  props.selection = { mode, anchor: cell, extent: second, members: ids };
+  hook.rerender();
+
+  const target = { kind: axis, axisId: ids[0]! };
+  const batch = hook.result.current.axisMenuDeletion(document, { ...target, deleteIds: ids });
+  expect(batch.unavailable).toMatch(/at a time on model sheets/);
+  act(() => batch.run());
+  expect(deleteAxes).not.toHaveBeenCalled();
+  expect(commands.deleteRow).not.toHaveBeenCalled();
+  expect(commands.deleteColumn).not.toHaveBeenCalled();
+
+  props.selection = { mode, anchor: cell, extent: cell, members: [target.axisId] };
+  hook.rerender();
+  const single = hook.result.current.axisMenuDeletion(document, target);
+  expect(single.unavailable).toBeUndefined();
+  commands.deleteRow.mockReturnValue({ result: { ok: true }, completion: Promise.resolve({ ok: true }) });
+  act(() => single.run());
+  if (axis === 'row') expect(commands.deleteRow).toHaveBeenCalledExactlyOnceWith(sheet.id, target.axisId, undefined);
+  else {
+    expect(hook.result.current.panel?.title).toBe('Delete property');
+    expect(commands.replaceModelDeclaration).not.toHaveBeenCalled();
+  }
+  expect(deleteAxes).not.toHaveBeenCalled();
+});
+
+it('does not apply an open batch menu after the queued selection changes', () => {
+  const { hook, props, sheet, cell } = setup(2);
+  const [first, second] = sheet.content.columns;
+  const extent = { ...cell, cell: { ...cell.cell, columnId: second! } };
+  props.selection = { mode: 'columns', anchor: cell, extent, members: [first!, second!] };
+  const readQueuedSelection = vi.fn(() => props.selection);
+  props.selectionSettlement = { queuedSelection: readQueuedSelection, beginSelectionSettlement: vi.fn(),
+    ownsSelectionSettlement: vi.fn(), cancelSelectionSettlement: vi.fn(), reconcileSelectionPublication: vi.fn() };
+  const deleteAxes = vi.fn();
+  props.commands = { ...props.commands, deleteAxes };
+  hook.rerender();
+
+  const menu = hook.result.current.axisMenuDeletion(sheet, { kind: 'column', axisId: first!, deleteIds: [first!, second!] });
+  expect(menu.unavailable).toBeUndefined();
+  readQueuedSelection.mockReturnValue({ mode: 'columns', anchor: cell, extent: cell, members: [first!] });
+  act(() => menu.run());
+  expect(props.onFeedback).toHaveBeenCalledWith('Selection changed. Reopen the menu.');
+  expect(deleteAxes).not.toHaveBeenCalled();
+});

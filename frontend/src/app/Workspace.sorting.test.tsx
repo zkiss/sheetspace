@@ -21,21 +21,18 @@ it('routes model sheet sorting to its own command and cancels drafts on Escape',
   vi.mocked(props.commands.configureSorting).mockReturnValue({ result, completion: Promise.resolve(result) });
   render(<Workspace {...props} />);
   let dialog = openSorting('Second');
-  const add = within(dialog).getByRole('button', { name: '+ Add another sort column' });
-  expect(add).toHaveFocus();
-  fireEvent.click(add);
   const column = within(dialog).getByLabelText('Column 1');
+  expect(column).toHaveFocus();
   expect(column).toHaveTextContent('Property');
   fireEvent.keyDown(column, { key: 'Escape' });
   expect(screen.queryByRole('dialog', { name: 'Sort Second' })).not.toBeInTheDocument();
   expect(props.commands.configureSorting).not.toHaveBeenCalled();
   dialog = openSorting('Second');
-  expect(within(dialog).queryByLabelText('Column 1')).not.toBeInTheDocument();
-  fireEvent.click(within(dialog).getByRole('button', { name: '+ Add another sort column' }));
+  expect(within(dialog).getByLabelText('Column 1')).toBeInTheDocument();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
   expect(props.commands.configureSorting).toHaveBeenCalledWith('second', [{ columnId: second.content.columns[0], direction: 'ascending' }]);
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Sort Second' })).not.toBeInTheDocument());
-  expect(openSorting('First')).toHaveTextContent('No sorting applied');
+  expect(within(openSorting('First')).getByLabelText('Column 1')).toHaveValue(first.content.columns[0]);
 });
 
 it('keeps pending sorting disabled and isolates subsequent sheet drafts', async () => {
@@ -59,9 +56,7 @@ it('keeps pending sorting disabled and isolates subsequent sheet drafts', async 
   await act(async () => { finish(result); });
   expect(screen.queryByRole('dialog', { name: 'Sort Second' })).not.toBeInTheDocument();
   dialog = openSorting('First');
-  expect(within(dialog).queryByLabelText('Column 1')).not.toBeInTheDocument();
-  fireEvent.click(within(dialog).getByRole('button', { name: '+ Add another sort column' }));
-  expect(within(dialog).getByLabelText('Column 1')).toBeInTheDocument();
+  expect(within(dialog).getByLabelText('Column 1')).toHaveValue(first.content.columns[0]);
   fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
   expect(props.commands.configureSorting).toHaveBeenCalledTimes(1);
 });

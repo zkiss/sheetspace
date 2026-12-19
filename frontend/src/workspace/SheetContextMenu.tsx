@@ -13,6 +13,7 @@ import '@workspace/SheetContextMenu.css';
 export function SheetContextMenu({
   menu,
   modelControls,
+  gridActions,
   onSort,
   extraction,
   onAppendColumn,
@@ -25,6 +26,7 @@ export function SheetContextMenu({
 }: {
   menu: PendingSheetMenu;
   modelControls?: ReactNode;
+  gridActions?: readonly { id: string; label: string; run: () => void; unavailable?: string }[];
   onSort?: () => void;
   extraction?: { run: () => void; unavailable?: string };
   onAppendColumn: (sheetId: string) => void;
@@ -59,7 +61,7 @@ export function SheetContextMenu({
   return (
     <div
       ref={overlay}
-      aria-label={`${sheet.name} sheet menu`}
+      aria-label={`${sheet.name} ${menu.target?.kind ?? 'sheet'} menu`}
       className="sheet-context-menu"
       onPointerDown={(event) => event.stopPropagation()}
       onWheel={(event) => event.stopPropagation()}
@@ -70,6 +72,10 @@ export function SheetContextMenu({
         zIndex: FLOATING_OVERLAY_Z_INDEX,
       }}
     >
+      {menu.target ? <>
+        {menu.target.kind === 'column' && onSort && <button type="button" role="menuitem" onClick={onSort}>Sort by this column…</button>}
+        {gridActions?.map(({ id, label, run, unavailable }) => <button key={id} type="button" role="menuitem" disabled={Boolean(unavailable)} title={unavailable} onClick={run}>{label}</button>)}
+      </> : <>
       {!sheet.modelId && <><button type="button" role="menuitem" onClick={() => onAppendRow(sheet.id)}>
         Append row
       </button>
@@ -114,6 +120,7 @@ export function SheetContextMenu({
       >
         Delete
       </button>
+      </>}
     </div>
   );
 }

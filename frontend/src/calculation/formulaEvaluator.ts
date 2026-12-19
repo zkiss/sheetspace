@@ -41,7 +41,7 @@ import { calculationCellKey } from '@workbook/read/calculationProjection';
 import { cellIdentityFromKey } from '@workbook/core/cellIdentity';
 import { cellKey } from '@workbook/core/address';
 import { sheetCellNodeId } from './nodeIdentity';
-import type { Workbook } from '@workbook/core/model';
+import type { StableCellIdentity, Workbook } from '@workbook/core/model';
 import { resolveRowReference } from './rowReference';
 import { analyzeStoredFormula } from '@workbook/formula/storedFormulaAnalysis';
 import { CustomFunctionEvaluator } from './customFunctionEvaluator';
@@ -58,6 +58,12 @@ export function evaluateFormulaCells<T extends CalculationProjection>(
 export function evaluateStoredFormulaCells(projection: CalculationProjection, workbook: Workbook): FormulaEvaluationSnapshot {
   return new FormulaEvaluator({ ...projection, functionSource: workbook }, new Map(), undefined, builtInFormulaFunctions,
     (content, sheetId) => analyzeStoredFormula(content, workbook, sheetId).result).evaluate();
+}
+
+/** Evaluate just the given cell and its dependencies in a stored-formula snapshot. */
+export function evaluateStoredCell(projection: CalculationProjection, workbook: Workbook, sheetId: string, cell: StableCellIdentity): FormulaScalarValue {
+  return new FormulaEvaluator({ ...projection, functionSource: workbook }, new Map(), undefined, builtInFormulaFunctions,
+    (content, id) => analyzeStoredFormula(content, workbook, id).result).evaluateCell(sheetId, cell);
 }
 
 export class FormulaEvaluator {
@@ -89,6 +95,12 @@ export class FormulaEvaluator {
     return parsed.kind === 'formula'
       ? formulaScalarValue(this.evaluateExpression(parsed.expression, sheet))
       : diagnosticError(parsed.kind === 'error' ? parsed.error : '#PARSE!', 'Could not parse formula.');
+  }
+
+  evaluateCell(sheetId: string, cell: StableCellIdentity): FormulaScalarValue {
+    const sheet = this.workbook.sheets.find((candidate) => candidate.id === sheetId);
+    const key = sheet && calculationCellKey(sheet, cell);
+    return sheet && key ? this.evaluateReferencedCell(sheet, key) : diagnosticError('#REF!', 'Cell does not exist.');
   }
 
   evaluate(): FormulaEvaluationSnapshot {

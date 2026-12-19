@@ -126,7 +126,7 @@ function setSurfaceSize(width: number, height: number) {
 
 function openEditor(cell: HTMLElement) {
   activateCellEditor(cell);
-  return screen.getByRole('textbox');
+  return screen.getByRole('textbox', { name: / editor$/ });
 }
 
 function cellAt(frame: HTMLElement, cellKey: string) {

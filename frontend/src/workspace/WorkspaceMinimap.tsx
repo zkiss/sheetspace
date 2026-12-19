@@ -10,12 +10,12 @@ const size = { width: 200, height: 130 };
 type Frame = SheetFrameProjection;
 type Drag = { pointer: number; projection: MinimapProjection; start: WorkspacePosition; viewport: WorkspaceViewport; moved: boolean };
 
-export function WorkspaceMinimap({ frames, surface, viewport, surfaceRef, disabled, concealed, begin, move, finish }: {
+export function WorkspaceMinimap({ frames, surface, viewport, surfaceRef, disabled, concealed, begin, move, finish, onHide }: {
   frames: readonly Frame[]; surface: SheetFrameSize | null; viewport: WorkspaceViewport;
   surfaceRef: RefObject<HTMLElement | null>; disabled: boolean; concealed: boolean;
+  onHide: () => void;
   begin: () => WorkspaceViewport | null; move: (viewport: WorkspaceViewport) => void; finish: () => void;
 }) {
-  const [visible, setVisible] = useState(true);
   const [displayed, setDisplayed] = useState(viewport);
   const [dragging, setDragging] = useState(false);
   const [framePreview, setFramePreview] = useState<SheetFrameLayoutPreview | null>(null);
@@ -34,11 +34,11 @@ export function WorkspaceMinimap({ frames, surface, viewport, surfaceRef, disabl
   }, [surfaceRef]);
   useEffect(() => () => { if (drag.current) { drag.current = null; finishRef.current(); } }, []);
   useEffect(() => {
-    if (!(disabled || concealed || !visible) || !drag.current) return;
+    if (!(disabled || concealed) || !drag.current) return;
     const pointer = drag.current.pointer;
     drag.current = null; setDragging(false); finishRef.current();
     if (svgRef.current?.hasPointerCapture(pointer)) svgRef.current.releasePointerCapture(pointer);
-  }, [disabled, concealed, visible]);
+  }, [disabled, concealed]);
   const displayedFrames = framePreview ? frames.map((frame) => frame.id === framePreview.sheetId
     ? { ...frame, position: framePreview.position, size: framePreview.size } : frame) : frames;
   const projection = drag.current?.projection ?? (surface && minimapProjection(displayedFrames, surface, displayed, size));
@@ -48,7 +48,7 @@ export function WorkspaceMinimap({ frames, surface, viewport, surfaceRef, disabl
   };
   const down = (event: PointerEvent<SVGSVGElement>) => {
     event.preventDefault(); event.stopPropagation();
-    if (drag.current || disabled || concealed || !visible || event.button !== 0 || !projection || !surface) return;
+    if (drag.current || disabled || concealed || event.button !== 0 || !projection || !surface) return;
     const start = point(event);
     const current = begin();
     if (!current) return;
@@ -70,15 +70,13 @@ export function WorkspaceMinimap({ frames, surface, viewport, surfaceRef, disabl
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
   const rectangle = (bounds: ReturnType<typeof minimapRect>) => ({ x: bounds.left, y: bounds.top, width: Math.max(0, bounds.right - bounds.left), height: Math.max(0, bounds.bottom - bounds.top) });
-  return <div className={`workspace-minimap${visible ? '' : ' workspace-minimap-hidden'}${disabled ? ' workspace-minimap-disabled' : ''}`} hidden={concealed} data-workspace-minimap data-workspace-native-content onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()} onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}>
-    {visible ? <>
-      <div className="workspace-minimap-heading"><span>Workspace map</span><button type="button" aria-label="Hide workspace map" disabled={disabled} onPointerDown={(event) => event.preventDefault()} onClick={() => setVisible(false)}>×</button></div>
+  return <div className={`workspace-minimap${disabled ? ' workspace-minimap-disabled' : ''}`} hidden={concealed} data-workspace-minimap data-workspace-native-content onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()} onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}>
+      <div className="workspace-minimap-heading"><span>Workspace map</span><button type="button" aria-label="Hide minimap" disabled={disabled} onPointerDown={(event) => event.preventDefault()} onClick={onHide}>×</button></div>
       <svg ref={svgRef} aria-label="Workspace map" role="img" viewBox={`0 0 ${size.width} ${size.height}`} onPointerDown={down} onPointerMove={(event) => { event.stopPropagation(); const active = drag.current; if (active && active.pointer === event.pointerId) { const current = point(event); if (current.x !== active.start.x || current.y !== active.start.y) active.moved = true; if (active.moved) move(minimapDraggedViewport(active.projection, active.start, current, active.viewport)); } }} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end} className={dragging ? 'dragging' : ''}>
         {projection && surface && <>
           {displayedFrames.map((frame) => <rect className="workspace-minimap-sheet" key={frame.id} {...rectangle(minimapRect(projection, workspaceRectForFrame(frame)))} />)}
           <rect className="workspace-minimap-viewport" {...rectangle(minimapRect(projection, workspaceViewportBounds(surface, displayed)))} />
         </>}
       </svg>
-    </> : <button type="button" disabled={disabled} onPointerDown={(event) => event.preventDefault()} onClick={() => setVisible(true)}>Show workspace map</button>}
   </div>;
 }
