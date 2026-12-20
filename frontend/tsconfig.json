@@ -6,7 +6,7 @@
     "module": "ESNext",
     "skipLibCheck": true,
     "moduleResolution": "bundler",
-    "types": ["vite/client"],
+    "types": ["vite/client", "node"],
     "paths": {
       "@workbook/*": ["./src/workbook/*"],
       "@calculation/*": ["./src/calculation/*"],
@@ -29,5 +29,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "architecture", "tests"]
+  "include": ["src", "tests"]
 }

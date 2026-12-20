@@ -3,9 +3,8 @@ import react from '@vitejs/plugin-react';
 import tsconfig from './tsconfig.json' with { type: 'json' };
 
 const nodeTests = [
-  'architecture/**/*.test.ts',
   'src/{calculation,workbook,application/core,infrastructure/persistence}/**/*.test.ts',
-  'src/grid/{axisDropGeometry,cellInteraction,cellInteraction.reconciliation,cellNavigation,clipboardPayload,gridAxisMetrics,gridAxisMotion,gridAxisProjection,gridCellReveal,gridGeometry,gridNavigationShortcuts,gridRangeReveal,gridSelectionPresentation,sheetGridModel}.test.ts',
+  'src/grid/{axisFlightStyles,axisDropGeometry,cellInteraction,cellInteraction.reconciliation,cellNavigation,clipboardPayload,gridAxisMetrics,gridAxisMotion,gridAxisProjection,gridCellReveal,gridGeometry,gridNavigationShortcuts,gridRangeReveal,gridSelectionPresentation,sheetGridModel}.test.ts',
   'src/workspace/{extractionStacking,formattingActions,formattingShortcuts,maximiseState,minimapGeometry,navigationStageCoordinator,navigationViewportMotion,NumberFormatControls,NumberFormatControls.colourState,NumberFormatControls.costEvidence,NumberFormatControls.projectionContract,sheetCreationPlacement,sheetRenderingMode,workspaceFrameVirtualization}.test.ts',
   'src/reference-navigation/{contextualReferenceProjection,formulaInspection,navigationHistory,storedFormulaInspection}.test.ts',
   'src/app/{errorCellText,errorTraceProjection,extractionFeedback,extractionGeometry,extractionRequest,extractionSelection,formulaPanelValues,gridFocusLease,modelColumnPresentation,modelFormulaType,navigationTransport,navigationTransportStages,sheetValidationMessage,workbookErrors,workspaceSelection}.test.ts',
@@ -59,7 +58,6 @@ export default defineConfig({
       exclude: [
         'src/app/main.tsx',
         'src/test-support/**',
-        'architecture/**',
         'src/**/*.test.ts',
         'src/**/*.test.tsx',
       ],
