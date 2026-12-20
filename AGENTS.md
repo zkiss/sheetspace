@@ -81,7 +81,7 @@ A Deliverable is the coherent set of changes that completes the requested work. 
 4. Complete the work on that branch, either directly or through Devflow.
 5. Push the completed Deliverable branch.
 6. When the user authorizes the merge, close the associated Bead, if any, squash-merge the Deliverable branch into `main`, and push `main`.
-7. Once the push to `main` succeeds, delete the Deliverable branch from `origin`.
+7. Once the push to `main` succeeds, delete the Deliverable branch both locally and on `origin`.
 
 By default, prepare the Deliverable branch before invoking `devflow-runner`. Devflow works on that branch and stops when the work is complete. Devflow may create, switch, push, or merge branches only when the user explicitly authorizes those actions.
 
