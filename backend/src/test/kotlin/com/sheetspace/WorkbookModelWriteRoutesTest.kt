@@ -1,10 +1,12 @@
 package com.sheetspace
 
+import io.ktor.client.HttpClient
 import io.ktor.client.request.put
 import io.ktor.client.request.get
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
 import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -19,8 +21,8 @@ class WorkbookModelWriteRoutesTest {
             "31000000-0000-0000-0000-000000000001" to secondSheet.tabularContent.columns[0].value,
             "31000000-0000-0000-0000-000000000002" to secondSheet.tabularContent.columns[1].value,
         )
-        lateinit var firstSheetId: String
-        lateinit var secondSheetId: String
+        val firstSheetId = TEST_SHEET_1
+        val secondSheetId = TEST_SHEET_2
         try {
             SqliteWorkbookStore(database).use { store ->
                 store.saveWorkbook(
@@ -31,33 +33,7 @@ class WorkbookModelWriteRoutesTest {
                 )
                 testApplication {
                     application { module(DefaultWorkbookApplication(store)) }
-                    firstSheetId = TEST_SHEET_1
-                    secondSheetId = TEST_SHEET_2
-
-                    assertEquals(HttpStatusCode.OK, client.put("/api/data-models/$modelId") {
-                        jsonBody(allTypesModelWriteBody("Invoice"))
-                    }.status)
-                    assertEquals(HttpStatusCode.OK, client.put("/api/sheets/$firstSheetId/model") {
-                        jsonBody("""{"modelId":"$modelId"}""")
-                    }.status)
-                    assertEquals(HttpStatusCode.OK, client.put("/api/sheets/$secondSheetId/model") {
-                        jsonBody("""{"modelId":"$modelId"}""")
-                    }.status)
-                    val expectedFirstBindings = mapOf(
-                        "31000000-0000-0000-0000-000000000004" to firstSheet.tabularContent.columns[0].value,
-                        "31000000-0000-0000-0000-000000000003" to firstSheet.tabularContent.columns[1].value,
-                        "31000000-0000-0000-0000-000000000002" to firstSheet.tabularContent.columns[2].value,
-                    )
-                    assertEquals(
-                        expectedFirstBindings,
-                        client.get("/api/workbook/bundle").decodeBody<WorkbookBundleResponse>()
-                            .documents.single { it.id == firstSheetId }.modelColumnBindings,
-                    )
-                    assertPersistedSheetMetadata(
-                        client.get("/api/workbook/bundle").decodeBody(),
-                        firstSheet to modelId,
-                        secondSheet to modelId,
-                    )
+                    createAndBindInitialModel(client, modelId, firstSheet, secondSheet)
                     assertEquals(HttpStatusCode.OK, client.put("/api/data-models/$modelId") {
                         jsonBody(reorderedAndRetypedModelWriteBody("Invoices"))
                     }.status)
@@ -80,32 +56,69 @@ class WorkbookModelWriteRoutesTest {
                 }
             }
 
-            SqliteWorkbookStore(database).use { store ->
-                testApplication {
-                    application { module(DefaultWorkbookApplication(store)) }
-                    assertPersistedModelMetadata(
-                        client.get("/api/workbook/bundle").decodeBody(),
-                        modelId,
-                        firstSheetId,
-                        secondSheetId,
-                    )
-                    assertPersistedSheetMetadata(
-                        client.get("/api/workbook/bundle").decodeBody(),
-                        firstSheet to null,
-                        secondSheet to modelId,
-                    )
-                    assertEquals(
-                        expectedSecondBindings,
-                        client.get("/api/workbook/bundle").decodeBody<WorkbookBundleResponse>()
-                            .documents.single { it.id == secondSheetId }.modelColumnBindings,
-                    )
-                }
-            }
+            assertReopenedModel(database, modelId, firstSheet, secondSheet, expectedSecondBindings)
         } finally {
             Files.deleteIfExists(database)
             Files.deleteIfExists(database.resolveSibling("${database.fileName}-wal"))
             Files.deleteIfExists(database.resolveSibling("${database.fileName}-shm"))
         }
+    }
+
+    private fun assertReopenedModel(
+        database: Path,
+        modelId: String,
+        firstSheet: SheetDocument,
+        secondSheet: SheetDocument,
+        expectedSecondBindings: Map<String, String>,
+    ) {
+        SqliteWorkbookStore(database).use { store ->
+            testApplication {
+                application { module(DefaultWorkbookApplication(store)) }
+                assertPersistedModelMetadata(
+                    client.get("/api/workbook/bundle").decodeBody(),
+                    modelId,
+                    firstSheet.id.value,
+                    secondSheet.id.value,
+                )
+                assertPersistedSheetMetadata(
+                    client.get("/api/workbook/bundle").decodeBody(),
+                    firstSheet to null,
+                    secondSheet to modelId,
+                )
+                assertEquals(
+                    expectedSecondBindings,
+                    client.get("/api/workbook/bundle").decodeBody<WorkbookBundleResponse>()
+                        .documents.single { it.id == secondSheet.id.value }.modelColumnBindings,
+                )
+            }
+        }
+    }
+
+    private suspend fun createAndBindInitialModel(client: HttpClient, modelId: String, firstSheet: SheetDocument, secondSheet: SheetDocument) {
+        assertEquals(HttpStatusCode.OK, client.put("/api/data-models/$modelId") {
+            jsonBody(allTypesModelWriteBody("Invoice"))
+        }.status)
+        assertEquals(HttpStatusCode.OK, client.put("/api/sheets/${firstSheet.id.value}/model") {
+            jsonBody("""{"modelId":"$modelId"}""")
+        }.status)
+        assertEquals(HttpStatusCode.OK, client.put("/api/sheets/${secondSheet.id.value}/model") {
+            jsonBody("""{"modelId":"$modelId"}""")
+        }.status)
+        val expectedFirstBindings = mapOf(
+            "31000000-0000-0000-0000-000000000004" to firstSheet.tabularContent.columns[0].value,
+            "31000000-0000-0000-0000-000000000003" to firstSheet.tabularContent.columns[1].value,
+            "31000000-0000-0000-0000-000000000002" to firstSheet.tabularContent.columns[2].value,
+        )
+        assertEquals(
+            expectedFirstBindings,
+            client.get("/api/workbook/bundle").decodeBody<WorkbookBundleResponse>()
+                .documents.single { it.id == firstSheet.id.value }.modelColumnBindings,
+        )
+        assertPersistedSheetMetadata(
+            client.get("/api/workbook/bundle").decodeBody(),
+            firstSheet to modelId,
+            secondSheet to modelId,
+        )
     }
 
     @Test

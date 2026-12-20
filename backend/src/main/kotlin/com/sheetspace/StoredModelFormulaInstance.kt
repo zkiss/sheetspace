@@ -29,20 +29,18 @@ internal fun modelFormulaAssociations(content: String, declaration: String): Lis
         val gap = declaration.substring(sourceCursor, reference.start)
         val next = canonical.getOrNull(canonicalIndex)
         if (next != null && decode(storedCursor, next.start) == gap) {
-            if (reference.endpoints.size != next.endpoints.size || (reference.qualifier == null) != (next.qualifier == null) || reference.endpoints.zip(next.endpoints).any { (source, target) -> source.columnAnchor != target.columnAnchor || source.rowAnchor != target.rowAnchor }) return null
+            if (!reference.hasSameShape(next)) return null
             associations.add(ModelReferenceAssociation(reference, next, next.start, next.end))
             storedCursor = next.end
             canonicalIndex++
         } else {
             val expected = gap + declaration.substring(reference.start, reference.end)
-            var end = storedCursor
-            while (end <= content.length && decode(storedCursor, end).length < expected.length) {
-                end = raw.firstOrNull { it.start == end }?.end ?: (end + 1)
+            val end = advanceModelFormulaCursor(storedCursor, content.length, expected.length, ::decode) { cursor ->
+                raw.firstOrNull { it.start == cursor }?.end ?: (cursor + 1)
             }
             if (end > content.length || decode(storedCursor, end) != expected) return null
-            var referenceStart = storedCursor
-            while (referenceStart < end && decode(storedCursor, referenceStart).length < gap.length) {
-                referenceStart = raw.firstOrNull { it.start == referenceStart }?.end ?: (referenceStart + 1)
+            val referenceStart = advanceModelFormulaCursor(storedCursor, end - 1, gap.length, ::decode) { cursor ->
+                raw.firstOrNull { it.start == cursor }?.end ?: (cursor + 1)
             }
             if (decode(storedCursor, referenceStart) != gap) return null
             associations.add(ModelReferenceAssociation(reference, null, referenceStart, end))
@@ -51,6 +49,24 @@ internal fun modelFormulaAssociations(content: String, declaration: String): Lis
         sourceCursor = reference.end
     }
     return if (canonicalIndex == canonical.size && decode(storedCursor, content.length) == declaration.substring(sourceCursor)) associations else null
+}
+
+private fun InlineFormulaReference.hasSameShape(other: InlineFormulaReference): Boolean =
+    endpoints.size == other.endpoints.size && (qualifier == null) == (other.qualifier == null) &&
+        endpoints.zip(other.endpoints).none { (source, target) ->
+            source.columnAnchor != target.columnAnchor || source.rowAnchor != target.rowAnchor
+        }
+
+private fun advanceModelFormulaCursor(
+    start: Int,
+    limit: Int,
+    length: Int,
+    decode: (Int, Int) -> String,
+    nextIndex: (Int) -> Int,
+): Int {
+    var cursor = start
+    while (cursor <= limit && decode(start, cursor).length < length) cursor = nextIndex(cursor)
+    return cursor
 }
 
 internal fun instantiateStoredModelFormula(template: String, declaration: String, currentSheetId: String, rowIndex: Int, rowsForSheet: (String) -> List<String>?): String {

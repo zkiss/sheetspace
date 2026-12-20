@@ -21,31 +21,7 @@ class WorkbookReadContractTest {
 
 private fun fixtureWorkbook(): WorkbookState {
     val modelId = "30000000-0000-0000-0000-000000000001"
-    val outputs = SheetDocument(
-        id = SheetId(TEST_SHEET_2),
-        revision = 4,
-        name = "Outputs",
-        frame = FrameState(
-            position = WorkspacePosition(420.0, 260.0),
-            size = SheetFrameSize(300.0, 180.0),
-            visualScale = 0.5,
-            zIndex = 2,
-        ),
-        content = TabularContent(
-            rows = listOf(RowId("20000000-0000-0000-0000-000000000001")),
-            columns = listOf(ColumnId("21000000-0000-0000-0000-000000000001")),
-            cellContents = mapOf(
-                CellCoordinate(
-                    RowId("20000000-0000-0000-0000-000000000001"),
-                    ColumnId("21000000-0000-0000-0000-000000000001"),
-                ) to
-                    "=SUM(@00000000-0000-0000-0000-000000000001!" +
-                    "11000000-0000-0000-0000-000000000001[10000000-0000-0000-0000-000000000001]:" +
-                    "11000000-0000-0000-0000-000000000002[10000000-0000-0000-0000-000000000002])",
-            ),
-        ),
-        modelId = modelId,
-    )
+    val outputs = fixtureOutputSheet(modelId)
     val inputRows = listOf(
         RowId("10000000-0000-0000-0000-000000000001"),
         RowId("10000000-0000-0000-0000-000000000002"),
@@ -91,3 +67,29 @@ private fun fixtureWorkbook(): WorkbookState {
     )
     return WorkbookState(manifest, mapOf(inputs.id to inputs, outputs.id to outputs), mapOf(modelId to model))
 }
+
+private fun fixtureOutputSheet(modelId: String): SheetDocument = SheetDocument(
+    id = SheetId(TEST_SHEET_2),
+    revision = 4,
+    name = "Outputs",
+    frame = FrameState(
+        position = WorkspacePosition(420.0, 260.0),
+        size = SheetFrameSize(300.0, 180.0),
+        visualScale = 0.5,
+        zIndex = 2,
+    ),
+    content = TabularContent(
+        rows = listOf(RowId("20000000-0000-0000-0000-000000000001")),
+        columns = listOf(ColumnId("21000000-0000-0000-0000-000000000001")),
+        cellContents = mapOf(
+            CellCoordinate(
+                RowId("20000000-0000-0000-0000-000000000001"),
+                ColumnId("21000000-0000-0000-0000-000000000001"),
+            ) to
+                "=SUM(@00000000-0000-0000-0000-000000000001!" +
+                "11000000-0000-0000-0000-000000000001[10000000-0000-0000-0000-000000000001]:" +
+                "11000000-0000-0000-0000-000000000002[10000000-0000-0000-0000-000000000002])",
+        ),
+    ),
+    modelId = modelId,
+)

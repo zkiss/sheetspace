@@ -68,34 +68,7 @@ internal fun extractionWorkbook(): WorkbookState {
 internal fun extractedFrom(workbook: WorkbookState): WorkbookState {
     val source = workbook.documents.getValue(SheetId(EXTRACTION_SOURCE))
     val other = workbook.documents.getValue(SheetId(EXTRACTION_OTHER))
-    val target = SheetDocument(
-        id = SheetId(EXTRACTION_TARGET),
-        name = "Extracted",
-        frame = FrameState(
-            position = WorkspacePosition(36.0, 18.0),
-            size = SheetFrameSize(160.0, 320.0),
-            visualScale = 1.25,
-            zIndex = 3,
-        ),
-        presentation = SheetPresentation(
-            columnWidths = mapOf(EXTRACTION_MOVING.value to 96.0),
-            formatOverrides = SheetFormatOverrides(
-                columns = mapOf(EXTRACTION_MOVING.value to CellFormat(numberFormat = NumberFormat("number", 2))),
-                cells = mapOf(
-                    "${EXTRACTION_ROW_ONE.value}\u0000${EXTRACTION_MOVING.value}" to CellFormat(fontWeight = "bold"),
-                ),
-            ),
-        ),
-        content = TabularContent(
-            rows = listOf(EXTRACTION_ROW_ONE, EXTRACTION_ROW_TWO),
-            columns = listOf(EXTRACTION_MOVING),
-            cellContents = mapOf(
-                CellCoordinate(EXTRACTION_ROW_ONE, EXTRACTION_MOVING) to "moved-1",
-                CellCoordinate(EXTRACTION_ROW_TWO, EXTRACTION_MOVING) to "moved-2",
-            ),
-        ),
-        columnNames = mapOf(EXTRACTION_MOVING.value to "Revenue"),
-    )
+    val target = extractionTarget()
     val survivingSource = source.copy(
         content = TabularContent(
             rows = source.tabularContent.rows,
@@ -129,6 +102,35 @@ internal fun extractedFrom(workbook: WorkbookState): WorkbookState {
         .addSheet(target)
         .replaceSheet(rewrittenOther)
 }
+
+private fun extractionTarget(): SheetDocument = SheetDocument(
+    id = SheetId(EXTRACTION_TARGET),
+    name = "Extracted",
+    frame = FrameState(
+        position = WorkspacePosition(36.0, 18.0),
+        size = SheetFrameSize(160.0, 320.0),
+        visualScale = 1.25,
+        zIndex = 3,
+    ),
+    presentation = SheetPresentation(
+        columnWidths = mapOf(EXTRACTION_MOVING.value to 96.0),
+        formatOverrides = SheetFormatOverrides(
+            columns = mapOf(EXTRACTION_MOVING.value to CellFormat(numberFormat = NumberFormat("number", 2))),
+            cells = mapOf(
+                "${EXTRACTION_ROW_ONE.value}\u0000${EXTRACTION_MOVING.value}" to CellFormat(fontWeight = "bold"),
+            ),
+        ),
+    ),
+    content = TabularContent(
+        rows = listOf(EXTRACTION_ROW_ONE, EXTRACTION_ROW_TWO),
+        columns = listOf(EXTRACTION_MOVING),
+        cellContents = mapOf(
+            CellCoordinate(EXTRACTION_ROW_ONE, EXTRACTION_MOVING) to "moved-1",
+            CellCoordinate(EXTRACTION_ROW_TWO, EXTRACTION_MOVING) to "moved-2",
+        ),
+    ),
+    columnNames = mapOf(EXTRACTION_MOVING.value to "Revenue"),
+)
 
 internal fun withUniformRevision(workbook: WorkbookState, revision: Long): WorkbookState = workbook.copy(
     manifest = workbook.manifest.copy(revision = revision),

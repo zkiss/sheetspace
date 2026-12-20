@@ -115,8 +115,7 @@ private fun projectedDeclaration(before: WorkbookState, after: WorkbookState, sh
     val oldRecipes = modelFormulaRecipes(content, old) ?: return false
     val newRecipes = modelFormulaRecipes(content, new) ?: return false
     if (oldRecipes.size != newRecipes.size) return false
-    var reconstructed = new
-    val edits = mutableListOf<Triple<Int, Int, String>>()
+    val edits = mutableListOf<FormulaNameEdit>()
     for ((oldRecipe, newRecipe) in oldRecipes.zip(newRecipes)) {
         val targetId = SheetId(oldRecipe.stored.qualifier ?: sheet.id.value)
         val oldSheet = before.documents[targetId] ?: return false
@@ -125,30 +124,19 @@ private fun projectedDeclaration(before: WorkbookState, after: WorkbookState, sh
             val newEndpoint = newRecipe.declaration.endpoints.getOrNull(index) ?: return false
             if (oldEndpoint.column == newEndpoint.column) continue
             val target = oldRecipe.stored.endpoints[index]
-            val identity = target.property ?: return false
-            fun name(workbook: WorkbookState, document: SheetDocument): String? {
-                val property = document.modelId?.let(workbook.dataModels::get)?.columns?.find { it.id == identity }
-                return if (property != null && document.modelColumnBindings[identity]?.value == target.column) property.name
-                else if (identity == target.column) document.columnNames[target.column] else null
-            }
-            if (name(before, oldSheet) != oldEndpoint.column || name(after, newSheet) != newEndpoint.column) return false
-            fun columnEnd(text: String, endpoint: InlineFormulaEndpoint): Int {
-                val start = endpoint.start + if (endpoint.columnAnchor) 1 else 0
-                if (text[start] != '\'') return start + endpoint.column.length
-                var cursor = start + 1
-                while (cursor < text.length) {
-                    if (text[cursor++] == '\'') {
-                        if (text.getOrNull(cursor) != '\'') return cursor
-                        cursor++
-                    }
-                }
-                return cursor
-            }
-            val oldStart = oldEndpoint.start + if (oldEndpoint.columnAnchor) 1 else 0
-            val newStart = newEndpoint.start + if (newEndpoint.columnAnchor) 1 else 0
-            edits.add(Triple(newStart, columnEnd(new, newEndpoint), old.substring(oldStart, columnEnd(old, oldEndpoint))))
+            if (projectedEndpointName(before, oldSheet, target) != oldEndpoint.column ||
+                projectedEndpointName(after, newSheet, target) != newEndpoint.column
+            ) return false
+            val previousName = old.substring(oldEndpoint.columnNameStart, oldEndpoint.columnNameEnd(old))
+            edits.add(FormulaNameEdit(newEndpoint.columnNameStart, newEndpoint.columnNameEnd(new), previousName))
         }
     }
-    edits.sortedByDescending { it.first }.forEach { (start, end, replacement) -> reconstructed = reconstructed.substring(0, start) + replacement + reconstructed.substring(end) }
-    return reconstructed == old
+    return applyFormulaNameEdits(new, edits) == old
+}
+
+private fun projectedEndpointName(workbook: WorkbookState, document: SheetDocument, target: InlineFormulaEndpoint): String? {
+    val identity = target.property ?: return null
+    val property = document.modelId?.let(workbook.dataModels::get)?.columns?.find { it.id == identity }
+    return if (property != null && document.modelColumnBindings[identity]?.value == target.column) property.name
+    else if (identity == target.column) document.columnNames[target.column] else null
 }

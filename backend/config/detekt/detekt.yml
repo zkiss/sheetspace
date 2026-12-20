@@ -1,0 +1,29 @@
+# Keep the gate focused on rules that work without type resolution.
+config:
+  validation: true
+  warningsAsErrors: true
+
+complexity:
+  active: true
+  CyclomaticComplexMethod:
+    active: true
+    allowedComplexity: 14
+    ignoreSimpleWhenEntries: true
+    ignoreNestingFunctions: true
+  LongMethod:
+    active: true
+    allowedLines: 60
+  NestedBlockDepth:
+    active: true
+    allowedDepth: 4
+
+exceptions:
+  active: true
+  ThrowingExceptionsWithoutMessageOrCause:
+    active: true
+
+style:
+  active: true
+  WildcardImport:
+    active: true
+    excludeImports: []

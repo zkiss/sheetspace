@@ -84,13 +84,7 @@ fun validatedPresentationWrites(sheet: SheetDocument, writes: List<AxisSizeWrite
 fun validatedFormatWrites(sheet: SheetDocument, writes: List<FormatWrite>): SheetPresentation {
     if (writes.isEmpty() || writes.map { it.scope to it.targetId }.distinct().size != writes.size) invalidPresentation()
     writes.forEach { write ->
-        val belongs = when (write.scope) {
-            "row" -> sheet.tabularContent.rows.any { it.value == write.targetId }
-            "column" -> sheet.tabularContent.columns.any { it.value == write.targetId }
-            "cell" -> write.targetId.split("\u0000").let { ids -> ids.size == 2 && sheet.tabularContent.rows.any { it.value == ids[0] } && sheet.tabularContent.columns.any { it.value == ids[1] } }
-            else -> false
-        }
-        if (!belongs || !validAppearancePatch(write.properties)) invalidPresentation()
+        if (!belongsToSheet(sheet.tabularContent, write) || !validAppearancePatch(write.properties)) invalidPresentation()
     }
     val overrides = sheet.presentation.formatOverrides.let { SheetFormatOverrides(it.rows.toMutableMap(), it.columns.toMutableMap(), it.cells.toMutableMap()) }
     writes.forEach { write ->
@@ -100,6 +94,15 @@ fun validatedFormatWrites(sheet: SheetDocument, writes: List<FormatWrite>): Shee
         if (next == CellFormat()) target.remove(write.targetId) else target[write.targetId] = next
     }
     return sheet.presentation.copy(formatOverrides = overrides)
+}
+
+private fun belongsToSheet(content: TabularContent, write: FormatWrite): Boolean = when (write.scope) {
+    "row" -> content.rows.any { it.value == write.targetId }
+    "column" -> content.columns.any { it.value == write.targetId }
+    "cell" -> write.targetId.split("\u0000").let { ids ->
+        ids.size == 2 && content.rows.any { it.value == ids[0] } && content.columns.any { it.value == ids[1] }
+    }
+    else -> false
 }
 
 private fun validAppearancePatch(properties: Map<String, JsonElement>): Boolean =

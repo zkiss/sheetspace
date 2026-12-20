@@ -73,21 +73,9 @@ class CalculatedTransitionAuthorityTest {
                 val input = sheet.modelColumnBindings.getValue(LIFECYCLE_INPUT)
                 val target = if (ordinary) ColumnId.generate() else input
                 val identity = if (ordinary) target.value else LIFECYCLE_INPUT
-                fun hex(value: String) = value.map { it.code.toString(16).padStart(4, '0') }.joinToString("")
                 val anchor = if (anchoredColumn) "$" else ""
-                val formula = "=@${anchor}Input[$1]*2"
-                val template = BoundModelFormula("=@${anchor}~${hex(identity)}~${hex(target.value)}[$${hex(sheet.tabularContent.rows.first().value)}]*2")
-                val model = base.dataModels.getValue(LIFECYCLE_MODEL)
-                val prepared = base.copy(dataModels = base.dataModels + (model.id to model.copy(columns = model.columns.map {
-                    if (it is CalculatedModelColumn) it.copy(formula = formula) else if (ordinary && it.id == LIFECYCLE_INPUT) (it as ManualModelColumn).copy(name = "Other") else it
-                })), documents = base.documents.mapValues { (_, document) ->
-                    val column = if (document.id == sheet.id) target else document.modelColumnBindings.getValue(LIFECYCLE_INPUT)
-                    val id = if (ordinary && document.id == sheet.id) column.value else LIFECYCLE_INPUT
-                    val binding = BoundModelFormula("=@${anchor}~${hex(id)}~${hex(column.value)}[$${hex(document.tabularContent.rows.first().value)}]*2")
-                    document.copy(modelFormulaBindings = mapOf(LIFECYCLE_OUTPUT to binding),
-                        columnNames = if (ordinary && document.id == sheet.id) mapOf(target.value to "Input") else emptyMap(),
-                        content = TabularContent(document.tabularContent.rows, document.tabularContent.columns + if (ordinary && document.id == sheet.id) listOf(target) else emptyList(), document.tabularContent.cellContents))
-                })
+                val template = projectionBinding(anchor, identity, target, sheet.tabularContent.rows.first())
+                val prepared = prepareProjectionWorkbook(base, sheet.id, target, ordinary, anchor)
                 val instantiated = freshlyInstantiated(prepared)
                 val reordered = instantiated.copy(documents = instantiated.documents.mapValues { (_, document) -> document.copy(content = TabularContent(
                     document.tabularContent.rows.reversed(), document.tabularContent.columns, document.tabularContent.cellContents,
@@ -99,7 +87,7 @@ class CalculatedTransitionAuthorityTest {
                         else -> it
                     }
                 })
-                val renamed = reordered.copy(dataModels = reordered.dataModels + (model.id to renamedModel), documents = reordered.documents.mapValues { (_, document) ->
+                val renamed = reordered.copy(dataModels = reordered.dataModels + (renamedModel.id to renamedModel), documents = reordered.documents.mapValues { (_, document) ->
                     document.copy(columnNames = if (ordinary && document.id == sheet.id) mapOf(target.value to "Revenue") else document.columnNames)
                 })
                 store.saveWorkbook(instantiated)
@@ -114,28 +102,77 @@ class CalculatedTransitionAuthorityTest {
                     if (it is CalculatedModelColumn) it.copy(formula = it.formula.replace("[$1]", "[$3]")) else it
                 }) })
                 assertFalse(calculatedTransitionIsValid(reordered, edited))
-                val quotedModel = renamedModel.copy(columns = renamedModel.columns.map {
-                    when {
-                        it is CalculatedModelColumn -> it.copy(formula = "=@${anchor}'O''Brien total'[$1]*2")
-                        !ordinary && it.id == LIFECYCLE_INPUT -> (it as ManualModelColumn).copy(name = "O'Brien total")
-                        else -> it
-                    }
-                })
-                val quoted = renamed.copy(dataModels = renamed.dataModels + (model.id to quotedModel), documents = renamed.documents.mapValues { (_, document) ->
-                    document.copy(columnNames = if (ordinary && document.id == sheet.id) mapOf(target.value to "O'Brien total") else document.columnNames)
-                })
-                assertTrue(calculatedTransitionIsValid(renamed, quoted))
-                val forgedName = quoted.copy(dataModels = quoted.dataModels.mapValues { (_, value) -> value.copy(columns = value.columns.map {
-                    if (it is CalculatedModelColumn) it.copy(formula = "=@${anchor}'Not the target'[$1]*2") else it
-                }) })
-                assertFalse(calculatedTransitionIsValid(renamed, forgedName))
-                val forgedOperator = quoted.copy(dataModels = quoted.dataModels.mapValues { (_, value) -> value.copy(columns = value.columns.map {
-                    if (it is CalculatedModelColumn) it.copy(formula = it.formula.replace("*2", "+2")) else it
-                }) })
-                assertFalse(calculatedTransitionIsValid(renamed, forgedOperator))
+                assertQuotedNameProjection(renamed, renamedModel, sheet.id, target, ordinary, anchor)
             }
         }
     }
+
+    private fun prepareProjectionWorkbook(
+        base: WorkbookState,
+        sheetId: SheetId,
+        target: ColumnId,
+        ordinary: Boolean,
+        anchor: String,
+    ): WorkbookState {
+        val formula = "=@${anchor}Input[$1]*2"
+        val model = base.dataModels.getValue(LIFECYCLE_MODEL)
+        val updatedModel = model.copy(columns = model.columns.map {
+            if (it is CalculatedModelColumn) it.copy(formula = formula)
+            else if (ordinary && it.id == LIFECYCLE_INPUT) (it as ManualModelColumn).copy(name = "Other")
+            else it
+        })
+        val documents = base.documents.mapValues { (_, document) ->
+            val column = if (document.id == sheetId) target else document.modelColumnBindings.getValue(LIFECYCLE_INPUT)
+            val useOrdinaryColumn = ordinary && document.id == sheetId
+            val identity = if (useOrdinaryColumn) column.value else LIFECYCLE_INPUT
+            val binding = projectionBinding(anchor, identity, column, document.tabularContent.rows.first())
+            document.copy(
+                modelFormulaBindings = mapOf(LIFECYCLE_OUTPUT to binding),
+                columnNames = if (useOrdinaryColumn) mapOf(target.value to "Input") else emptyMap(),
+                content = TabularContent(
+                    document.tabularContent.rows,
+                    document.tabularContent.columns + if (useOrdinaryColumn) listOf(target) else emptyList(),
+                    document.tabularContent.cellContents,
+                ),
+            )
+        }
+        return base.copy(dataModels = base.dataModels + (model.id to updatedModel), documents = documents)
+    }
+
+    private fun projectionBinding(anchor: String, identity: String, column: ColumnId, row: RowId): BoundModelFormula {
+        fun hex(value: String) = value.map { it.code.toString(16).padStart(4, '0') }.joinToString("")
+        return BoundModelFormula("=@${anchor}~${hex(identity)}~${hex(column.value)}[$${hex(row.value)}]*2")
+    }
+
+    private fun assertQuotedNameProjection(
+        renamed: WorkbookState,
+        renamedModel: DataModel,
+        sheetId: SheetId,
+        target: ColumnId,
+        ordinary: Boolean,
+        anchor: String,
+    ) {
+        val quotedModel = renamedModel.copy(columns = renamedModel.columns.map {
+            when {
+                it is CalculatedModelColumn -> it.copy(formula = "=@${anchor}'O''Brien total'[$1]*2")
+                !ordinary && it.id == LIFECYCLE_INPUT -> (it as ManualModelColumn).copy(name = "O'Brien total")
+                else -> it
+            }
+        })
+        val quoted = renamed.copy(dataModels = renamed.dataModels + (renamedModel.id to quotedModel), documents = renamed.documents.mapValues { (_, document) ->
+            document.copy(columnNames = if (ordinary && document.id == sheetId) mapOf(target.value to "O'Brien total") else document.columnNames)
+        })
+        assertTrue(calculatedTransitionIsValid(renamed, quoted))
+        val forgedName = quoted.copy(dataModels = quoted.dataModels.mapValues { (_, value) -> value.copy(columns = value.columns.map {
+            if (it is CalculatedModelColumn) it.copy(formula = "=@${anchor}'Not the target'[$1]*2") else it
+        }) })
+        assertFalse(calculatedTransitionIsValid(renamed, forgedName))
+        val forgedOperator = quoted.copy(dataModels = quoted.dataModels.mapValues { (_, value) -> value.copy(columns = value.columns.map {
+            if (it is CalculatedModelColumn) it.copy(formula = it.formula.replace("*2", "+2")) else it
+        }) })
+        assertFalse(calculatedTransitionIsValid(renamed, forgedOperator))
+    }
+
     @Test
     fun `row reorder retains prior instances and rejects freshly rebound existing rows`() {
         val before = transitionWorkbook(anchored = true)

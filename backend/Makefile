@@ -16,9 +16,9 @@ test:
 
 .PHONY: lint
 lint:
-	./gradlew --quiet checkstyleMain checkstyleTest
+	./gradlew --quiet lintKotlin
 
-# Checkstyle's file-length rule requires manual refactoring.
+# Kotlin quality findings require manual refactoring.
 .PHONY: fix
 fix: lint
 

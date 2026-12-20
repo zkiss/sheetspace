@@ -258,26 +258,7 @@ class DefaultWorkbookApplication(
     }
 
     override fun writeCells(command: CellPatchCommand): List<SheetDocument> {
-        if (command.cells.isEmpty()) throw WorkbookApplicationException(WorkbookApplicationError.EMPTY_CELL_PATCH)
-        if (command.cells.any { write ->
-                write.sheetId.toUuidBytesOrNull() == null ||
-                    write.rowId.toUuidBytesOrNull() == null ||
-                    write.columnId.toUuidBytesOrNull() == null
-            }
-        ) throw WorkbookApplicationException(WorkbookApplicationError.INVALID_CELL_PATCH)
-        if (command.expectedRevisions.any { it.sheetId.toUuidBytesOrNull() == null || it.revision < 0 }) {
-            throw WorkbookApplicationException(WorkbookApplicationError.INVALID_CELL_PATCH)
-        }
-        if (command.cells.map { Triple(it.sheetId, it.rowId, it.columnId) }.distinct().size != command.cells.size) {
-            throw WorkbookApplicationException(WorkbookApplicationError.DUPLICATE_CELL_WRITE)
-        }
-        if (command.expectedRevisions.map(ExpectedSheetRevision::sheetId).distinct().size != command.expectedRevisions.size) {
-            throw WorkbookApplicationException(WorkbookApplicationError.DUPLICATE_SHEET_REVISION)
-        }
-        val touchedSheetIds = command.cells.map(SheetCellWrite::sheetId).distinct()
-        if (command.expectedRevisions.map(ExpectedSheetRevision::sheetId).toSet() != touchedSheetIds.toSet()) {
-            throw WorkbookApplicationException(WorkbookApplicationError.INVALID_CELL_PATCH)
-        }
+        validateCellPatch(command)
         val sheetsById = command.cells.map(SheetCellWrite::sheetId).distinct().associateWith { sheetId -> loadSheet(sheetId) }
         command.cells.forEach { write ->
             val sheet = sheetsById.getValue(write.sheetId)
@@ -436,6 +417,29 @@ class DefaultWorkbookApplication(
             transform(workbook, current)
         }
         return updated.documents.getValue(id)
+    }
+}
+
+private fun validateCellPatch(command: CellPatchCommand) {
+    if (command.cells.isEmpty()) throw WorkbookApplicationException(WorkbookApplicationError.EMPTY_CELL_PATCH)
+    if (command.cells.any { write ->
+            write.sheetId.toUuidBytesOrNull() == null ||
+                write.rowId.toUuidBytesOrNull() == null ||
+                write.columnId.toUuidBytesOrNull() == null
+        }
+    ) throw WorkbookApplicationException(WorkbookApplicationError.INVALID_CELL_PATCH)
+    if (command.expectedRevisions.any { it.sheetId.toUuidBytesOrNull() == null || it.revision < 0 }) {
+        throw WorkbookApplicationException(WorkbookApplicationError.INVALID_CELL_PATCH)
+    }
+    if (command.cells.map { Triple(it.sheetId, it.rowId, it.columnId) }.distinct().size != command.cells.size) {
+        throw WorkbookApplicationException(WorkbookApplicationError.DUPLICATE_CELL_WRITE)
+    }
+    if (command.expectedRevisions.map(ExpectedSheetRevision::sheetId).distinct().size != command.expectedRevisions.size) {
+        throw WorkbookApplicationException(WorkbookApplicationError.DUPLICATE_SHEET_REVISION)
+    }
+    val touchedSheetIds = command.cells.map(SheetCellWrite::sheetId).distinct()
+    if (command.expectedRevisions.map(ExpectedSheetRevision::sheetId).toSet() != touchedSheetIds.toSet()) {
+        throw WorkbookApplicationException(WorkbookApplicationError.INVALID_CELL_PATCH)
     }
 }
 

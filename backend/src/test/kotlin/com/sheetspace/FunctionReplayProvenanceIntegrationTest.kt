@@ -188,12 +188,7 @@ class FunctionReplayProvenanceIntegrationTest {
             }
             val snapshot = WorkbookReadTransportAdapter.bundle(app.loadWorkbookBundle())
             val shadows = DriverManager.getConnection(store.jdbcUrl).use { SqliteReplayBindingProvenance(it).all() }
-            fun history(): Pair<Int, Int> = DriverManager.getConnection(store.jdbcUrl).use { connection ->
-                val applied = connection.createStatement().use { statement -> statement.executeQuery("SELECT applied FROM lifecycle_transitions").use { result -> result.next(); result.getInt(1) } }
-                val receipts = connection.createStatement().use { statement -> statement.executeQuery("SELECT count(*) FROM lifecycle_receipts").use { result -> result.next(); result.getInt(1) } }
-                applied to receipts
-            }
-            val initialHistory = history()
+            val initialHistory = replayHistory(store)
             val redo = LifecycleReplayRequest(UUID.randomUUID().toString(), "redo")
             DriverManager.getConnection(store.jdbcUrl).use { connection ->
                 connection.createStatement().use { it.execute("CREATE TRIGGER fail_replay_receipt BEFORE INSERT ON lifecycle_receipts BEGIN SELECT RAISE(ABORT, 'injected'); END") }
@@ -201,7 +196,7 @@ class FunctionReplayProvenanceIntegrationTest {
             assertFailsWith<Exception> { app.replayLifecycle(transition.transitionId, redo) }
             assertEquals(snapshot, WorkbookReadTransportAdapter.bundle(app.loadWorkbookBundle()))
             assertEquals(shadows, DriverManager.getConnection(store.jdbcUrl).use { SqliteReplayBindingProvenance(it).all() })
-            assertEquals(initialHistory, history())
+            assertEquals(initialHistory, replayHistory(store))
             DriverManager.getConnection(store.jdbcUrl).use { connection ->
                 connection.createStatement().use { it.execute("DROP TRIGGER fail_replay_receipt") }
             }
@@ -209,13 +204,13 @@ class FunctionReplayProvenanceIntegrationTest {
             val refreshed = DriverManager.getConnection(store.jdbcUrl).use { SqliteReplayBindingProvenance(it).list(transition.transitionId).single() }
             assertEquals(liveBinding, refreshed.binding)
             assertEquals(snapshot.documents.single { it.id == caller.id.value }, refreshed.caller)
-            assertEquals(1 to initialHistory.second + 1, history())
+            assertEquals(1 to initialHistory.second + 1, replayHistory(store))
             val afterRedo = WorkbookReadTransportAdapter.bundle(app.loadWorkbookBundle())
             assertTrue(afterRedo.documents.none { it.id == caller.id.value })
             assertTrue(app.replayLifecycle(transition.transitionId, redo).alreadyCommitted)
             assertEquals(afterRedo, WorkbookReadTransportAdapter.bundle(app.loadWorkbookBundle()))
             assertEquals(refreshed, DriverManager.getConnection(store.jdbcUrl).use { SqliteReplayBindingProvenance(it).list(transition.transitionId).single() })
-            assertEquals(1 to initialHistory.second + 1, history())
+            assertEquals(1 to initialHistory.second + 1, replayHistory(store))
             prependRow(store, target.id, RowId.generate())
             app.setFunction(app.loadWorkbookBundle(), declaration.copy(body = "=@Target!A[2]+1"), "f")
             val restored = app.replayLifecycle(transition.transitionId, LifecycleReplayRequest(UUID.randomUUID().toString(), "undo")).workbook.toLifecycleWorkbook()
@@ -223,6 +218,12 @@ class FunctionReplayProvenanceIntegrationTest {
             assertTrue(binding.contains(target.tabularContent.rows.first().value), binding)
             assertTrue(!binding.contains(editRow.value), binding)
         }
+    }
+
+    private fun replayHistory(store: SqliteWorkbookStore): Pair<Int, Int> = DriverManager.getConnection(store.jdbcUrl).use { connection ->
+        val applied = connection.createStatement().use { statement -> statement.executeQuery("SELECT applied FROM lifecycle_transitions").use { result -> result.next(); result.getInt(1) } }
+        val receipts = connection.createStatement().use { statement -> statement.executeQuery("SELECT count(*) FROM lifecycle_receipts").use { result -> result.next(); result.getInt(1) } }
+        applied to receipts
     }
 
     @Test

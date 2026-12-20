@@ -45,20 +45,37 @@ internal class SqliteReplayBindingProvenance(private val connection: Connection)
                 put(transition, ReplayBindingProvenance(documents.getValue(state.caller.id), definition.copy(bodyBindings = emptyMap()), definition.bodyBindings[state.caller.id]))
             }
         }
+        refreshTransitionCallers(current, removed, documents)
+    }
+
+    private fun refreshTransitionCallers(
+        current: WorkbookState,
+        removed: Set<SheetId>,
+        documents: Map<String, SheetDocumentResponse>,
+    ) {
         connection.createStatement().use { statement ->
             statement.executeQuery("SELECT transition_id, before_workbook, after_workbook FROM lifecycle_transitions").use { result ->
                 while (result.next()) {
                     val transition = result.getBytes(1).toUuidString()
                     val before = Json.decodeFromString<WorkbookBundleResponse>(result.getString(2)).documents.map { it.id }.toSet()
                     val after = Json.decodeFromString<WorkbookBundleResponse>(result.getString(3)).documents.map { it.id }.toSet()
-                    for (callerId in (before union after) - (before intersect after)) {
-                        if (SheetId(callerId) !in removed) continue
-                        val caller = documents.getValue(callerId)
-                        for (definition in current.functions.filter { it.identity.isNotEmpty() }) {
-                            put(transition, ReplayBindingProvenance(caller, definition.copy(bodyBindings = emptyMap()), definition.bodyBindings[callerId]))
-                        }
-                    }
+                    val callers = ((before union after) - (before intersect after)).filter { SheetId(it) in removed }
+                    saveRemovedBindings(transition, callers, documents, current.functions)
                 }
+            }
+        }
+    }
+
+    private fun saveRemovedBindings(
+        transition: String,
+        callerIds: List<String>,
+        documents: Map<String, SheetDocumentResponse>,
+        functions: List<CustomFunction>,
+    ) {
+        for (callerId in callerIds) {
+            val caller = documents.getValue(callerId)
+            for (definition in functions.filter { it.identity.isNotEmpty() }) {
+                put(transition, ReplayBindingProvenance(caller, definition.copy(bodyBindings = emptyMap()), definition.bodyBindings[caller.id]))
             }
         }
     }

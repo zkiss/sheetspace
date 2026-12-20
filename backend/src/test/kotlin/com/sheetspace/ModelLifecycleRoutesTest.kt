@@ -1,5 +1,6 @@
 package com.sheetspace
 
+import io.ktor.client.HttpClient
 import io.ktor.client.request.put
 import io.ktor.client.request.post
 import io.ktor.client.request.patch
@@ -208,24 +209,11 @@ class ModelLifecycleRoutesTest {
             testApplication {
                 application { module(DefaultWorkbookApplication(store)) }
 
-                val rejected = client.put("/api/sheets/${sheet.id.value}/model") { jsonBody("""{"modelId":"$LIFECYCLE_MODEL"}""") }
-                assertEquals(HttpStatusCode.BadRequest, rejected.status)
-                assertEquals(ErrorResponse("invalid-model-lifecycle"), rejected.decodeBody())
-                assertEquals(before, store.loadWorkbookBundle())
+                assertRejectedModelBinding(client, store, before, sheet, """{"modelId":"$LIFECYCLE_MODEL"}""")
 
-                val customAttachment = client.put("/api/sheets/${sheet.id.value}/model") {
-                    jsonBody("""{"modelId":"$LIFECYCLE_MODEL","modelColumnBindings":{"$LIFECYCLE_INPUT":"${sheet.tabularContent.columns[2].value}","$LIFECYCLE_OUTPUT":"${sheet.tabularContent.columns[1].value}"}}""")
-                }
-                assertEquals(HttpStatusCode.BadRequest, customAttachment.status)
-                assertEquals(ErrorResponse("invalid-model-lifecycle"), customAttachment.decodeBody())
-                assertEquals(before, store.loadWorkbookBundle())
+                assertRejectedModelBinding(client, store, before, sheet, """{"modelId":"$LIFECYCLE_MODEL","modelColumnBindings":{"$LIFECYCLE_INPUT":"${sheet.tabularContent.columns[2].value}","$LIFECYCLE_OUTPUT":"${sheet.tabularContent.columns[1].value}"}}""")
 
-                val partialAttachment = client.put("/api/sheets/${sheet.id.value}/model") {
-                    jsonBody("""{"modelId":"$LIFECYCLE_MODEL","modelColumnBindings":{"$LIFECYCLE_INPUT":"${sheet.tabularContent.columns[2].value}"}}""")
-                }
-                assertEquals(HttpStatusCode.BadRequest, partialAttachment.status)
-                assertEquals(ErrorResponse("invalid-model-lifecycle"), partialAttachment.decodeBody())
-                assertEquals(before, store.loadWorkbookBundle())
+                assertRejectedModelBinding(client, store, before, sheet, """{"modelId":"$LIFECYCLE_MODEL","modelColumnBindings":{"$LIFECYCLE_INPUT":"${sheet.tabularContent.columns[2].value}"}}""")
 
                 assertEquals(HttpStatusCode.OK, client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(before, bound)) }.status)
                 val saved = store.loadWorkbookBundle()
@@ -236,26 +224,11 @@ class ModelLifecycleRoutesTest {
                 assertEquals(HttpStatusCode.OK, idempotent.status)
                 assertEquals(saved, store.loadWorkbookBundle())
 
-                val customRebinding = client.put("/api/sheets/${sheet.id.value}/model") {
-                    jsonBody("""{"modelId":"$LIFECYCLE_MODEL","modelColumnBindings":{"$LIFECYCLE_INPUT":"${savedSheet.tabularContent.columns[1].value}","$LIFECYCLE_OUTPUT":"${savedSheet.tabularContent.columns[0].value}"}}""")
-                }
-                assertEquals(HttpStatusCode.BadRequest, customRebinding.status)
-                assertEquals(ErrorResponse("invalid-model-lifecycle"), customRebinding.decodeBody())
-                assertEquals(saved, store.loadWorkbookBundle())
+                assertRejectedModelBinding(client, store, saved, sheet, """{"modelId":"$LIFECYCLE_MODEL","modelColumnBindings":{"$LIFECYCLE_INPUT":"${savedSheet.tabularContent.columns[1].value}","$LIFECYCLE_OUTPUT":"${savedSheet.tabularContent.columns[0].value}"}}""")
 
-                val clearedCalculatedBinding = client.put("/api/sheets/${sheet.id.value}/model") {
-                    jsonBody("""{"modelId":"$LIFECYCLE_MODEL","modelColumnBindings":{"$LIFECYCLE_INPUT":"${savedSheet.tabularContent.columns[1].value}"}}""")
-                }
-                assertEquals(HttpStatusCode.BadRequest, clearedCalculatedBinding.status)
-                assertEquals(ErrorResponse("invalid-model-lifecycle"), clearedCalculatedBinding.decodeBody())
-                assertEquals(saved, store.loadWorkbookBundle())
+                assertRejectedModelBinding(client, store, saved, sheet, """{"modelId":"$LIFECYCLE_MODEL","modelColumnBindings":{"$LIFECYCLE_INPUT":"${savedSheet.tabularContent.columns[1].value}"}}""")
 
-                val emptiedBindings = client.put("/api/sheets/${sheet.id.value}/model") {
-                    jsonBody("""{"modelId":"$LIFECYCLE_MODEL","modelColumnBindings":{}}""")
-                }
-                assertEquals(HttpStatusCode.BadRequest, emptiedBindings.status)
-                assertEquals(ErrorResponse("invalid-model-lifecycle"), emptiedBindings.decodeBody())
-                assertEquals(saved, store.loadWorkbookBundle())
+                assertRejectedModelBinding(client, store, saved, sheet, """{"modelId":"$LIFECYCLE_MODEL","modelColumnBindings":{}}""")
 
                 assertEquals(HttpStatusCode.OK, client.put("/api/sheets/${sheet.id.value}/model") { jsonBody("""{"modelId":null}""") }.status)
                 val unbound = store.loadWorkbookBundle().documents.getValue(sheet.id)
@@ -272,12 +245,22 @@ class ModelLifecycleRoutesTest {
                 }
                 store.saveWorkbook(zeroRow)
                 val zeroRowSheet = zeroRow.sheetsInOrder.first()
-                val zeroRowRejected = client.put("/api/sheets/${zeroRowSheet.id.value}/model") { jsonBody("""{"modelId":"$LIFECYCLE_MODEL"}""") }
-                assertEquals(HttpStatusCode.BadRequest, zeroRowRejected.status)
-                assertEquals(ErrorResponse("invalid-model-lifecycle"), zeroRowRejected.decodeBody())
-                assertEquals(zeroRow, store.loadWorkbookBundle())
+                assertRejectedModelBinding(client, store, zeroRow, zeroRowSheet, """{"modelId":"$LIFECYCLE_MODEL"}""")
             }
         }
+    }
+
+    private suspend fun assertRejectedModelBinding(
+        client: HttpClient,
+        store: SqliteWorkbookStore,
+        expected: WorkbookState,
+        sheet: SheetDocument,
+        body: String,
+    ) {
+        val response = client.put("/api/sheets/${sheet.id.value}/model") { jsonBody(body) }
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals(ErrorResponse("invalid-model-lifecycle"), response.decodeBody())
+        assertEquals(expected, store.loadWorkbookBundle())
     }
 
     @Test

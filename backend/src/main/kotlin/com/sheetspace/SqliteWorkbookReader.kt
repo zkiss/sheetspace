@@ -67,7 +67,36 @@ internal class SqliteWorkbookReader(
     }
 
     fun loadSheet(sheetId: SheetId): SheetDocument? {
-        val document = connection.prepareStatement(
+        val document = loadSheetRecord(sheetId) ?: return null
+        return SheetDocument(
+            id = document.id,
+            name = document.name,
+            revision = document.revision,
+            frame = document.frame,
+            modelId = document.modelId,
+            modelFormulaBindings = document.modelFormulaBindings,
+            columnNames = document.columnNames,
+            sorting = document.sorting,
+            modelColumnBindings = loadModelColumnBindings(sheetId),
+            presentation = SheetPresentation(
+                rowHeights = loadSizes(sheetId, "row_presentation", "row_id", "height"),
+                columnWidths = loadSizes(sheetId, "column_presentation", "column_id", "width"),
+                formatOverrides = SheetFormatOverrides(
+                    rows = loadFormats(sheetId, "row_format_presentation", "row_id", true),
+                    columns = loadFormats(sheetId, "column_format_presentation", "column_id", true),
+                    cells = loadFormats(sheetId, "cell_format_presentation", "cell_key", false),
+                ),
+            ),
+            content = TabularContent(
+                rows = loadRows(sheetId),
+                columns = loadColumns(sheetId),
+                cellContents = loadCells(sheetId),
+            ),
+        )
+    }
+
+    private fun loadSheetRecord(sheetId: SheetId): SheetRecord? {
+        return connection.prepareStatement(
             """
             SELECT d.id, d.name, d.revision, d.model_id, d.model_formula_bindings, d.column_names, d.sorting,
                    f.position_x, f.position_y, f.frame_width, f.frame_height, f.visual_scale, f.z_index
@@ -103,31 +132,6 @@ internal class SqliteWorkbookReader(
                 )
             }
         }
-        return SheetDocument(
-            id = document.id,
-            name = document.name,
-            revision = document.revision,
-            frame = document.frame,
-            modelId = document.modelId,
-            modelFormulaBindings = document.modelFormulaBindings,
-            columnNames = document.columnNames,
-            sorting = document.sorting,
-            modelColumnBindings = loadModelColumnBindings(sheetId),
-            presentation = SheetPresentation(
-                rowHeights = loadSizes(sheetId, "row_presentation", "row_id", "height"),
-                columnWidths = loadSizes(sheetId, "column_presentation", "column_id", "width"),
-                formatOverrides = SheetFormatOverrides(
-                    rows = loadFormats(sheetId, "row_format_presentation", "row_id", true),
-                    columns = loadFormats(sheetId, "column_format_presentation", "column_id", true),
-                    cells = loadFormats(sheetId, "cell_format_presentation", "cell_key", false),
-                ),
-            ),
-            content = TabularContent(
-                rows = loadRows(sheetId),
-                columns = loadColumns(sheetId),
-                cellContents = loadCells(sheetId),
-            ),
-        )
     }
 
     fun loadSheetRevision(sheetId: SheetId): Long? =

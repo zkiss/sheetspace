@@ -1,5 +1,6 @@
 package com.sheetspace
 
+import java.nio.file.Path
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
@@ -47,16 +48,20 @@ class CustomFunctionRoundtripTest {
             val updated = definitions.map { it.copy(body = it.body + " edited") }
             for (replacement in listOf(true, false)) {
                 for (expected in listOf(definitions, updated, emptyList())) {
-                    SqliteWorkbookStore(path).use { store ->
-                        if (replacement) store.saveWorkbook(store.loadWorkbookBundle().copy(functions = expected))
-                        else store.updateWorkbook { it.copy(functions = expected) }
-                    }
-                    SqliteWorkbookStore(path).use { assertEquals(expected, it.loadWorkbookBundle().functions) }
+                    writeAndVerifyFunctions(path, expected, replacement)
                 }
             }
         } finally {
             deleteSqliteArtifacts(path)
         }
+    }
+
+    private fun writeAndVerifyFunctions(path: Path, expected: List<CustomFunction>, replacement: Boolean) {
+        SqliteWorkbookStore(path).use { store ->
+            if (replacement) store.saveWorkbook(store.loadWorkbookBundle().copy(functions = expected))
+            else store.updateWorkbook { it.copy(functions = expected) }
+        }
+        SqliteWorkbookStore(path).use { assertEquals(expected, it.loadWorkbookBundle().functions) }
     }
 
     @Test
