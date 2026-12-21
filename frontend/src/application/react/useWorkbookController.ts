@@ -9,7 +9,7 @@ import { useRecordReplay } from './useRecordReplay'; import { entryModel } from 
 import { useRecordDeletion } from './useRecordDeletion'; import { submitRecordDeletion } from './submitRecordDeletion';
 import { modelTransitionRejection } from './modelTransitionRejection'; import { useMissingEntrySessions } from './useMissingEntrySessions';
 import { useContentHistoryFeedback } from './useContentHistoryFeedback'; import { useLifecycleSettlement } from './useLifecycleSettlement';
-import { useMixedHistory } from './useMixedHistory'; import { extractionCommand } from './extractionCommand';
+import { recordActionHistory, type WorkbookOperationInput } from './recordActionHistory'; import { useMixedHistory } from './useMixedHistory'; import { extractionCommand } from './extractionCommand';
 import { cellIdentityAt } from '@workbook/core/cellIdentity';
 import { createEmptyWorkbook, validateSheetName } from '@workbook/mutations/operations';
 import { gatherAxis, shiftAxis } from '@workbook/mutations/reorderAxis';
@@ -148,7 +148,6 @@ export function useWorkbookController({
     appliedCalculation.current = pendingCalculation;
   }, [calculated, pendingCalculation]);
   const formulaResults = calculated.results;
-  type WorkbookOperationInput = WorkbookOperation extends infer Operation ? Operation extends unknown ? Omit<Operation, 'operationId'> : never : never;
   function applyResult(result: WorkbookOperationResult): AppliedWorkbookOperation | undefined {
     if (!result.ok) return undefined;
     setWorkbook(result.value.nextWorkbook, result.value.calculationImpact);
@@ -173,13 +172,8 @@ export function useWorkbookController({
     if (result.ok) setMutationFailure(undefined);
     if (applied?.changed) {
       savedAutosave.enqueue(operation.operationId, applied.persistence);
-      if (recordContentHistory && operation.kind === 'write-cells' && applied.persistence?.kind === 'write-cells') {
+      if (recordContentHistory && recordActionHistory(contentHistory, operation, applied)) {
         mixedHistory.clearFeedback();
-        contentHistory.record(applied.persistence.writes, applied.affected);
-        setHistoryRevision((revision) => revision + 1);
-      } else if (recordContentHistory && applied.persistence?.kind === 'write-number-formats' && applied.inverse?.kind === 'write-number-formats') {
-        mixedHistory.clearFeedback();
-        contentHistory.recordFormatting({ sheetId: applied.persistence.sheetId, before: applied.inverse.writes, after: applied.persistence.writes });
         setHistoryRevision((revision) => revision + 1);
       }
     }
