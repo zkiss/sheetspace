@@ -38,7 +38,7 @@ export type SheetDocumentResponse = {
   revision: number;
   name: string;
   frame: {
-    position: WorkspacePosition;
+    position: Partial<WorkspacePosition>;
     size?: Partial<SheetFrameSize>;
     visualScale: number;
     zIndex: number;
@@ -495,7 +495,7 @@ export function decodeSheetDocument(document: SheetDocumentResponse): SheetDocum
     name: document.name,
     revision: document.revision,
     frame: {
-      position: { ...document.frame.position },
+      position: { x: document.frame.position.x ?? 0, y: document.frame.position.y ?? 0 },
       size: {
         width: document.frame.size?.width ?? DEFAULT_SHEET_FRAME_SIZE.width,
         height: document.frame.size?.height ?? DEFAULT_SHEET_FRAME_SIZE.height,

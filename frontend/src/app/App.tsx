@@ -8,6 +8,7 @@ import {
   type PresentationSnapshot,
 } from './sheetDialogContracts';
 import { CreateSheetDialog, RenameSheetDialog } from './SheetDialogs';
+import { LoadDemoWorkbookDialog } from './LoadDemoWorkbookDialog';
 import { DataModelDialog } from './DataModelDialog';
 import { FunctionDialog } from './FunctionDialog';
 import { StartupErrorScreen, StartupLoadingScreen } from './StartupScreen';
@@ -26,6 +27,8 @@ export function App({ apiClient, initialWorkbook }: AppProps = {}) {
   const presentation = useRef<PresentationSnapshot>({ canvas: true, generation: 0 });
   const handlePresentationChange = useCallback((snapshot: PresentationSnapshot) => { presentation.current = snapshot; }, []);
   const [pendingRename, setPendingRename] = useState<PendingSheetRename | null>(null);
+  const [demoOpen, setDemoOpen] = useState(false);
+  const [workspaceVersion, setWorkspaceVersion] = useState(0);
   const [functionsOpen, setFunctionsOpen] = useState(false);
   const [dataModelsOpen, setDataModelsOpen] = useState(false);
   const [dataModelEditId, setDataModelEditId] = useState<string | undefined>(undefined);
@@ -142,6 +145,11 @@ export function App({ apiClient, initialWorkbook }: AppProps = {}) {
     setError('');
   }
 
+  function closeDemoDialog() {
+    setDemoOpen(false);
+    queueMicrotask(() => document.getElementById('command-palette-button')?.focus());
+  }
+
   if (startupLoad.status === 'loading') {
     return <StartupLoadingScreen />;
   }
@@ -152,7 +160,7 @@ export function App({ apiClient, initialWorkbook }: AppProps = {}) {
 
   return (
     <main className="workspace-shell">
-      <Workspace
+      <Workspace key={workspaceVersion}
         activeCell={activeCell}
         entrySessions={entrySessions}
         onActivateSheet={activateSheet}
@@ -166,7 +174,7 @@ export function App({ apiClient, initialWorkbook }: AppProps = {}) {
         creatingFrames={creatingFrames}
         editingCell={editingCell}
         formulaResults={formulaResults}
-        sheetDialogOpen={Boolean(pendingCreation || pendingRename || dataModelsOpen || functionsOpen)}
+        sheetDialogOpen={Boolean(pendingCreation || pendingRename || dataModelsOpen || functionsOpen || demoOpen)}
         keyboardFocusRequest={keyboardFocusRequest}
         onKeyboardFocusRequestConsumed={acknowledgeKeyboardFocusRequest}
         onKeyboardFocusRequestCancelled={cancelKeyboardFocusRequest}
@@ -182,6 +190,7 @@ export function App({ apiClient, initialWorkbook }: AppProps = {}) {
         onNavigateCell={navigateCell}
         onNavigateKeyboardCell={navigateKeyboardCell}
         onOpenFunctions={() => setFunctionsOpen(true)}
+        onLoadDemoWorkbook={() => setDemoOpen(true)}
         onOpenDataModels={(modelId, propertyId, onClose) => { dataModelCloseFocus.current = onClose; setDataModelEditId(modelId); setDataModelPropertyId(propertyId); setDataModelsOpen(true); }}
         onOpenRenameDialog={openRenameDialog}
         onPresentationChange={handlePresentationChange}
@@ -209,6 +218,8 @@ export function App({ apiClient, initialWorkbook }: AppProps = {}) {
         'pending-sheet-creation': 'Wait for sheet creation to finish.',
         'blocked-persistence-prerequisite': 'Retry earlier failed saves first.',
         'sorting-history-too-large': 'This change is too large to undo.',
+        'stale-history': 'The workbook has changed since this step. Undo or redo would overwrite those changes.',
+        'history-save-failed': 'Could not confirm the undo or redo. Retry failed saves if available.',
       })[mutationFailure]} Your change was not applied.</p> : null}
       {recordReplay.error ? <p className="form-error" role="alert">Undo or redo could not be completed: {recordReplay.error}</p> : null}
       {recordReplay.unresolved ? <div role="status">The previous undo or redo needs confirmation before another history action.
@@ -222,6 +233,11 @@ export function App({ apiClient, initialWorkbook }: AppProps = {}) {
         </> : null}
       </div> : null}
 
+      {demoOpen ? <LoadDemoWorkbookDialog load={(onLoaded) => commands.loadDemoWorkbook(onLoaded)} onCancel={closeDemoDialog} onLoaded={() => {
+        cancelActiveEdit(); clearSelection();
+        setWorkspaceVersion((version) => version + 1);
+        closeDemoDialog();
+      }} /> : null}
       {functionsOpen ? <FunctionDialog workbook={workbook} functions={workbook.functions ?? []} saveStatus={saveStatus} hasPendingSaves={hasPendingSaves} onClose={() => { setFunctionsOpen(false); queueMicrotask(() => document.getElementById('functions-button')?.focus()); }} onRetry={commands.retryFailedSaves} onSave={async (draft, previousName) => { const submission = commands.setFunction(draft, previousName); return submission.result.ok ? submission.completion : submission.result; }} onDelete={async (name) => { const submission = commands.deleteFunction(name); return submission.result.ok ? submission.completion : submission.result; }} /> : null}
       {dataModelsOpen ? (
         <DataModelDialog

@@ -9,18 +9,22 @@ type Candidate = { ok: true; value: Workbook; changed: boolean } | { ok: false; 
 type Submission = { result: Candidate | import('./workbookControllerTypes').TransitionFailure; completion: Promise<Candidate | import('./workbookControllerTypes').TransitionFailure> };
 
 export function createSortingHistory(options: {
-  submit: (transform: (source: Workbook) => Candidate, success: (before: Workbook, after: Workbook) => void) => Submission;
+  submit: (transform: (source: Workbook) => Candidate, success: (before: Workbook, after: Workbook) => void, replay?: { transitionId: string; direction: 'undo' | 'redo' }) => Submission;
   history: ContentHistory;
   calculation: FormulaCalculation;
   publish: () => void;
+  reportReplayFailure: (failure: 'stale-history' | 'history-save-failed' | undefined) => void;
 }) {
   function replay(transaction: ContentTransaction, direction: 'undo' | 'redo') {
     if (!transaction.snapshots) return;
     const { before, after } = transaction.snapshots;
     const expected = direction === 'undo' ? after : before;
     const target = direction === 'undo' ? before : after;
-    options.submit((current) => {
-      const delta = replayDelta(semantic(current), semantic(expected), semantic(target), current, target);
+    const replay = transaction.transitionId ? { transitionId: transaction.transitionId, direction } : undefined;
+    options.reportReplayFailure(undefined);
+    const submission = options.submit((current) => {
+      const delta = replay ? replayMembership(current, expected, target)
+        : replayDelta(semantic(current), semantic(expected), semantic(target), current, target);
       if (!delta.ok) return { ok: false, reason: 'stale-history' };
       const next = delta.value as Workbook;
       next.manifest.revision = current.manifest.revision;
@@ -28,7 +32,10 @@ export function createSortingHistory(options: {
       return { ok: true, value: next, changed: true };
     }, () => {
       if (options.history.commitGuarded(direction, transaction.identity)) options.publish();
-    });
+    }, replay);
+    void submission.completion.then((result) => {
+      if (!result.ok) options.reportReplayFailure(result.reason === 'stale-history' ? 'stale-history' : 'history-save-failed');
+    }, () => options.reportReplayFailure('history-save-failed'));
   }
   function configure(sheetId: string, criteria: readonly SortCriterion[]): SortingSubmission {
     const submission = options.submit((source) => {
@@ -44,4 +51,16 @@ export function createSortingHistory(options: {
     return submission as { result: SortingResult; completion: Promise<SortingResult> };
   }
   return { replay, configure };
+}
+
+function replayMembership(current: Workbook, expected: Workbook, target: Workbook) {
+  const expectedProjection = semantic({ ...expected, functions: current.functions });
+  for (const [id, sheet] of Object.entries(expectedProjection.documents)) {
+    const live = current.documents[id];
+    if (!target.documents[id] && live) {
+      sheet.frame = { ...sheet.frame, position: live.frame.position, size: live.frame.size };
+    }
+  }
+  const destination = { ...target, functions: current.functions };
+  return replayDelta(semantic(current), expectedProjection, semantic(destination), current, destination);
 }

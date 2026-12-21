@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { formulaDiagnostic } from './formulaValue';
+import { FormulaCalculation } from './formulaCalculation';
+import { commitStoredCellContent } from '@workbook/mutations/operations';
+import { prepareUserFormula } from '@workbook/formula/formulaPreparation';
 import { calculationProjection } from '@workbook/read/calculationProjection';
 import { evaluateFormulaCells } from '@calculation/formulaEvaluator';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
@@ -77,6 +80,21 @@ describe('conditional aggregate formula functions', () => {
     expect(results.F3).toMatchObject({ kind: 'number', value: 0 });
     expect(results.F4).toMatchObject({ kind: 'number', value: 40 });
     expect(results.F5).toMatchObject({ kind: 'number', value: 0 });
+  });
+
+  it('checks positional SUMIF ranges against their resolved shape', () => {
+    const sheet = sheetDocument({
+      id: 'inputs', name: 'Inputs', rowCount: 3, columnCount: 3,
+      cells: { A1: 'Design', A2: 'Print', A3: 'Design', B1: '60', B2: '15', B3: '40' },
+    });
+    const initial = workbookWithSheets([sheet]);
+    const equal = prepareUserFormula('=SUMIF((@A[#1]:A), "Design", @B[#1]:B)', initial, sheet.id);
+    const unequal = prepareUserFormula('=SUMIF(@A[#1]:A, "Design", @B[#2]:B)', initial, sheet.id);
+    const workbook = commitStoredCellContent(commitStoredCellContent(initial, sheet.id, 'C1', equal), sheet.id, 'C2', unequal);
+    const results = new FormulaCalculation().updateStored(calculationProjection(workbook), workbook, { kind: 'structure' }).inputs;
+
+    expect(results.C1, JSON.stringify(formulaDiagnostic(results.C1))).toMatchObject({ kind: 'number', value: 100 });
+    expect(formulaDiagnostic(results.C2)?.message).toBe('SUMIF criteria shape 3x1 does not match sum shape 2x1.');
   });
 
   it('validates arity, reference positions, criteria, and shapes before value evaluation', () => {

@@ -10,6 +10,7 @@ import type { Workspace } from '@app/Workspace';
 export function formattingCommands(): WorkbookCommands {
   return {
     confirmRecordDeletion: vi.fn(), setFunction: vi.fn(), deleteFunction: vi.fn(),
+    loadDemoWorkbook: vi.fn(),
     currentWorkbook: () => workbookWithSheets([]),
     configureSorting: vi.fn(),
     gatherAxis: vi.fn(), shiftAxis: vi.fn(),

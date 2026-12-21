@@ -20,6 +20,7 @@ export type LifecyclePublication = (before: Workbook, after: Workbook, phase: 'o
 
 export type WorkbookCommands = {
   currentWorkbook: () => Workbook;
+  loadDemoWorkbook: (onLoaded: () => void) => DemoWorkbookSubmission;
   setFunction: (declaration: import('@application/core/functionCommands').FunctionDeclaration, previousName?: string) => FunctionSubmission;
   deleteFunction: (name: string) => FunctionSubmission;
   configureSorting: (sheetId: string, criteria: readonly import('@workbook/core/model').SortCriterion[]) => SortingSubmission;
@@ -80,6 +81,7 @@ export type ExtractionReplayFailure = Extract<import('@application/core/extracti
 export type ModelCommandResult = ModelMutationResult | { ok: false; reason: 'pending-axis-creation' | 'pending-sheet-creation' | 'pending-model-transition' | 'blocked-persistence-prerequisite' | 'persistence-failed' | 'sorting-history-too-large' };
 export type DataModelCommandSubmission = Readonly<{ result: ModelCommandResult; completion: Promise<ModelCommandResult> }>;
 export type TransitionFailure = Exclude<ModelCommandResult, ModelMutationResult>;
+export type DemoWorkbookSubmission = Readonly<{ completion: Promise<{ ok: true; value: Workbook } | TransitionFailure> }>;
 export type RenameColumnResult = ReturnType<typeof renameColumn> | TransitionFailure;
 export type RenameColumnSubmission = Readonly<{ result: RenameColumnResult; completion: Promise<RenameColumnResult> }>;
 
@@ -108,7 +110,7 @@ export type WorkbookController = {
   orderReplayFailure: 'pending-model-transition' | 'pending-axis-creation' | 'order-conflict' | undefined;
   recordReplay: Readonly<{ pending: boolean; unresolved: boolean; error?: string }>;
   recordDeletion: Readonly<{ pending: boolean; unresolved: boolean; error?: string }>;
-  mutationFailure: 'pending-model-transition' | 'pending-axis-creation' | 'pending-sheet-creation' | 'blocked-persistence-prerequisite' | 'sorting-history-too-large' | undefined;
+  mutationFailure: 'pending-model-transition' | 'pending-axis-creation' | 'pending-sheet-creation' | 'blocked-persistence-prerequisite' | 'sorting-history-too-large' | 'stale-history' | 'history-save-failed' | undefined;
   formulaResults: FormulaEvaluationSnapshot;
   retryStartupLoad: () => void;
   creatingFrames: CreatingSheetFrame[];
