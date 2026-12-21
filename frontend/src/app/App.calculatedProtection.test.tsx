@@ -60,3 +60,12 @@ describe('App calculated-cell protection', () => {
     expect(apiClient.writeCells).not.toHaveBeenCalled();
   });
 });
+
+it('clears a saved manual cell with Delete', () => {
+  const apiClient = autosaveClient();
+  render(<App initialWorkbook={calculatedSheetWorkbook()} apiClient={apiClient} />);
+  fireEvent.click(gridCell('B1'));
+  fireEvent.keyDown(gridCell('B1'), { key: 'Delete' });
+  expect(gridCell('B1')).not.toHaveTextContent('3');
+  expect(apiClient.writeCells).toHaveBeenCalled();
+});

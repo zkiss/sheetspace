@@ -95,3 +95,19 @@ it('assigns cross-sheet grid context actions to the clicked cell and axes', () =
   fireEvent.click(within(screen.getByRole('menu', { name: 'Second column menu' })).getByRole('menuitem', { name: 'Sort by this column…' }));
   expect(within(screen.getByRole('dialog', { name: 'Sort Second' })).getByLabelText('Column 1')).toHaveValue(second.content.columns[1]);
 });
+
+it('resetting a cell reveals its row formatting without removing its other overrides', () => {
+  const sheet = smallSheetDocument({ id: 'fallback', name: 'Fallback', cells: { A1: 'value' } });
+  const cellId = cellIdentityKey({ rowId: sheet.content.rows[0]!, columnId: sheet.content.columns[0]! });
+  const styled = { ...sheet, presentation: { ...sheet.presentation, formatOverrides: {
+    rows: { [sheet.content.rows[0]!]: { fontWeight: 'bold' as const } }, columns: {},
+    cells: { [cellId]: { fontWeight: 'normal' as const, textColor: '#ff0000' as const } },
+  } } };
+  render(<App initialWorkbook={workbookWithSheets([styled])} />);
+  const cell = screen.getByRole('cell', { name: 'Fallback A1 cell' });
+  expect(cell).not.toHaveStyle({ 'font-weight': '700' });
+  fireEvent.contextMenu(cell);
+  fireEvent.click(within(screen.getByRole('menu', { name: 'Fallback cell menu' })).getByRole('menuitem', { name: 'Reset bold' }));
+  expect(cell).toHaveStyle({ 'font-weight': '700', color: '#ff0000' });
+  expect(cell).toHaveTextContent('value');
+});

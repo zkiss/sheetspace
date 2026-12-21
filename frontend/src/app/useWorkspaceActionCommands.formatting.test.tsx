@@ -59,3 +59,26 @@ it('keeps the precision panel open and explains rejected non-integer input', () 
   expect(write).not.toHaveBeenCalled();
   expect(props.closePalette).not.toHaveBeenCalled();
 });
+
+it('exposes Reset and move commands in the palette without the removed formatting and clear commands', () => {
+  const { hook } = rowFormat();
+  const items = hook.result.current.commands;
+  expect(items.filter(({ label }) => label.startsWith('Reset ')).map(({ label }) => label)).toEqual(expect.arrayContaining([
+    'Reset number format', 'Reset bold', 'Reset horizontal alignment', 'Reset text colour', 'Reset fill colour',
+  ]));
+  expect(items.map(({ id }) => id)).toEqual(expect.arrayContaining(['move-row-up', 'move-row-down', 'move-column-left', 'move-column-right']));
+  expect(items.map(({ label }) => label)).not.toEqual(expect.arrayContaining(['Format selection', 'Clear cell contents']));
+});
+
+it('routes a grid reset to the clicked sheet rather than the selected sheet, and ignores a deleted sheet', () => {
+  const { hook, props, sheet, write } = rowFormat();
+  const other = { ...sheet, id: 'other' };
+  props.commands.currentWorkbook = () => ({ documents: { [sheet.id]: sheet, [other.id]: other } }) as ReturnType<typeof props.commands.currentWorkbook>;
+  hook.rerender();
+  const target = { kind: 'row' as const, axisId: other.content.rows[0]! };
+  act(() => hook.result.current.gridMenuFormattingReset('reset-fillColor', other, target)!.run());
+  expect(write).toHaveBeenCalledExactlyOnceWith(other.id, [{ scope: 'row', targetId: target.axisId, properties: { fillColor: null } }]);
+  props.commands.currentWorkbook = () => ({ documents: { [sheet.id]: sheet } }) as ReturnType<typeof props.commands.currentWorkbook>;
+  act(() => hook.result.current.gridMenuFormattingReset('reset-fillColor', other, target)!.run());
+  expect(write).toHaveBeenCalledOnce();
+});
