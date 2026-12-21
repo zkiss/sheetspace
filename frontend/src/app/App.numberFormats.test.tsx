@@ -40,7 +40,7 @@ describe('App number formatting workflow', () => {
       .toEqual({ kind: 'number', precision: 2 });
     expect(persisted.documents.inputs.presentation.formatOverrides?.cells).toEqual({});
 
-    await user.click(screen.getByRole('button', { name: 'Inherit number format' }));
+    await user.click(screen.getByRole('button', { name: 'Reset number format' }));
     await waitFor(() => expect(apiClient.writeNumberFormats).toHaveBeenCalledTimes(2));
     await user.click(screen.getByRole('button', { name: 'General number format' }));
     await waitFor(() => expect(apiClient.writeNumberFormats).toHaveBeenCalledTimes(3));

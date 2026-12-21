@@ -1,5 +1,5 @@
 import type { AffectedWorkbookEntities, CellPersistenceWrite } from './userActions';
-import type { Workbook } from '@workbook/core/model';
+import type { AppearanceWrite, Workbook } from '@workbook/core/model';
 import type { LocalRecordDelta } from './localRecordReplay';
 
 export const CONTENT_HISTORY_MAX_ENTRIES = 100;
@@ -8,13 +8,14 @@ export const EXTRACTION_HISTORY_MAX_BYTES = 16 * 1024 * 1024;
 
 export type ContentTransaction = {
   identity: number;
-  kind: 'cells' | 'extraction' | 'axis-order' | 'model-record' | 'semantic';
+  kind: 'cells' | 'extraction' | 'axis-order' | 'formatting' | 'model-record' | 'semantic';
   writes: readonly CellPersistenceWrite[];
   affected: AffectedWorkbookEntities;
   bytes: number;
   snapshots?: { before: Workbook; after: Workbook };
   transitionId?: string;
   order?: { sheetId: string; axis: 'row' | 'column'; before: readonly string[]; after: readonly string[] };
+  formatting?: { sheetId: string; before: readonly AppearanceWrite[]; after: readonly AppearanceWrite[] };
   record?: { sheetId: string; rowId: string; deletionId?: string };
   localRecord?: LocalRecordDelta;
 };
@@ -36,6 +37,7 @@ function cloneTransaction(transaction: ContentTransaction): ContentTransaction {
     ...(transaction.snapshots && { snapshots: structuredClone(transaction.snapshots) }),
     ...(transaction.transitionId && { transitionId: transaction.transitionId }),
     ...(transaction.order && { order: structuredClone(transaction.order) }),
+    ...(transaction.formatting && { formatting: structuredClone(transaction.formatting) }),
     ...(transaction.record && { record: { ...transaction.record } }),
     ...(transaction.localRecord && { localRecord: structuredClone(transaction.localRecord) }),
   };
@@ -128,6 +130,12 @@ export class ContentHistory {
     this.pushUndo(cloneTransaction({ identity: this.nextIdentity++, kind: 'axis-order', order, writes: [], affected: { sheetIds: [order.sheetId], cells: [] }, bytes }));
     return { ok: true } as const;
   }
+  recordFormatting(formatting: NonNullable<ContentTransaction['formatting']>) {
+    const bytes = new TextEncoder().encode(JSON.stringify(formatting)).byteLength + this.identityBytes();
+    if (bytes > CONTENT_HISTORY_MAX_BYTES) { this.clear(); return; }
+    this.clearRedo();
+    this.pushUndo(cloneTransaction({ identity: this.nextIdentity++, kind: 'formatting', formatting, writes: [], affected: { sheetIds: [formatting.sheetId], cells: [] }, bytes }));
+  }
   recordModelRecord(record: NonNullable<ContentTransaction['record']>, localRecord?: LocalRecordDelta) {
     const bytes = new TextEncoder().encode(JSON.stringify({ record, localRecord })).byteLength + this.identityBytes();
     if (bytes > CONTENT_HISTORY_MAX_BYTES) { this.clear(); return; }
@@ -151,7 +159,7 @@ export class ContentHistory {
   private pushRedo(transaction: ContentTransaction) { this.redoStack.push(transaction); this.redoBytes += transaction.bytes; }
   private trimUndo() {
     const bytesFor = (kind: ContentTransaction['kind']) => this.undoStack.reduce((sum, entry) => sum + (entry.kind === kind ? entry.bytes : 0), 0);
-    while (this.undoStack.length > 0 && (this.undoStack.length > CONTENT_HISTORY_MAX_ENTRIES || bytesFor('cells') + bytesFor('axis-order') + bytesFor('model-record') > CONTENT_HISTORY_MAX_BYTES || bytesFor('extraction') + bytesFor('semantic') > EXTRACTION_HISTORY_MAX_BYTES)) {
+    while (this.undoStack.length > 0 && (this.undoStack.length > CONTENT_HISTORY_MAX_ENTRIES || bytesFor('cells') + bytesFor('axis-order') + bytesFor('formatting') + bytesFor('model-record') > CONTENT_HISTORY_MAX_BYTES || bytesFor('extraction') + bytesFor('semantic') > EXTRACTION_HISTORY_MAX_BYTES)) {
       const evicted = this.undoStack.shift()!; this.undoBytes -= evicted.bytes;
     }
   }

@@ -7,12 +7,11 @@ import { MAX_SHEET_VISUAL_SCALE, MIN_SHEET_VISUAL_SCALE } from '@workbook/core/m
 import { AXIS_SIZE_LIMITS, DEFAULT_COLUMN_WIDTH, DEFAULT_ROW_HEIGHT } from '@workbook/core/axisSizePolicy';
 import { NUMBER_FORMAT_PRECISION_LIMITS } from '@workbook/core/numberFormat';
 import { materializeFormattingWrites } from '@workbook/read/formattingWrites';
-import { NumberFormatControls } from '@workspace/NumberFormatControls';
 import { ColourPicker } from '@workspace/ColourPicker';
 import { appearanceControlState } from '@workspace/formattingControlState';
 import { colourControlReadout } from '@workspace/colourControlReadout';
 import { SheetModelControls } from '@workspace/SheetModelControls';
-import { formattingActionWrites, numberFormatWithPrecision, type FormattingAction } from '@workspace/formattingActions';
+import { FORMAT_RESET_LABELS, FORMAT_RESET_PROPERTIES, formattingActionWrites, numberFormatWithPrecision, type FormattingAction } from '@workspace/formattingActions';
 import { formatControlState } from '@workspace/formattingControlState';
 import type { FormattingSelectionProjection } from '@workspace/useFormattingSelection';
 import type { useWorkspaceController } from '@workspace/useWorkspaceController';
@@ -28,10 +27,10 @@ import { extractionSelection } from './extractionSelection';
 import type { ExtractionRequest } from '@application/core/extractionPreparation';
 import { extractionFeedback } from './extractionFeedback';
 import { reorderSelection } from '@workbook/read/reorderSelection';
-import { selectedHeaderIds } from '@workspace/gridMenuCommands';
-import type { GridAxisMenuTarget } from '@workspace/workspaceContracts';
+import { gridMenuFormatResetWrites, selectedHeaderIds } from '@workspace/gridMenuCommands';
+import type { GridAxisMenuTarget, GridMenuTarget } from '@workspace/workspaceContracts';
 
-type Panel = { kind: 'format'; title: string } | { kind: 'colour'; title: string; property: 'textColor' | 'fillColor' } | { kind: 'model'; title: string; sheetId: string; initialAction?: 'unbind' }
+type Panel = { kind: 'colour'; title: string; property: 'textColor' | 'fillColor' } | { kind: 'model'; title: string; sheetId: string; initialAction?: 'unbind' }
   | { kind: 'rename-column'; title: string; target: RenameColumnTarget; initialName: string }
   | { kind: 'delete-property'; title: string; target: Extract<RenameColumnTarget, { kind: 'property' }>; selection: CellTarget; sheet: SheetDocument }
   | { kind: 'numbers'; title: string; fields: readonly CommandNumberField[]; apply: (values: number[]) => unknown };
@@ -39,7 +38,7 @@ type Panel = { kind: 'format'; title: string } | { kind: 'colour'; title: string
 export function useWorkspaceActionCommands({ commands, controller, sheet, workbook, activeCell, selection, formatting, referencesVisible,
   maximise, extraction, workspaceView,
   selectionSettlement, restoreSelection,
-  canUndo, canRedo, canRetryFailedSaves, navigation, closePalette, openPanel, onCreateSheet, onOpenDataModels, onOpenFunctions, onSortSheet, onRename, onDelete, onEdit, onClear,
+  canUndo, canRedo, canRetryFailedSaves, navigation, closePalette, openPanel, onCreateSheet, onOpenDataModels, onOpenFunctions, onSortSheet, onRename, onDelete, onEdit,
   onSelectAxis, onSelectAll, onRowDeleted, onColumnDeleted, onToggleReferences, onFeedback, onCopy, onCut, onPaste, onCancelCut, hasPendingCut, clipboardAccess = systemClipboard }: {
   commands: WorkbookCommands;
   selectionSettlement?: Pick<ReturnType<typeof import('@grid/useCellEditing').useCellEditing>, 'queuedSelection' | 'beginSelectionSettlement' | 'ownsSelectionSettlement' | 'cancelSelectionSettlement' | 'reconcileSelectionPublication'>;
@@ -56,7 +55,7 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
   onCreateSheet: () => void;
   onOpenDataModels?: (modelId?: string) => void; onRename: (sheet: SheetDocument) => void;
   onOpenFunctions?: () => void; onSortSheet?: (sheetId: string, preferredColumnId?: string) => void;
-  onDelete: (sheet: SheetDocument) => void; onEdit: (target: CellTarget) => void; onClear: (target: CellTarget) => void;
+  onDelete: (sheet: SheetDocument) => void; onEdit: (target: CellTarget) => void;
   onSelectAxis: (axis: 'rows' | 'columns', target: CellTarget) => void; onSelectAll: (sheet: SheetDocument) => void;
   onRowDeleted: (sheet: SheetDocument, target: CellTarget) => void;
   onColumnDeleted: (sheet: SheetDocument, target: CellTarget) => void;
@@ -235,7 +234,6 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
   add('edit-model', 'Edit bound model…', 'Data models', run(() => onOpenDataModels?.(sheet?.modelId), false), sheet?.modelId && onOpenDataModels ? undefined : 'The selected sheet has no bound model');
 
   add('edit-cell', 'Edit or inspect cell formula', 'Selection', run(() => activeCell && onEdit(activeCell), false), noCell, ['grid-cells']);
-  add('clear-cells', 'Clear cell contents', 'Selection', run(() => activeCell && onClear(activeCell)), noCell, ['grid-cells']);
   const selectedExtraction = sheet && extractionSelection(sheet, selection);
   const extractionUnavailable = !selectedExtraction ? 'Select saved cells, rows, or columns first'
     : sheet?.modelId || sheet?.modelColumnBindings || sheet?.modelFormulaBindings ? 'Extract from an unbound sheet instead'
@@ -332,13 +330,27 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
   for (const [value, label] of [['left', 'Align left'], ['center', 'Align center'], ['right', 'Align right'], ['general', 'Automatic alignment']] as const) {
     add(`align-${value}`, label, 'Formatting', format({ type: 'alignment', value }), noFormat, ['no-editing', 'formatting', 'grid-focus']);
   }
-  for (const [property, label] of [['numberFormat', 'Inherit number format'], ['fontWeight', 'Inherit bold setting'], ['horizontalAlignment', 'Inherit horizontal alignment'], ['textColor', 'Inherit text colour'], ['fillColor', 'Inherit fill colour']] as const) {
-    add(`inherit-${property}`, label, 'Formatting', run(() => formatting.descriptor.valid && commands.writeNumberFormats(formatting.descriptor.sheetId,
+  for (const property of FORMAT_RESET_PROPERTIES) {
+    add(`reset-${property}`, FORMAT_RESET_LABELS[property], 'Formatting', run(() => formatting.descriptor.valid && commands.writeNumberFormats(formatting.descriptor.sheetId,
       materializeFormattingWrites(formatting.descriptor, property, null))), noFormat, ['no-editing', 'formatting', 'grid-focus']);
+  }
+  function gridMenuFormattingReset(id: string, menuSheet: SheetDocument, target: GridMenuTarget) {
+    const property = FORMAT_RESET_PROPERTIES.find((property) => id === `reset-${property}`);
+    if (!property) return undefined;
+    return {
+      label: FORMAT_RESET_LABELS[property],
+      unavailable: undefined,
+      run: run(() => {
+        const current = commands.currentWorkbook().documents[menuSheet.id];
+        if (!current) return;
+        const selected = selectionSettlement ? selectionSettlement.queuedSelection() : selection;
+        const writes = gridMenuFormatResetWrites(current, selected, target, property);
+        if (writes.length) return commands.writeNumberFormats(current.id, writes);
+      }),
+    };
   }
   add('text-colour', 'Text colour…', 'Formatting', () => show({ kind: 'colour', title: 'Text colour', property: 'textColor' }), noFormat, ['no-editing', 'formatting']);
   add('fill-colour', 'Fill colour…', 'Formatting', () => show({ kind: 'colour', title: 'Fill colour', property: 'fillColor' }), noFormat, ['no-editing', 'formatting']);
-  add('format-selection', 'Format selection…', 'Formatting', () => show({ kind: 'format', title: 'Format selection' }), noFormat, ['no-editing', 'formatting']);
   const currentFormat = formatting.summary ? formatControlState(formatting.summary).format : null;
   add('precision', 'Number format precision…', 'Formatting', numbers('Number format precision', [
     { label: 'Decimal places', value: currentFormat && currentFormat.kind !== 'general' ? currentFormat.precision : 2, ...NUMBER_FORMAT_PRECISION_LIMITS, integer: true },
@@ -368,13 +380,8 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
         : materializeFormattingWrites(descriptor, 'fillColor', value === 'automatic' ? 'none' : value);
       run(() => commands.writeNumberFormats(descriptor.sheetId, writes))();
     };
-    content = <div className="number-format-controls"><ColourPicker key={panel.property} defaultOpen ariaLabel={panel.title} purpose={panel.property === 'textColor' ? 'text' : 'fill'} colour={readout.colour} customColours={formatting.customColours} disabled={false} status={readout.status} localOverrideState={state.localOverrideState} descriptionId="command-colour-state" defaultOptionLabel="No colour" onApply={writeColour} onApplyInherited={() => writeColour(null)} onApplyDefault={() => writeColour(panel.property === 'textColor' ? 'automatic' : 'none')} /><span id="command-colour-state">{panel.title} for the current selection</span></div>;
+    content = <div className="number-format-controls"><ColourPicker key={panel.property} defaultOpen ariaLabel={panel.title} purpose={panel.property === 'textColor' ? 'text' : 'fill'} colour={readout.colour} customColours={formatting.customColours} disabled={false} status={readout.status} localOverrideState={state.localOverrideState} descriptionId="command-colour-state" defaultOptionLabel="No colour" onApply={writeColour} onReset={() => writeColour(null)} onApplyDefault={() => writeColour(panel.property === 'textColor' ? 'automatic' : 'none')} /><span id="command-colour-state">{panel.title} for the current selection</span></div>;
   }
-  if (panel?.kind === 'format') content = <NumberFormatControls idPrefix="command-" projection={formatting} selection={selection} onWrite={(writes) => {
-    if (!formatting.descriptor.valid || !writes.length) return;
-    const message = failure(commands.writeNumberFormats(formatting.descriptor.sheetId, writes));
-    if (message) onFeedback(message);
-  }} />;
   if (panel?.kind === 'model') {
     const target = workbook.documents[panel.sheetId];
     if (target) content = <SheetModelControls key={`${target.id}:${panel.initialAction}`} models={Object.values(workbook.dataModels ?? {})} sheet={target} initialAction={panel.initialAction} onBind={commands.bindSheetToModel} onUnbind={commands.unbindSheetFromModel} onOpenDataModels={(id) => run(() => onOpenDataModels?.(id), false)()} />;
@@ -419,5 +426,5 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
     if (!message) { setPanel(null); closePalette(); }
     return message;
   }} />;
-  return { axisMenuDeletion, commands: actions.sort((left, right) => (left.group ?? '').localeCompare(right.group ?? '')), busy: clipboardBusy, preventClose: renameBusy, panel: panel ? { title: panel.title, content } : undefined, invalidateClipboardOperation, resetPanel: () => { invalidateClipboardOperation(); setPanel(null); } };
+  return { axisMenuDeletion, gridMenuFormattingReset, commands: actions.sort((left, right) => (left.group ?? '').localeCompare(right.group ?? '')), busy: clipboardBusy, preventClose: renameBusy, panel: panel ? { title: panel.title, content } : undefined, invalidateClipboardOperation, resetPanel: () => { invalidateClipboardOperation(); setPanel(null); } };
 }

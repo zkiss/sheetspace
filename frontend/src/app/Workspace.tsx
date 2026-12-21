@@ -1075,7 +1075,7 @@ export function Workspace({
     openPanel: () => { setPaletteChoices(null); setRowPickerOpen(false); setPaletteView((view) => view + 1); setCommandPaletteOpen(true); },
     onOpenDataModels, onOpenFunctions, onSortSheet: openSort, onRename: handleOpenRenameDialog,
     onDelete: (sheet) => { if (editingCell?.target.sheetId === sheet.id) onCancelEdit(); return commands.deleteSheet(sheet.id); },
-    onEdit: onStartEdit, onClear: (target) => reportWriteOutcome(onClearCell(target)),
+    onEdit: onStartEdit,
     onSelectAxis: (axis, target) => onSelectAxis(axis, target, false),
     onRowDeleted: (sheet, target) => {
       const index = sheet.content.rows.indexOf(target.cell.rowId);
@@ -1261,7 +1261,7 @@ export function Workspace({
               const target = sheetMenu.target;
               const action = target && target.kind !== 'cell' && id === `delete-${target.kind}`
                 ? actionPalette.axisMenuDeletion(menuSheet, target)
-                : actionPalette.commands.find((item) => item.id === id);
+                : (target && actionPalette.gridMenuFormattingReset(id, menuSheet, target)) ?? actionPalette.commands.find((item) => item.id === id);
               if (!action) return [];
               return [{ ...action, id, unavailable: menuSheet.id === selectedSheet?.id ? action.unavailable : 'Select cells on this sheet first',
                 run: () => {

@@ -177,6 +177,10 @@ export function useWorkbookController({
         mixedHistory.clearFeedback();
         contentHistory.record(applied.persistence.writes, applied.affected);
         setHistoryRevision((revision) => revision + 1);
+      } else if (recordContentHistory && applied.persistence?.kind === 'write-number-formats' && applied.inverse?.kind === 'write-number-formats') {
+        mixedHistory.clearFeedback();
+        contentHistory.recordFormatting({ sheetId: applied.persistence.sheetId, before: applied.inverse.writes, after: applied.persistence.writes });
+        setHistoryRevision((revision) => revision + 1);
       }
     }
     return result;

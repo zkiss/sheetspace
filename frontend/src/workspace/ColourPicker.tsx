@@ -5,6 +5,7 @@ import type { LocalOverrideState } from './appearanceControlState';
 import { FormatIcon, NoColourIcon } from './FormatIcon';
 import { ColourPurposeSwatch } from './ColourPurposeSwatch';
 import { BUILT_IN_COLOURS } from './colourPalette';
+import { FORMAT_RESET_LABELS } from './formattingActions';
 import { useColourPopoverPosition } from './useColourPopoverPosition';
 
 export function ColourPicker({
@@ -14,7 +15,7 @@ export function ColourPicker({
   customColours,
   disabled,
   onApply,
-  onApplyInherited,
+  onReset,
   onApplyDefault,
   defaultOptionLabel,
   status,
@@ -28,7 +29,7 @@ export function ColourPicker({
   customColours: readonly string[];
   disabled: boolean;
   onApply: (colour: `#${string}`) => void;
-  onApplyInherited: () => void;
+  onReset: () => void;
   onApplyDefault: () => void;
   defaultOptionLabel: string;
   status: ColourMode;
@@ -97,7 +98,7 @@ export function ColourPicker({
       <button ref={triggerRef} aria-describedby={descriptionId} aria-expanded={open} aria-haspopup="dialog" aria-label={`${ariaLabel}: ${previewStatus === 'mixed' ? 'mixed' : previewStatus === 'inherited' ? 'inherited' : previewStatus === 'none' ? 'no colour' : previewColour}`} className="colour-picker-trigger" data-colour-mode={previewStatus} data-local-override-state={localOverrideState} data-mixed={previewStatus === 'mixed' || undefined} disabled={disabled} onClick={() => setOpen((current) => !current)} title={ariaLabel} type="button">{triggerContent}</button>
       {open ? <div aria-label={ariaLabel} className="colour-picker-popover" ref={popoverRef} role="dialog">
         <span className="colour-picker-label">Options</span><div className="colour-picker-options">
-          <button aria-pressed={previewStatus === 'inherited'} className="colour-picker-option" onClick={() => { onApplyInherited(); setOpen(false); }} type="button"><FormatIcon kind="reset" />Inherit</button>
+          <button aria-pressed={previewStatus === 'inherited'} className="colour-picker-option" onClick={() => { onReset(); setOpen(false); }} type="button"><FormatIcon kind="reset" />{FORMAT_RESET_LABELS[purpose === 'text' ? 'textColor' : 'fillColor']}</button>
           <button aria-pressed={previewStatus === 'none'} className="colour-picker-option colour-picker-option-no-colour" onClick={() => { onApplyDefault(); setOpen(false); }} type="button"><NoColourIcon />{defaultOptionLabel}</button>
         </div>
         <span className="colour-picker-label">Palette</span>

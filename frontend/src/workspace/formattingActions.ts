@@ -1,4 +1,4 @@
-import type { FormatWrite, HorizontalAlignment, NumberFormat } from '@workbook/core/model';
+import type { CellAppearance, FormatWrite, HorizontalAlignment, NumberFormat } from '@workbook/core/model';
 import { DEFAULT_NUMBER_FORMAT, DEFAULT_PERCENT_FORMAT, GENERAL_NUMBER_FORMAT, isValidNumberFormatPrecision } from '@workbook/core/numberFormat';
 import type { FormattingSelectionValidation } from '@workbook/read/formattingSelection';
 import type { FormattingSummary } from '@workbook/read/formattingSummary';
@@ -9,6 +9,16 @@ export type FormattingAction =
   | { type: 'numberFormat'; kind: NumberFormat['kind'] }
   | { type: 'bold' }
   | { type: 'alignment'; value: HorizontalAlignment };
+
+export const FORMAT_RESET_LABELS = {
+  numberFormat: 'Reset number format',
+  fontWeight: 'Reset bold',
+  horizontalAlignment: 'Reset horizontal alignment',
+  textColor: 'Reset text colour',
+  fillColor: 'Reset fill colour',
+} satisfies Record<keyof CellAppearance, string>;
+
+export const FORMAT_RESET_PROPERTIES = Object.keys(FORMAT_RESET_LABELS) as (keyof typeof FORMAT_RESET_LABELS)[];
 
 type FormattingActionProjection = {
   descriptor: FormattingSelectionValidation;

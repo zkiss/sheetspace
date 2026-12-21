@@ -39,7 +39,7 @@ describe.each(['rows', 'columns'] as const)('%s colour controls', (mode) => {
       fireEvent.click(trigger);
       const palette = within(screen.getByRole('dialog', { name: label }));
       expect(palette.getByRole('button', { name: `Use ${colour}` })).toHaveAttribute('aria-pressed', 'true');
-      expect(palette.getByRole('button', { name: 'Inherit' })).toHaveAttribute('aria-pressed', 'false');
+      expect(palette.getByRole('button', { name: /^Reset (text|fill) colour$/ })).toHaveAttribute('aria-pressed', 'false');
       fireEvent.click(palette.getByRole('button', { name: 'No colour' }));
       const writes = ids.map((targetId) => ({ scope: mode === 'rows' ? 'row' as const : 'column' as const, targetId, properties: { [property]: defaultValue } }));
       expect(onWrite).toHaveBeenLastCalledWith(writes);
@@ -49,7 +49,7 @@ describe.each(['rows', 'columns'] as const)('%s colour controls', (mode) => {
       expect(defaultTrigger).toHaveAttribute('data-colour-mode', 'none');
       fireEvent.click(defaultTrigger);
       expect(screen.getByRole('button', { name: 'No colour' })).toHaveAttribute('aria-pressed', 'true');
-      fireEvent.click(screen.getByRole('button', { name: 'Inherit' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Reset (text|fill) colour$/ }));
       const removals = writes.map((write) => ({ ...write, properties: { [property]: null } }));
       expect(onWrite).toHaveBeenLastCalledWith(removals);
       sheet = { ...sheet, presentation: { ...sheet.presentation, formatOverrides: applyFormatWrites(sheet.presentation.formatOverrides, removals) } };
@@ -57,7 +57,7 @@ describe.each(['rows', 'columns'] as const)('%s colour controls', (mode) => {
       const inheritedTrigger = screen.getByRole('button', { name: `${label}: inherited` });
       expect(inheritedTrigger).toHaveAttribute('data-local-override-state', 'inherited');
       fireEvent.click(inheritedTrigger);
-      expect(screen.getByRole('button', { name: 'Inherit' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: /^Reset (text|fill) colour$/ })).toHaveAttribute('aria-pressed', 'true');
       expect(screen.getByRole('button', { name: 'No colour' })).toHaveAttribute('aria-pressed', 'false');
       fireEvent.keyDown(inheritedTrigger, { key: 'Escape' });
     }
@@ -80,7 +80,7 @@ describe.each(['rows', 'columns'] as const)('%s colour controls', (mode) => {
         expect(trigger).not.toHaveAttribute('data-mixed');
         expect(trigger).toHaveAccessibleDescription(expect.stringContaining(`${mode === 'rows' ? 'row' : 'column'}-level inherited`));
         fireEvent.click(trigger);
-        expect(screen.getByRole('button', { name: 'Inherit' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: /^Reset (text|fill) colour$/ })).toHaveAttribute('aria-pressed', 'true');
         for (const swatch of screen.getAllByRole('button', { name: /^Use / })) expect(swatch).not.toHaveAttribute('aria-pressed', 'true');
         fireEvent.keyDown(trigger, { key: 'Escape' });
       }

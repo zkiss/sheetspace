@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import { smallSheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { App } from './App';
 import { deferred, persistedWorkbookClient } from '@test-support/apiClients';
+import { cellIdentityKey } from '@workbook/core/cellIdentity';
 import { controlledAxisAnimations } from '@test-support/controlledAxisAnimations';
 
 it('animates the new row order after sorting saves and keeps sheet settings independent', async () => {
@@ -67,20 +68,29 @@ it('uses separate cell, row, column and frame menus and sorts from the clicked h
 
 it('assigns cross-sheet grid context actions to the clicked cell and axes', () => {
   const first = smallSheetDocument({ id: 'first', name: 'First', cells: { A1: 'keep' } });
-  const second = smallSheetDocument({ id: 'second', name: 'Second', cells: { B1: 'remove', B2: 'row value' } });
-  render(<App initialWorkbook={workbookWithSheets([first, second])} />);
+  const second = smallSheetDocument({ id: 'second', name: 'Second', cells: { B1: 'cell value', B2: 'row value' } });
+  const b1 = cellIdentityKey({ rowId: second.content.rows[0]!, columnId: second.content.columns[1]! });
+  const firstStyled = { ...first, presentation: { ...first.presentation,
+    formatOverrides: { columns: {}, cells: {}, rows: { [first.content.rows[0]!]: { fontWeight: 'bold' as const } } },
+  } };
+  const secondStyled = { ...second, presentation: { ...second.presentation,
+    formatOverrides: { columns: {}, cells: { [b1]: { fontWeight: 'bold' as const } }, rows: { [second.content.rows[1]!]: { fontWeight: 'bold' as const } } },
+  } };
+  render(<App initialWorkbook={workbookWithSheets([firstStyled, secondStyled])} />);
   const firstCell = screen.getByRole('cell', { name: 'First A1 cell' });
   const secondCell = screen.getByRole('cell', { name: 'Second B1 cell' });
   fireEvent.click(firstCell);
   fireEvent.contextMenu(secondCell);
-  fireEvent.click(within(screen.getByRole('menu', { name: 'Second cell menu' })).getByRole('menuitem', { name: /Clear/ }));
-  expect(firstCell).toHaveTextContent('keep');
-  expect(secondCell).not.toHaveTextContent('remove');
+  fireEvent.click(within(screen.getByRole('menu', { name: 'Second cell menu' })).getByRole('menuitem', { name: 'Reset bold' }));
+  expect(firstCell).toHaveStyle({ 'font-weight': '700' });
+  expect(secondCell).not.toHaveStyle({ 'font-weight': '700' });
   const frame = screen.getByRole('article', { name: 'Sheet Second' });
+  const rowCell = screen.getByRole('cell', { name: 'Second B2 cell' });
+  expect(rowCell).toHaveStyle({ 'font-weight': '700' });
   fireEvent.contextMenu(within(frame).getByRole('rowheader', { name: /^2 Resize/ }));
-  fireEvent.click(within(screen.getByRole('menu', { name: 'Second row menu' })).getByRole('menuitem', { name: /Clear/ }));
-  expect(screen.getByRole('cell', { name: 'Second B2 empty cell' })).toBeInTheDocument();
-  expect(firstCell).toHaveTextContent('keep');
+  fireEvent.click(within(screen.getByRole('menu', { name: 'Second row menu' })).getByRole('menuitem', { name: 'Reset bold' }));
+  expect(rowCell).not.toHaveStyle({ 'font-weight': '700' });
+  expect(firstCell).toHaveStyle({ 'font-weight': '700' });
   fireEvent.contextMenu(within(frame).getByRole('columnheader', { name: /^B Resize/ }));
   fireEvent.click(within(screen.getByRole('menu', { name: 'Second column menu' })).getByRole('menuitem', { name: 'Sort by this column…' }));
   expect(within(screen.getByRole('dialog', { name: 'Sort Second' })).getByLabelText('Column 1')).toHaveValue(second.content.columns[1]);

@@ -29,12 +29,12 @@ describe('compact workspace toolbar', () => {
     const groups = within(toolbar).getAllByRole('group');
     expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual(['Number format', 'Bold formatting', 'Horizontal alignment', 'Colours']);
     const [format, bold, alignment, colours] = groups;
-    expect(within(format).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['General number format', 'Number format', 'Percent format', 'Inherit number format']);
+    expect(within(format).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['General number format', 'Number format', 'Percent format', 'Reset number format']);
     expect(within(format).getByRole('spinbutton', { name: 'Number format precision' })).toBeInTheDocument();
     expect(within(bold).getAllByRole('button')).toHaveLength(2);
-    expect(within(bold).getByRole('button', { name: 'Inherit bold setting' })).toBeInTheDocument();
+    expect(within(bold).getByRole('button', { name: 'Reset bold' })).toBeInTheDocument();
     expect(within(alignment).getAllByRole('button')).toHaveLength(5);
-    expect(within(alignment).getByRole('button', { name: 'Inherit horizontal alignment' })).toBeInTheDocument();
+    expect(within(alignment).getByRole('button', { name: 'Reset horizontal alignment' })).toBeInTheDocument();
     expect(within(colours).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Text colour: mixed', 'Fill colour: mixed']);
     expect(toolbar.firstElementChild).toBe(within(toolbar).getByRole('button', { name: 'New sheet' }));
     expect(toolbar.lastElementChild).toContainElement(within(toolbar).getByRole('status', { name: 'All changes saved' }));

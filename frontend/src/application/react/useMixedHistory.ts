@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FormulaEvaluationSnapshot } from '@calculation/formulaValue';
-import { replayCellPersistenceWrites, type AppliedWorkbookOperation, type WorkbookOperationResult } from '@application/core/userActions';
+import { applyWorkbookOperation, replayCellPersistenceWrites, type AppliedWorkbookOperation, type WorkbookOperationResult } from '@application/core/userActions';
 import { createAxisReorder } from './axisReorder';
 import { useExtractionReplay } from './useExtractionReplay';
 import { contentHistoryAffectedSnapshot, contentHistorySnapshot } from './workbookControllerTypes';
@@ -42,11 +42,28 @@ export function useMixedHistory(options: Omit<AxisOptions, 'setReplayFailure' | 
     if (transaction.kind === 'extraction') return extraction.replay(transaction, direction);
     if (transaction.kind === 'axis-order' && transaction.order) return axis.replay(transaction.order, direction);
     if (options.hasPending()) return;
-    if (transaction.writes.some((write) => options.admissionLocks.current.has(write.sheetId))) {
+    const formatSheetId = transaction.formatting?.sheetId;
+    if ((formatSheetId && options.admissionLocks.current.has(formatSheetId))
+      || transaction.writes.some((write) => options.admissionLocks.current.has(write.sheetId))) {
       options.setMutationFailure('pending-model-transition');
       return;
     }
     const source = options.current.current;
+    if (transaction.kind === 'formatting' && transaction.formatting) {
+      const { sheetId, before, after } = transaction.formatting;
+      const operationId = crypto.randomUUID();
+      const result = applyWorkbookOperation(source, { kind: 'write-number-formats', operationId, sheetId, writes: direction === 'undo' ? before : after });
+      if (!result.ok) return;
+      if (result.value.changed) {
+        options.applyResult(result);
+        options.enqueue(operationId, result.value.persistence);
+      }
+      options.setMutationFailure(undefined);
+      options.history.commitGuarded(direction, transaction.identity);
+      clearFeedback();
+      options.publishHistory();
+      return;
+    }
     const applied = options.applyResult(replayCellPersistenceWrites(source, transaction.writes, direction === 'undo' ? 'after' : 'before'));
     if (!applied?.changed || applied.persistence?.kind !== 'write-cells') return;
     const operationId = crypto.randomUUID();

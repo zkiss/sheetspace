@@ -9,7 +9,7 @@ it('contains rebound cancellation and returns focus without applying a colour', 
   try {
     const apply = vi.fn(), outer = vi.fn();
     render(<div onKeyDown={outer}><ColourPicker ariaLabel="Text colour" colour="#000000" customColours={[]} disabled={false}
-      onApply={apply} onApplyInherited={vi.fn()} onApplyDefault={vi.fn()} defaultOptionLabel="Default"
+      onApply={apply} onReset={vi.fn()} onApplyDefault={vi.fn()} defaultOptionLabel="Default"
       purpose="text" status="colour" descriptionId="description" localOverrideState="explicit" defaultOpen /></div>);
     const input = screen.getByLabelText('Custom colour');
     expect(fireEvent.keyDown(input, { key: 'Escape' })).toBe(true);
