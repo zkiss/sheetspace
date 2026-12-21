@@ -234,19 +234,31 @@ describe('keyboard event ownership', () => {
     expect(props.onClearCell).not.toHaveBeenCalled();
   });
 
-  it('runs grid editing commands when the target is an active grid cell', () => {
-    const { props } = renderWorkspace();
-    const target = document.createElement('div');
-    target.setAttribute('role', 'cell');
-    target.setAttribute('data-cell-key', 'A1');
-    target.setAttribute('data-active-cell', 'true');
-    target.tabIndex = 0;
-    document.body.append(target);
+  it('runs grid editing commands once from the rendered active grid cell', () => {
+    const { props, view } = renderWorkspace();
+    const target = view.container.querySelector<HTMLElement>('[data-cell-key][data-active-cell="true"]')!;
+    target.focus();
     fireEvent.keyDown(target, { key: 'F2' });
     expect(props.onStartEdit).toHaveBeenCalledOnce();
-    fireEvent.keyDown(target, { key: 'Delete' });
-    expect(props.onClearCell).toHaveBeenCalledOnce();
-    target.remove();
+    for (const key of ['Delete', 'Backspace']) {
+      vi.mocked(props.onClearCell).mockClear();
+      expect(fireEvent.keyDown(target, { key })).toBe(false);
+      expect(props.onClearCell).toHaveBeenCalledOnce();
+      expect(props.onClearCell).toHaveBeenCalledWith(props.activeCell);
+      expect(document.activeElement).toBe(target);
+    }
+  });
+
+  it('leaves Delete and Backspace in an editable input to the browser', () => {
+    const { props } = renderWorkspace();
+    const input = document.createElement('input');
+    document.body.append(input);
+    input.focus();
+    for (const key of ['Delete', 'Backspace']) {
+      expect(fireEvent.keyDown(input, { key })).toBe(true);
+      expect(props.onClearCell).not.toHaveBeenCalled();
+    }
+    input.remove();
   });
 
   it('suppresses a disabled formatting chord without running the command', () => {
