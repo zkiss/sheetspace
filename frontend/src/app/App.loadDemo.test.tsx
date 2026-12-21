@@ -4,6 +4,7 @@ import { deferred, persistedWorkbookClient } from '@test-support/apiClients';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { WorkbookApiError } from '@infrastructure/persistence/workbookApi';
 import { App } from './App';
+import type { Workbook } from '@workbook/core/model';
 
 const originalSheet = () => screen.getByRole('article', { name: 'Sheet Original work' });
 const demoSheet = () => screen.getByRole('article', { name: 'Sheet Project Profitability' });
@@ -65,12 +66,15 @@ it('replaces all sheets in one save, undoes and redoes, then reloads a fresh cop
   await waitFor(() => expect(demoSheet()).toBeInTheDocument());
   expect(screen.queryByRole('article', { name: 'Sheet Original work' })).not.toBeInTheDocument();
   expect(client.admitModelLifecycle).toHaveBeenCalledTimes(1);
-  const first = await client.loadWorkbook();
+  const first: Workbook = await client.loadWorkbook();
   expect(first.manifest.sheetIds).not.toContain('original');
+  expect(first.functions?.map(({ name }) => name)).toEqual(['BUDGET_STATUS']);
   openCommand('Undo');
   fireEvent.click(screen.getByRole('button', { name: /^Undo(?: |$)/ }));
   await waitFor(() => expect(originalSheet()).toBeInTheDocument());
-  expect((await client.loadWorkbook()).manifest.sheetIds).toEqual(original.manifest.sheetIds);
+  const restored: Workbook = await client.loadWorkbook();
+  expect(restored.manifest.sheetIds).toEqual(original.manifest.sheetIds);
+  expect(restored.functions?.map(({ name }) => name)).toEqual(['BUDGET_STATUS']);
   openCommand('Redo');
   fireEvent.click(screen.getByRole('button', { name: /^Redo(?: |$)/ }));
   await waitFor(() => expect(demoSheet()).toBeInTheDocument());
@@ -78,8 +82,10 @@ it('replaces all sheets in one save, undoes and redoes, then reloads a fresh cop
   confirmLoad();
   await waitFor(() => expect(client.admitModelLifecycle).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Load demo workbook?' })).not.toBeInTheDocument());
-  const second = await client.loadWorkbook();
+  const second: Workbook = await client.loadWorkbook();
   expect(second.manifest.sheetIds).toHaveLength(first.manifest.sheetIds.length);
+  expect(second.functions?.map(({ name, identity }) => ({ name, identity })))
+    .toEqual(first.functions?.map(({ name, identity }) => ({ name, identity })));
   expect(second.manifest.sheetIds.some((id: string) => first.manifest.sheetIds.includes(id))).toBe(false);
 });
 

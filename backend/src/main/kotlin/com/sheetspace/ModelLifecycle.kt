@@ -1,5 +1,6 @@
 package com.sheetspace
 
+import java.util.UUID
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -18,15 +19,29 @@ internal fun reconcileModelLifecycle(
 ): WorkbookState {
     validate(before)
     validate(after)
-    requireLifecycle(before.functions == after.functions)
     if (!sameWorkbookContent(current, before)) {
         throw WorkbookApplicationException(WorkbookApplicationError.MODEL_LIFECYCLE_CONFLICT)
     }
-    val reconciled = reconcileFunctionMembership(current, after, admission)
+    val source = admitReplacementFunction(current, after, admission)
+    val reconciled = reconcileFunctionMembership(source, after, admission)
     return reconciled.copy(
         manifest = after.manifest.copy(revision = current.manifest.revision + if (current.manifest.sheetIds == after.manifest.sheetIds) 0 else 1),
         documents = after.documents.mapValues { (id, sheet) -> sheet.copy(revision = current.documents[id]?.revision ?: 0) },
     )
+}
+
+private fun admitReplacementFunction(current: WorkbookState, after: WorkbookState, admission: FunctionAdmission): WorkbookState {
+    if (current.functions == after.functions) return current
+    requireLifecycle(after.documents.isNotEmpty() && current.documents.keys.none(after.documents::containsKey))
+    requireLifecycle(after.functions.size == current.functions.size + 1 && after.functions.dropLast(1) == current.functions)
+    val declaration = after.functions.last()
+    requireLifecycle(declaration.bodyBindings.isEmpty() && declaration.identity.isEmpty())
+    val functions = admission.set(current, declaration, null)
+        ?: throw WorkbookApplicationException(WorkbookApplicationError.INVALID_MODEL_LIFECYCLE)
+    val identity = UUID.randomUUID().toString()
+    return current.copy(functions = functions.map { function ->
+        if (function.name.equals(declaration.name, ignoreCase = true)) function.copy(identity = identity) else function
+    })
 }
 
 private fun reconcileFunctionMembership(before: WorkbookState, after: WorkbookState, admission: FunctionAdmission): WorkbookState {

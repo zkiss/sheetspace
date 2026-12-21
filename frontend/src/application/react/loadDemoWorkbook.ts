@@ -12,8 +12,7 @@ export function loadDemoWorkbook({ source, history, requireAuthority, submit, pu
   publishHistory: () => void;
   onLoaded: () => void;
 }): DemoWorkbookSubmission {
-  const demo = buildStudioDemoWorkbook();
-  const target = { ...demo, functions: source.functions };
+  const target = buildStudioDemoWorkbook(source.functions);
   if (!history.canRecordSemantic(source, target, requireAuthority)) {
     const result = { ok: false, reason: 'sorting-history-too-large' } as const;
     return { completion: Promise.resolve(result) };

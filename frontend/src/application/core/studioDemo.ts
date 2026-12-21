@@ -1,7 +1,7 @@
 import { bindSheetToModel } from '@application/core/modelLifecycle';
 import { columnIndexToLabel } from '@workbook/core/address';
 import { cellIdentityAt, cellIdentityKey } from '@workbook/core/cellIdentity';
-import { WORKBOOK_SCHEMA_VERSION, type CellAppearance, type DataModel, type FrameState, type ModelColumn, type ModelColumnType, type SheetDocument, type SheetFormatOverrides, type Workbook } from '@workbook/core/model';
+import { WORKBOOK_SCHEMA_VERSION, type CellAppearance, type CustomFunction, type DataModel, type FrameState, type ModelColumn, type ModelColumnType, type SheetDocument, type SheetFormatOverrides, type Workbook } from '@workbook/core/model';
 import { prepareUserFormula } from '@workbook/formula/formulaPreparation';
 import { formatPropertyReferenceToken } from '@workbook/formula/syntax';
 import {
@@ -61,7 +61,28 @@ function buildExpenseModel(): DataModel {
   ] };
 }
 
-export function buildStudioDemoWorkbook(): Workbook {
+const budgetStatusFunction: CustomFunction = {
+  name: 'BUDGET_STATUS',
+  parameters: ['cost', 'budget', 'warnAt'].map((name) => ({ name, type: 'float' })),
+  body: '=IF(@cost > @budget, "Over budget", IF(@cost >= @budget * @warnAt, "Near budget", "On track"))',
+};
+
+function demoBudgetFunction(existing: readonly CustomFunction[]): CustomFunction {
+  const matching = existing.find((fn) => /^BUDGET_STATUS(?:_\d+)?$/i.test(fn.name)
+    && fn.body === budgetStatusFunction.body && fn.parameters.length === budgetStatusFunction.parameters.length
+    && fn.parameters.every(({ name, type }, index) => {
+      const parameter = budgetStatusFunction.parameters[index];
+      return name === parameter?.name && type === parameter.type;
+    }));
+  if (matching) return matching;
+  const names = new Set(existing.map((fn) => fn.name.toUpperCase()));
+  let name = budgetStatusFunction.name;
+  for (let suffix = 2; names.has(name); suffix++) name = `BUDGET_STATUS_${suffix}`;
+  return { ...budgetStatusFunction, name };
+}
+
+export function buildStudioDemoWorkbook(existingFunctions: readonly CustomFunction[] = []): Workbook {
+  const budgetStatus = demoBudgetFunction(existingFunctions);
   const timeModel = buildTimeModel();
   const expenseModel = buildExpenseModel();
   const sheets: SheetDocument[] = DEMO_SHEET_NAMES.map((name, index) => ({
@@ -74,13 +95,14 @@ export function buildStudioDemoWorkbook(): Workbook {
     manifest: { version: WORKBOOK_SCHEMA_VERSION, revision: 0, sheetIds: sheets.map(({ id }) => id) },
     dataModels: { [timeModel.id]: timeModel, [expenseModel.id]: expenseModel },
     documents: Object.fromEntries(sheets.map((sheet) => [sheet.id, sheet])),
+    functions: existingFunctions.includes(budgetStatus) ? existingFunctions : [...existingFunctions, budgetStatus],
   };
   workbook = buildBoundSheet(workbook, TEAM_TIME_SHEET, timeModel, TEAM_TIME);
   workbook = buildBoundSheet(workbook, FREELANCE_TIME_SHEET, timeModel, FREELANCE_TIME);
   workbook = buildBoundSheet(workbook, PROJECT_EXPENSES_SHEET, expenseModel, EXPENSES);
   workbook = buildLabourSummary(workbook);
   workbook = buildExpenseSummary(workbook);
-  workbook = buildMainSheet(workbook);
+  workbook = buildMainSheet(workbook, budgetStatus.name);
   return decorateMainSheet(prepareFormulas(workbook, [LABOUR_SUMMARY_SHEET, EXPENSE_SUMMARY_SHEET, MAIN_SHEET]));
 }
 
@@ -138,16 +160,20 @@ function buildExpenseSummary(workbook: Workbook): Workbook {
   return buildSummary(workbook, EXPENSE_SUMMARY_SHEET, headers, [160, 100, 65], cells);
 }
 
-function buildMainSheet(workbook: Workbook): Workbook {
+function buildMainSheet(workbook: Workbook, budgetStatusName: string): Workbook {
   const headers = ['Project', 'Client', 'Fee', 'Cost Budget', 'Hours', 'Labour', 'Expenses', 'Overhead', 'Total Cost', 'Profit', 'Margin', 'Budget Status'];
   const cells: Record<string, string> = {
     A1: 'Studio profitability',
     B1: 'Amounts in GBP',
     A2: 'Overhead rate',
     B2: String(OVERHEAD_RATE),
+    A3: 'Budget warning',
+    B3: '0.9',
     A11: 'Total',
     A13: 'Try: change B2',
     B13: 'Watch Profit update',
+    C13: 'Try B3:',
+    D13: 'Budget status',
     A14: 'Try: F2 on F5',
     B14: 'Follow the references',
   };
@@ -166,7 +192,7 @@ function buildMainSheet(workbook: Workbook): Workbook {
     cells[`I${row}`] = `=@F[${row}]+@G[${row}]+@H[${row}]`;
     cells[`J${row}`] = `=@C[${row}]-@I[${row}]`;
     cells[`K${row}`] = `=IF(@C[${row}]=0, 0, @J[${row}]/@C[${row}])`;
-    cells[`L${row}`] = `=IF(@I[${row}]<=@D[${row}], "Under budget", "Over budget")`;
+    cells[`L${row}`] = `=${budgetStatusName}(@I[${row}], @D[${row}], @$B[$3])`;
   });
   for (const column of ['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']) {
     cells[`${column}11`] = `=SUM(@${column}[5]:${column}[10])`;
@@ -179,10 +205,13 @@ function decorateMainSheet(workbook: Workbook): Workbook {
   const sheet = requireSheet(workbook, MAIN_SHEET);
   const { rows, columns } = sheet.content;
   const key = (rowIndex: number, columnIndex: number) => cellIdentityKey({ rowId: rows[rowIndex]!, columnId: columns[columnIndex]! });
+  const assumptionFormat: CellAppearance = { numberFormat: { kind: 'percent', precision: 0 }, fontWeight: 'bold', fillColor: '#def1ec' };
   const cells: Record<string, CellAppearance> = {
     [key(0, 0)]: { textColor: '#ffffff', fontWeight: 'bold' },
     [key(1, 0)]: { fontWeight: 'bold' },
-    [key(1, 1)]: { numberFormat: { kind: 'percent', precision: 0 }, fontWeight: 'bold', fillColor: '#def1ec' },
+    [key(1, 1)]: assumptionFormat,
+    [key(2, 0)]: { fontWeight: 'bold' },
+    [key(2, 1)]: assumptionFormat,
   };
   const formats: SheetFormatOverrides = {
     rows: {

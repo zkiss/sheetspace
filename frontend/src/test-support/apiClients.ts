@@ -1,3 +1,4 @@
+import { bindCustomFunctionsForSheet, removeCustomFunctionSheetBindings } from '@calculation/customFunctions';
 import { applyAxisSizeWrites } from '@workbook/core/axisSizePolicy';
 import { cellIdentityKey } from '@workbook/core/cellIdentity';
 import type { AxisSizeWrite, DataModel } from '@workbook/core/model';
@@ -11,6 +12,15 @@ import { type SheetDocument, type SheetFrameSize, type Workbook, type WorkspaceP
 import type { WorkbookApi } from '@infrastructure/persistence/workbookApi';
 import { replayDelta, semantic } from '@application/core/extractionHistory';
 import { sheetDocument, workbookWithSheets } from './workbookFactories';
+
+function reconcileMockLifecycleFunctions(current: Workbook, target: Workbook): Workbook {
+  if (!target.functions?.length) return target;
+  const removed = current.manifest.sheetIds.filter((id) => !target.documents[id]);
+  const functions = (removeCustomFunctionSheetBindings(target, removed).functions ?? []).map((fn) => ({
+    ...fn, identity: fn.identity ?? crypto.randomUUID(),
+  }));
+  return target.manifest.sheetIds.reduce<Workbook>(bindCustomFunctionsForSheet, { ...target, functions });
+}
 
 export function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -210,8 +220,8 @@ export function persistedWorkbookClient(initialWorkbook: Workbook = workbookWith
       if (existing) return { operationId, transitionId: existing, alreadyCommitted: true, workbook: structuredClone(persistedWorkbook) };
       const transitionId = deterministicSheetId(nextTransitionId++);
       receipts.set(operationId, transitionId);
-      transitions.set(transitionId, { before: structuredClone(before), after: structuredClone(after) });
-      persistedWorkbook = structuredClone(after);
+      persistedWorkbook = reconcileMockLifecycleFunctions(before, structuredClone(after));
+      transitions.set(transitionId, { before: structuredClone(before), after: structuredClone(persistedWorkbook) });
       return { operationId, transitionId, alreadyCommitted: false, workbook: structuredClone(persistedWorkbook) };
     }),
     replayModelLifecycle: vi.fn().mockImplementation(async (operationId: string, transitionId: string, direction: 'undo' | 'redo') => {
@@ -221,9 +231,10 @@ export function persistedWorkbookClient(initialWorkbook: Workbook = workbookWith
       if (!transition) throw new Error('Unknown lifecycle transition');
       const expected = direction === 'undo' ? transition.after : transition.before;
       const target = direction === 'undo' ? transition.before : transition.after;
-      const replay = replayDelta(semantic(persistedWorkbook), semantic(expected), semantic(target));
+      const functions = persistedWorkbook.functions;
+      const replay = replayDelta(semantic(persistedWorkbook), semantic({ ...expected, functions }), semantic({ ...target, functions }));
       if (!replay.ok) throw new Error('Stale lifecycle transition');
-      persistedWorkbook = replay.value as Workbook;
+      persistedWorkbook = reconcileMockLifecycleFunctions(persistedWorkbook, replay.value as Workbook);
       receipts.set(operationId, transitionId);
       return { operationId, transitionId, alreadyCommitted: false, workbook: structuredClone(persistedWorkbook) };
     }),

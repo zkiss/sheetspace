@@ -59,8 +59,8 @@ export function LoadDemoWorkbookDialog({ load, onLoaded, onCancel }: {
       className="sheet-dialog" onKeyDown={onKeyDown} role="dialog" tabIndex={-1}>
       <h2 id="load-demo-title">Load demo workbook?</h2>
       <div id="load-demo-description">
-        This replaces all current sheets and data models with the built-in example. Custom functions stay, but references to replaced sheets may break.
-        You can undo the replacement in this session before making other changes.
+        This replaces all current sheets and data models with the built-in example. It adds a budget status function and keeps your existing custom functions, but references to replaced sheets may break.
+        Undo restores the previous sheets and models during this session; the function stays in the library.
       </div>
       {busy ? <p role="status">Loading demo workbook…</p> : null}
       {error ? <p className="form-error" role="alert">{error}</p> : null}

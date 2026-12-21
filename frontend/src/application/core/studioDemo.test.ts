@@ -24,7 +24,11 @@ it('opens an error-free studio workbook with linked model records, budgets and m
   expect(snapshot[freelance!.id]?.H4).toMatchObject({ kind: 'number', value: 0 });
   expect(snapshot[labour!.id]?.D2).toMatchObject({ kind: 'number', value: 5188 });
   expect(snapshot[expenses!.id]?.B2).toMatchObject({ kind: 'number', value: 2000 });
-  expect(snapshot[report!.id]?.L8).toMatchObject({ kind: 'text', value: 'Over budget' });
+  expect(snapshot[report!.id]).toMatchObject({
+    L5: { kind: 'text', value: 'On track' },
+    L7: { kind: 'text', value: 'Near budget' },
+    L8: { kind: 'text', value: 'Over budget' },
+  });
   expect(snapshot[report!.id]?.J11).toMatchObject({ kind: 'number', value: expect.closeTo(39518.8) });
   expect(snapshot[report!.id]?.K11).toMatchObject({ kind: 'number', value: expect.closeTo(39518.8 / 105200, 5) });
 });
@@ -83,3 +87,28 @@ function addEntry(workbook: ReturnType<typeof buildStudioDemoWorkbook>, sheet: R
   const byProperty = Object.fromEntries(model.columns.filter((column) => column.kind === 'manual').map(({ id, name }) => [id, values[name]!]));
   return appendModelEntry(workbook, sheet.id, model.id, crypto.randomUUID(), byProperty);
 }
+
+it('uses the editable warning threshold without changing over-budget classification', () => {
+  const workbook = buildStudioDemoWorkbook();
+  const [report] = sheetsInOrder(workbook);
+  const edited = commitCellRawContent(workbook, report!.id, 'B3', '0.97');
+  const snapshot = new FormulaCalculation().updateStored(calculationProjection(edited), edited, { kind: 'structure' });
+
+  expect(snapshot[report!.id]).toMatchObject({
+    L7: { kind: 'text', value: 'On track' },
+    L8: { kind: 'text', value: 'Over budget' },
+  });
+});
+
+it('keeps a user’s same-named function and reuses the demo definition on subsequent loads', () => {
+  const userFunction = { name: 'budget_status', parameters: [], body: '="User rule"' };
+  const first = buildStudioDemoWorkbook([userFunction]);
+  const second = buildStudioDemoWorkbook(first.functions);
+  const [report] = sheetsInOrder(second);
+
+  expect(first.functions).toEqual([userFunction, expect.objectContaining({ name: 'BUDGET_STATUS_2' })]);
+  expect(second.functions).toEqual(first.functions);
+  expect(buildStudioDemoWorkbook(first.functions?.slice(1)).functions).toEqual(first.functions?.slice(1));
+  const snapshot = new FormulaCalculation().updateStored(calculationProjection(second), second, { kind: 'structure' });
+  expect(snapshot[report!.id]?.L7).toMatchObject({ kind: 'text', value: 'Near budget' });
+});
