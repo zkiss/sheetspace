@@ -10,6 +10,10 @@ build:
 compile:
 	./gradlew --quiet build -x test
 
+.PHONY: clean
+clean:
+	rm -rf build .gradle .kotlin
+
 .PHONY: test
 test:
 	./gradlew --quiet test --rerun jacocoTestCoverageVerification

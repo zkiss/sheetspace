@@ -24,7 +24,7 @@ function expectedDocument(response: SheetDocumentResponse): SheetDocument {
     revision: response.revision,
     presentation: { rowHeights: { ...response.presentation.rowHeights }, columnWidths: { ...response.presentation.columnWidths } },
     frame: {
-      position: { ...response.frame.position },
+      position: { x: response.frame.position.x ?? 0, y: response.frame.position.y ?? 0 },
       size: {
         width: response.frame.size?.width ?? DEFAULT_SHEET_FRAME_SIZE.width,
         height: response.frame.size?.height ?? DEFAULT_SHEET_FRAME_SIZE.height,
@@ -66,6 +66,15 @@ function mockFetch(body: unknown, init?: ResponseInit) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('workbook API read decoding', () => {
+  it.each([
+    [{}, { x: 0, y: 0 }],
+    [{ x: -24 }, { x: -24, y: 0 }],
+    [{ y: 18 }, { x: 0, y: 18 }],
+  ])('restores zero coordinates omitted by the backend from %j', (position, expected) => {
+    const document = decodeSheetDocument({ ...inputsResponse, frame: { ...inputsResponse.frame, position } });
+    expect(document.frame.position).toEqual(expected);
+  });
+
   it('loads names by stable column identity and rejects malformed names', () => {
     const column = inputsResponse.content.columns[0];
     expect(decodeSheetDocument({ ...inputsResponse, columnNames: { [column]: "Owner's cost" } }).columnNames)

@@ -13,6 +13,10 @@ build: test compile
 compile: lint
 	npm run build:assets
 
+.PHONY: clean
+clean:
+	rm -rf coverage dist node_modules
+
 .PHONY: test
 test: install
 	npm run test:coverage

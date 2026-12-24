@@ -138,6 +138,7 @@ function isSyntacticReference(expression: FormulaExpression): boolean {
   return expression.kind === 'cell'
     || expression.kind === 'range'
     || expression.kind === 'canonical'
+    || expression.kind === 'row-reference'
     || (expression.kind === 'group' && isSyntacticReference(expression.expression));
 }
 

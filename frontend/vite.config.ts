@@ -43,24 +43,15 @@ export default defineConfig({
     ],
     setupFiles: './src/test-support/setup.ts',
     // Two isolated workers reduce coverage wall time without oversubscribing the
-    // CPU-heavy rendered suites. Separate Vitest invocations keep separate reports.
+    // CPU-heavy rendered suites.
     maxWorkers: 2,
     // App integration files exercise real keyboard and focus behavior. Under coverage,
     // parallel workers can make those interactions exceed Vitest's short default.
     testTimeout: 15_000,
     coverage: {
-      provider: 'v8',
-      // Concurrent Vitest processes otherwise share coverage/.tmp and can remove
-      // each other's intermediate V8 payloads before report generation.
-      reportsDirectory: `coverage/${process.pid}`,
-      reporter: ['text', 'html', 'json', 'lcov', 'cobertura'],
+      reporter: ['json', 'html'],
       include: ['src/**/*.{ts,tsx}'],
-      exclude: [
-        'src/app/main.tsx',
-        'src/test-support/**',
-        'src/**/*.test.ts',
-        'src/**/*.test.tsx',
-      ],
+      exclude: ['src/app/main.tsx', 'src/test-support/**', 'src/**/*.test.{ts,tsx}'],
       thresholds: {
         lines: 95,
         functions: 95,

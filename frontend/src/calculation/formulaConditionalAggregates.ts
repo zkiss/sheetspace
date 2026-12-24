@@ -123,9 +123,8 @@ function shapeText(shape: Pick<FormulaReferenceArgument, 'rowCount' | 'columnCou
 
 function validateSumIfShapes(arguments_: readonly FormulaExpression[]) {
   if (arguments_.length !== 3) return undefined;
-  // Canonical coordinates have no intrinsic position; their current rectangle
-  // is resolved by the evaluator against the sheet's ordered axes.
-  if (containsCanonicalReference(arguments_[0]) || containsCanonicalReference(arguments_[2])) return undefined;
+  // Stable IDs and positional/open endpoints need the sheet axes to resolve their current rectangle.
+  if (needsResolvedShape(arguments_[0]) || needsResolvedShape(arguments_[2])) return undefined;
   const criteriaShape = referenceShape(arguments_[0]);
   const sumShape = referenceShape(arguments_[2]);
   return criteriaShape !== undefined
@@ -138,9 +137,9 @@ function validateSumIfShapes(arguments_: readonly FormulaExpression[]) {
       : 'SUMIF requires criteria and sum references.' };
 }
 
-function containsCanonicalReference(expression: FormulaExpression): boolean {
-  return expression.kind === 'canonical'
-    || (expression.kind === 'group' && containsCanonicalReference(expression.expression));
+function needsResolvedShape(expression: FormulaExpression): boolean {
+  return expression.kind === 'canonical' || expression.kind === 'row-reference'
+    || (expression.kind === 'group' && needsResolvedShape(expression.expression));
 }
 
 function referenceShape(expression: FormulaExpression): Pick<FormulaReferenceArgument, 'rowCount' | 'columnCount'> | undefined {

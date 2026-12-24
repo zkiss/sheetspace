@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := build
 
-.PHONY: build test compile test-tools fix setup frontend backend
+.PHONY: build test compile clean test-tools fix setup frontend backend
 
 build:
 	$(MAKE) -C frontend build
@@ -13,6 +13,10 @@ test:
 compile:
 	$(MAKE) -C frontend compile
 	$(MAKE) -C backend compile
+
+clean:
+	$(MAKE) -C frontend clean
+	$(MAKE) -C backend clean
 
 test-tools:
 	python3 -B -m unittest discover -s tests

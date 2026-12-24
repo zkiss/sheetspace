@@ -38,7 +38,7 @@ type Panel = { kind: 'colour'; title: string; property: 'textColor' | 'fillColor
 export function useWorkspaceActionCommands({ commands, controller, sheet, workbook, activeCell, selection, formatting, referencesVisible,
   maximise, extraction, workspaceView,
   selectionSettlement, restoreSelection,
-  canUndo, canRedo, canRetryFailedSaves, navigation, closePalette, openPanel, onCreateSheet, onOpenDataModels, onOpenFunctions, onSortSheet, onRename, onDelete, onEdit,
+  canUndo, canRedo, canRetryFailedSaves, navigation, closePalette, openPanel, onCreateSheet, onLoadDemoWorkbook, onOpenDataModels, onOpenFunctions, onSortSheet, onRename, onDelete, onEdit,
   onSelectAxis, onSelectAll, onRowDeleted, onColumnDeleted, onToggleReferences, onFeedback, onCopy, onCut, onPaste, onCancelCut, hasPendingCut, clipboardAccess = systemClipboard }: {
   commands: WorkbookCommands;
   selectionSettlement?: Pick<ReturnType<typeof import('@grid/useCellEditing').useCellEditing>, 'queuedSelection' | 'beginSelectionSettlement' | 'ownsSelectionSettlement' | 'cancelSelectionSettlement' | 'reconcileSelectionPublication'>;
@@ -52,7 +52,7 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
   canUndo: boolean; canRedo: boolean; canRetryFailedSaves: boolean;
   navigation: { canGoBack: boolean; canGoForward: boolean; traverse: (direction: 'back' | 'forward') => boolean };
   closePalette: (restoreFocus?: boolean) => void; openPanel: () => void;
-  onCreateSheet: () => void;
+  onCreateSheet: () => void; onLoadDemoWorkbook?: () => void;
   onOpenDataModels?: (modelId?: string) => void; onRename: (sheet: SheetDocument) => void;
   onOpenFunctions?: () => void; onSortSheet?: (sheetId: string, preferredColumnId?: string) => void;
   onDelete: (sheet: SheetDocument) => void; onEdit: (target: CellTarget) => void;
@@ -122,6 +122,7 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
     actions.push({ id, label, group, run: action, unavailable, shortcut: shortcutLabel(id), keyboardContext });
   };
 
+  if (onLoadDemoWorkbook) add('load-demo-workbook', 'Load demo workbook…', 'Workspace', run(onLoadDemoWorkbook, false));
   add('new-sheet', 'New sheet…', 'Workspace', run(onCreateSheet, false));
   add('data-models', 'Data models…', 'Workspace', run(() => onOpenDataModels?.(), false), onOpenDataModels ? undefined : 'Data models unavailable');
   add('functions', 'Functions…', 'Workspace', run(() => onOpenFunctions?.(), false), onOpenFunctions ? undefined : 'Functions unavailable');

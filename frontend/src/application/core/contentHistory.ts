@@ -111,16 +111,16 @@ export class ContentHistory {
     prepared(transitionId);
     return { ok: true } as const;
   }
-  canRecordSemantic(before: Workbook, after: Workbook) {
-    return extractionBytes(before, after) + this.identityBytes() <= EXTRACTION_HISTORY_MAX_BYTES;
+  canRecordSemantic(before: Workbook, after: Workbook, requireAuthority = false) {
+    return extractionBytes(before, after) + this.identityBytes() + (requireAuthority ? 38 : 0) <= EXTRACTION_HISTORY_MAX_BYTES;
   }
-  recordSemantic(before: Workbook, after: Workbook) {
-    const bytes = extractionBytes(before, after) + this.identityBytes();
+  recordSemantic(before: Workbook, after: Workbook, transitionId?: string) {
+    const bytes = extractionBytes(before, after) + this.identityBytes() + (transitionId ? 38 : 0);
     if (bytes > EXTRACTION_HISTORY_MAX_BYTES) return false;
     this.clearRedo();
     this.pushUndo(cloneTransaction({ identity: this.nextIdentity++, kind: 'semantic', writes: [],
       affected: { sheetIds: [...new Set([...before.manifest.sheetIds, ...after.manifest.sheetIds])], cells: [] },
-      bytes, snapshots: { before, after } }));
+      bytes, snapshots: { before, after }, transitionId }));
     return true;
   }
   recordOrder(order: NonNullable<ContentTransaction['order']>) {

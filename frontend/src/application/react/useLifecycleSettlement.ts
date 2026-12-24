@@ -44,11 +44,14 @@ export function useLifecycleSettlement(options: {
     if (!local) return transport;
     return transport ? Promise.all([local, transport]).then(() => undefined) : local;
   };
-  function submit<T extends { ok: true; value: Workbook }>(before: Workbook, result: T, onSuccess: (after: Workbook, receipt?: LifecycleReceipt) => void = options.resetHistory, publication?: LifecyclePublication, replay?: Extract<WorkbookPersistenceIntent, { kind: 'model-lifecycle' }>['replay']): Promise<T | TransitionFailure> {
+  function submit<T extends { ok: true; value: Workbook }>(before: Workbook, result: T, onSuccess: (after: Workbook, receipt?: LifecycleReceipt) => void = options.resetHistory, publication?: LifecyclePublication, replay?: Extract<WorkbookPersistenceIntent, { kind: 'model-lifecycle' }>['replay'], deferPublication = false): Promise<T | TransitionFailure> {
     let release!: () => void;
     pending.current = new Promise<void>((resolve) => { release = resolve; });
-    options.setWorkbook(result.value, { kind: 'structure' });
-    publication?.(before, result.value, 'optimistic');
+    const optimistic = !deferPublication || !options.autosaveEnabled;
+    if (optimistic) {
+      options.setWorkbook(result.value, { kind: 'structure' });
+      publication?.(before, result.value, 'optimistic');
+    }
     if (!options.autosaveEnabled) {
       onSuccess(result.value);
       pending.current = undefined;
@@ -74,10 +77,12 @@ export function useLifecycleSettlement(options: {
         const restored = { ...before, documents };
         return restored;
       };
-      const beforeRollback = options.current.current;
-      const restored = restore(beforeRollback);
-      options.setWorkbook(restored, { kind: 'structure' });
-      publication?.(beforeRollback, restored, 'rollback');
+      if (optimistic) {
+        const beforeRollback = options.current.current;
+        const restored = restore(beforeRollback);
+        options.setWorkbook(restored, { kind: 'structure' });
+        publication?.(beforeRollback, restored, 'rollback');
+      }
       if (entry.status === 'blocked') {
         // Never dispatched, so definitely not committed; the captured snapshot
         // would be stale once the predecessor recovers. Discard as before.

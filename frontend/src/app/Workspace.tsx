@@ -108,7 +108,7 @@ export function Workspace({
   onNavigateCell,
   onNavigateKeyboardCell,
   onOpenDataModels,
-  onOpenFunctions,
+  onOpenFunctions, onLoadDemoWorkbook,
   onOpenRenameDialog,
   onPresentationChange,
   onRetryFailedSaves,
@@ -157,7 +157,7 @@ export function Workspace({
   onUpdateEditView?: (selection: { start: number; end: number }, scrollTop: number) => void;
   onNavigateCell: (target: CellTarget, direction: CellNavigationDirection) => void;
   onNavigateKeyboardCell: (target: CellTarget, request: import('@grid/cellInteractionContracts').CellNavigationRequest) => boolean;
-  onOpenFunctions?: () => void;
+  onOpenFunctions?: () => void; onLoadDemoWorkbook?: () => void;
   onOpenDataModels?: (modelId?: string, propertyId?: string, onClose?: () => void) => void;
   onOpenRenameDialog: (sheet: SheetDocument) => void;
   onPresentationChange?: (snapshot: PresentationSnapshot) => void;
@@ -1073,7 +1073,7 @@ export function Workspace({
     formatting: formattingProjection, referencesVisible: referenceLinksVisible, canUndo, canRedo, canRetryFailedSaves,
     navigation: navigationHistory, closePalette: closeCommandPalette,
     openPanel: () => { setPaletteChoices(null); setRowPickerOpen(false); setPaletteView((view) => view + 1); setCommandPaletteOpen(true); },
-    onOpenDataModels, onOpenFunctions, onSortSheet: openSort, onRename: handleOpenRenameDialog,
+    onOpenDataModels, onOpenFunctions, onLoadDemoWorkbook, onSortSheet: openSort, onRename: handleOpenRenameDialog,
     onDelete: (sheet) => { if (editingCell?.target.sheetId === sheet.id) onCancelEdit(); return commands.deleteSheet(sheet.id); },
     onEdit: onStartEdit,
     onSelectAxis: (axis, target) => onSelectAxis(axis, target, false),
