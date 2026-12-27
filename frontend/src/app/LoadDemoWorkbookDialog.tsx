@@ -1,3 +1,4 @@
+import type { DemoWorkbookKind } from '@application/core/demoWorkbookKind';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { matchesShortcut } from '@shared/keyboard/keymap';
 import type { DemoWorkbookSubmission, TransitionFailure } from '@application/react/workbookControllerTypes';
@@ -11,7 +12,8 @@ const failureMessages: Record<TransitionFailure['reason'], string> = {
   'sorting-history-too-large': 'This workbook is too large to replace in one undoable step.',
 };
 
-export function LoadDemoWorkbookDialog({ load, onLoaded, onCancel }: {
+export function LoadDemoWorkbookDialog({ kind, load, onLoaded, onCancel }: {
+  kind: DemoWorkbookKind;
   load: (onLoaded: () => void) => DemoWorkbookSubmission;
   onLoaded: () => void;
   onCancel: () => void;
@@ -57,10 +59,11 @@ export function LoadDemoWorkbookDialog({ load, onLoaded, onCancel }: {
   return <div className="dialog-backdrop" role="presentation">
     <section aria-describedby="load-demo-description" aria-labelledby="load-demo-title" aria-modal="true" ref={dialog}
       className="sheet-dialog" onKeyDown={onKeyDown} role="dialog" tabIndex={-1}>
-      <h2 id="load-demo-title">Load demo workbook?</h2>
+      <h2 id="load-demo-title">{kind === 'studio' ? 'Load studio demo workbook?' : 'Load UK Self Assessment demo workbook?'}</h2>
       <div id="load-demo-description">
-        This replaces all current sheets and data models with the built-in example. It adds a budget status function and keeps your existing custom functions, but references to replaced sheets may break.
-        Undo restores the previous sheets and models during this session; the function stays in the library.
+        This replaces all current sheets and data models. Your existing custom functions are kept, but references to replaced sheets may break.
+        {kind === 'studio' ? ' The studio example adds a budget status function that stays in the library.' : ' The 2026/27 tax template starts with zero in every personal amount and includes official tax parameters.'}
+        {' Undo restores the previous sheets and models during this session.'}
       </div>
       {busy ? <p role="status">Loading demo workbook…</p> : null}
       {error ? <p className="form-error" role="alert">{error}</p> : null}

@@ -1,3 +1,4 @@
+import type { DemoWorkbookKind } from '@application/core/demoWorkbookKind';
 import type { AxisSizeWrite, FormatWrite, SheetDocument, MutationResult, SheetFrameSize, SheetZOrderDirection, Workbook, WorkspacePosition, ValidationResult, DataModel } from '@workbook/core/model';
 import { cellKey, type CellKey } from '@workbook/core/address';
 import { cellAddressOf } from '@workbook/core/cellIdentity';
@@ -20,7 +21,7 @@ export type LifecyclePublication = (before: Workbook, after: Workbook, phase: 'o
 
 export type WorkbookCommands = {
   currentWorkbook: () => Workbook;
-  loadDemoWorkbook: (onLoaded: () => void) => DemoWorkbookSubmission;
+  loadDemoWorkbook: (kind: DemoWorkbookKind, onLoaded: () => void) => DemoWorkbookSubmission;
   setFunction: (declaration: import('@application/core/functionCommands').FunctionDeclaration, previousName?: string) => FunctionSubmission;
   deleteFunction: (name: string) => FunctionSubmission;
   configureSorting: (sheetId: string, criteria: readonly import('@workbook/core/model').SortCriterion[]) => SortingSubmission;

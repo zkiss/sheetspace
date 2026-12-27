@@ -17,8 +17,9 @@ function openCommand(label: string) {
 
 function openDemoDialog() {
   openCommand('Load demo workbook');
-  fireEvent.click(screen.getByRole('button', { name: 'Load demo workbook…' }));
-  return screen.getByRole('dialog', { name: 'Load demo workbook?' });
+  expect(screen.getByRole('button', { name: 'Load demo workbook: UK Self Assessment…' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Load demo workbook: Studio profitability…' }));
+  return screen.getByRole('dialog', { name: 'Load studio demo workbook?' });
 }
 
 function confirmLoad() {
@@ -50,7 +51,7 @@ it('keeps the original published while waiting, and reports a rejected replaceme
   const pending = deferred<never>();
   client.admitModelLifecycle.mockReturnValueOnce(pending.promise);
   confirmLoad();
-  const dialog = screen.getByRole('dialog', { name: 'Load demo workbook?' });
+  const dialog = screen.getByRole('dialog', { name: 'Load studio demo workbook?' });
   expect(within(dialog).getByRole('status')).toHaveTextContent('Loading demo workbook');
   expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
   expect(originalSheet()).toBeInTheDocument();
@@ -81,7 +82,7 @@ it('replaces all sheets in one save, undoes and redoes, then reloads a fresh cop
   expect(client.replayModelLifecycle).toHaveBeenCalledTimes(2);
   confirmLoad();
   await waitFor(() => expect(client.admitModelLifecycle).toHaveBeenCalledTimes(2));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Load demo workbook?' })).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Load studio demo workbook?' })).not.toBeInTheDocument());
   const second: Workbook = await client.loadWorkbook();
   expect(second.manifest.sheetIds).toHaveLength(first.manifest.sheetIds.length);
   expect(second.functions?.map(({ name, identity }) => ({ name, identity })))
@@ -112,7 +113,7 @@ it('retries a lost response with the original operation and records its undo onc
     throw new Error('Connection lost after saving');
   });
   confirmLoad();
-  const dialog = screen.getByRole('dialog', { name: 'Load demo workbook?' });
+  const dialog = screen.getByRole('dialog', { name: 'Load studio demo workbook?' });
   expect(await within(dialog).findByRole('alert')).toHaveTextContent('could not be confirmed');
   expect(originalSheet()).toBeInTheDocument();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
@@ -123,4 +124,24 @@ it('retries a lost response with the original operation and records its undo onc
   openCommand('Undo');
   fireEvent.click(screen.getByRole('button', { name: /^Undo(?: |$)/ }));
   await waitFor(() => expect(originalSheet()).toBeInTheDocument());
+});
+
+it('offers the zero-input UK tax template separately and restores the studio demo on undo', async () => {
+  const { client } = setup();
+  confirmLoad();
+  await waitFor(() => expect(demoSheet()).toBeInTheDocument());
+  openCommand('UK Self Assessment');
+  fireEvent.click(screen.getByRole('button', { name: 'Load demo workbook: UK Self Assessment…' }));
+  const dialog = screen.getByRole('dialog', { name: 'Load UK Self Assessment demo workbook?' });
+  expect(dialog).toHaveTextContent('zero in every personal amount');
+  expect(demoSheet()).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Load demo workbook' }));
+  await screen.findByRole('article', { name: 'Sheet UK Self Assessment 2026/27' });
+  expect(screen.queryByRole('article', { name: 'Sheet Project Profitability' })).not.toBeInTheDocument();
+  const saved: Workbook = await client.loadWorkbook();
+  expect(saved.functions?.map(({ name }) => name)).toEqual(['BUDGET_STATUS']);
+  expect(Object.keys(saved.dataModels ?? {})).toEqual([]);
+  openCommand('Undo');
+  fireEvent.click(screen.getByRole('button', { name: /^Undo(?: |$)/ }));
+  await waitFor(() => expect(demoSheet()).toBeInTheDocument());
 });

@@ -1,3 +1,4 @@
+import type { DemoWorkbookKind } from '@application/core/demoWorkbookKind';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { systemClipboard, type SystemClipboardContent } from './systemClipboard';
 import type { WorkbookCommands } from '@application/react/useWorkbookController';
@@ -53,7 +54,7 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
   canUndo: boolean; canRedo: boolean; canRetryFailedSaves: boolean;
   navigation: { canGoBack: boolean; canGoForward: boolean; traverse: (direction: 'back' | 'forward') => boolean };
   closePalette: (restoreFocus?: boolean) => void; openPanel: () => void;
-  onCreateSheet: () => void; onLoadDemoWorkbook?: () => void;
+  onCreateSheet: () => void; onLoadDemoWorkbook?: (kind: DemoWorkbookKind) => void;
   onOpenDataModels?: (modelId?: string) => void; onRename: (sheet: SheetDocument) => void;
   onOpenFunctions?: () => void; onSortSheet?: (sheetId: string, preferredColumnId?: string) => void;
   onDelete: (sheet: SheetDocument) => void; onEdit: (target: CellTarget) => void; onClear: (target: CellTarget) => void;
@@ -123,7 +124,10 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
     actions.push({ id, label, group, run: action, unavailable, shortcut: shortcutLabel(id), keyboardContext });
   };
 
-  if (onLoadDemoWorkbook) add('load-demo-workbook', 'Load demo workbook…', 'Workspace', run(onLoadDemoWorkbook, false));
+  if (onLoadDemoWorkbook) {
+    add('load-demo-workbook', 'Load demo workbook: Studio profitability…', 'Workspace', run(() => onLoadDemoWorkbook('studio'), false));
+    add('load-uk-tax-demo-workbook', 'Load demo workbook: UK Self Assessment…', 'Workspace', run(() => onLoadDemoWorkbook('uk-tax'), false));
+  }
   add('new-sheet', 'New sheet…', 'Workspace', run(onCreateSheet, false));
   add('data-models', 'Data models…', 'Workspace', run(() => onOpenDataModels?.(), false), onOpenDataModels ? undefined : 'Data models unavailable');
   add('functions', 'Functions…', 'Workspace', run(() => onOpenFunctions?.(), false), onOpenFunctions ? undefined : 'Functions unavailable');

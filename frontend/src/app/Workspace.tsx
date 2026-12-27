@@ -1,3 +1,4 @@
+import type { DemoWorkbookKind } from '@application/core/demoWorkbookKind';
 import { FormulaEditorPanel } from '@application/react/FormulaEditorPanel';
 /* eslint-disable max-lines -- Workspace remains the existing composition root; focused history ownership is extracted. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -157,7 +158,7 @@ export function Workspace({
   onUpdateEditView?: (selection: { start: number; end: number }, scrollTop: number) => void;
   onNavigateCell: (target: CellTarget, direction: CellNavigationDirection) => void;
   onNavigateKeyboardCell: (target: CellTarget, request: import('@grid/cellInteractionContracts').CellNavigationRequest) => boolean;
-  onOpenFunctions?: () => void; onLoadDemoWorkbook?: () => void;
+  onOpenFunctions?: () => void; onLoadDemoWorkbook?: (kind: DemoWorkbookKind) => void;
   onOpenDataModels?: (modelId?: string, propertyId?: string, onClose?: () => void) => void;
   onOpenRenameDialog: (sheet: SheetDocument) => void;
   onPresentationChange?: (snapshot: PresentationSnapshot) => void;

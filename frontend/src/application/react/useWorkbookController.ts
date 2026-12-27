@@ -371,7 +371,7 @@ export function useWorkbookController({
     })),
     commands: {
       currentWorkbook: () => optimisticWorkbook.current,
-      loadDemoWorkbook: (onLoaded) => loadDemoWorkbook({ source: optimisticWorkbook.current, history: contentHistory, requireAuthority: autosaveEnabled, onLoaded, publishHistory,
+      loadDemoWorkbook: (kind, onLoaded) => loadDemoWorkbook({ kind, source: optimisticWorkbook.current, history: contentHistory, requireAuthority: autosaveEnabled, onLoaded, publishHistory,
         submit: (candidate, success) => applyModelLifecycleTransition(() => ({ ok: true as const, value: candidate }), success, true, undefined, { deferPublication: true }) }),
       setFunction: functions.set, deleteFunction: functions.delete,
       configureSorting: sortingHistory.configure,

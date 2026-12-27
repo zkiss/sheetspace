@@ -1,3 +1,4 @@
+import type { DemoWorkbookKind } from '@application/core/demoWorkbookKind';
 import { FormEvent, useCallback, useRef, useState } from 'react';
 import './App.css';
 import type { WorkbookApi } from '@infrastructure/persistence/workbookApi';
@@ -27,7 +28,7 @@ export function App({ apiClient, initialWorkbook }: AppProps = {}) {
   const presentation = useRef<PresentationSnapshot>({ canvas: true, generation: 0 });
   const handlePresentationChange = useCallback((snapshot: PresentationSnapshot) => { presentation.current = snapshot; }, []);
   const [pendingRename, setPendingRename] = useState<PendingSheetRename | null>(null);
-  const [demoOpen, setDemoOpen] = useState(false);
+  const [demoOpen, setDemoOpen] = useState<DemoWorkbookKind | null>(null);
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
   const [functionsOpen, setFunctionsOpen] = useState(false);
   const [dataModelsOpen, setDataModelsOpen] = useState(false);
@@ -146,7 +147,7 @@ export function App({ apiClient, initialWorkbook }: AppProps = {}) {
   }
 
   function closeDemoDialog() {
-    setDemoOpen(false);
+    setDemoOpen(null);
     queueMicrotask(() => document.getElementById('command-palette-button')?.focus());
   }
 
@@ -190,7 +191,7 @@ export function App({ apiClient, initialWorkbook }: AppProps = {}) {
         onNavigateCell={navigateCell}
         onNavigateKeyboardCell={navigateKeyboardCell}
         onOpenFunctions={() => setFunctionsOpen(true)}
-        onLoadDemoWorkbook={() => setDemoOpen(true)}
+        onLoadDemoWorkbook={setDemoOpen}
         onOpenDataModels={(modelId, propertyId, onClose) => { dataModelCloseFocus.current = onClose; setDataModelEditId(modelId); setDataModelPropertyId(propertyId); setDataModelsOpen(true); }}
         onOpenRenameDialog={openRenameDialog}
         onPresentationChange={handlePresentationChange}
@@ -233,7 +234,7 @@ export function App({ apiClient, initialWorkbook }: AppProps = {}) {
         </> : null}
       </div> : null}
 
-      {demoOpen ? <LoadDemoWorkbookDialog load={(onLoaded) => commands.loadDemoWorkbook(onLoaded)} onCancel={closeDemoDialog} onLoaded={() => {
+      {demoOpen ? <LoadDemoWorkbookDialog kind={demoOpen} load={(onLoaded) => commands.loadDemoWorkbook(demoOpen, onLoaded)} onCancel={closeDemoDialog} onLoaded={() => {
         cancelActiveEdit(); clearSelection();
         setWorkspaceVersion((version) => version + 1);
         closeDemoDialog();
