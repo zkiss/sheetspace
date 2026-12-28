@@ -24,7 +24,7 @@ function setup(overrides: Partial<ComponentProps<typeof SheetGrid>> = {}) {
   const grid = (target?: string, identity = 'undo-1', historyRestore?: { generation: number; left: number; top: number }, navigationRequestGeneration?: number | null, navigationTarget?: string, historyRevealReady = true) => <div ref={scrollContainerRef} style={{ overflow: 'auto' }}>
     <SheetGrid {...props} axisProjection={projectGridAxes(sheet)} historyFeedbackIdentity={target ? identity : undefined}
       historyRevealReady={historyRevealReady}
-      historyFeedbackCells={target ? new Map([[target, { before: 'old', beforeDisplay: 'old', after: 'new' }]]) : undefined}
+      historyRevealCellKey={target}
       historyRestore={historyRestore} navigationHighlightCellKey={navigationTarget ?? null} navigationHighlightIdentity={navigationTarget ? Number(identity) : undefined}
        navigationRequestGeneration={navigationRequestGeneration ?? undefined} navigationRequestCellKey={navigationTarget} onNavigationSettled={onNavigationSettled} />
   </div>;

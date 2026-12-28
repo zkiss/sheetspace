@@ -75,7 +75,7 @@ export function ErrorListCell({ error, column, selected, onSelect, onMove, onNav
     <span className="error-list-cell-text">{content}</span>
     {editing && <SheetGridCellEditor key={editing.sessionId} anchor={anchor} cellKey={['Cell', 'Error code', 'Error text', 'Stack trace'][column]!} sheetName="Errors"
       editingCell={{ ...editing, draft: document.raw }} interaction={{ FormulaEditor: Editor, updateValue: () => {},
-        cancel: () => close(true), commit: (_, restore) => close(Boolean(restore)), suspend: () => close(false),
+        cancel: () => close(true), commit: (_, restore) => close(Boolean(restore)), leave: () => close(false),
         commitAndNavigate: (_, request) => { close(false); onMove(request.key === 'Enter' ? (request.shift ? -1 : 1) : 0, request.key === 'Tab' ? (request.shift ? -1 : 1) : 0, request.key === 'Tab'); },
         formulaContext: { resolver: { currentSheetId: error.sheetId, sheetByQualifier: () => undefined, coordinateAt: () => undefined, addressOf: () => undefined },
           sheetNames: [], inspectionReferences: document.references, referenceColors: colors, onReferenceNavigate: navigate },

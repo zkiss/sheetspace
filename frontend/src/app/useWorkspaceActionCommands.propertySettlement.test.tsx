@@ -27,7 +27,7 @@ it.each(['owned', 'away-and-back', 'superseded', 'unmounted', 'success-after-sel
     commands: { currentWorkbook: () => current, replaceModelDeclaration }, controller: {}, sheet: bound, workbook: before, activeCell: cell,
     formatting: { descriptor: { valid: false } }, referencesVisible: true, canUndo: false, canRedo: false, canRetryFailedSaves: false,
     navigation: { canGoBack: false, canGoForward: false, traverse: vi.fn() }, closePalette: vi.fn(), openPanel: vi.fn(), onCreateSheet: vi.fn(),
-    onRename: vi.fn(), onDelete: vi.fn(), onEdit: vi.fn(), onClear: vi.fn(), onSelectAxis: vi.fn(), onSelectAll: vi.fn(),
+    onRename: vi.fn(), onDelete: vi.fn(), onEdit: vi.fn(), onSelectAxis: vi.fn(), onSelectAll: vi.fn(),
     onRowDeleted: vi.fn(), onColumnDeleted, onToggleReferences: vi.fn(), onFeedback: vi.fn(), onCopy: vi.fn(), onCut: vi.fn(),
     onPaste: vi.fn(), onCancelCut: vi.fn(), hasPendingCut: false,
   } as unknown as Parameters<typeof useWorkspaceActionCommands>[0];

@@ -1,4 +1,4 @@
-import { validRecordValue } from '@calculation/recordValidation';
+import { createRecordValueValidator } from '@calculation/recordValidation';
 import { prepareCellEdit, prepareCellInput } from './cellInputPreparation';
 import type { DataModel, Workbook } from '@workbook/core/model';
 
@@ -15,11 +15,11 @@ export function prepareEntryValue(raw: string, type: import('@workbook/core/mode
   return prepared.ok ? prepared.raw : undefined;
 }
 
-function fieldError(model: DataModel, propertyId: string, raw: string, workbook: Workbook, sheetId: string): string | undefined {
+function fieldError(model: DataModel, propertyId: string, raw: string, workbook: Workbook, sheetId: string, validate = createRecordValueValidator(workbook, sheetId)): string | undefined {
   const property = model.columns.find((column) => column.id === propertyId && column.kind === 'manual');
   if (!property) return undefined;
   const stored = prepareEntryValue(raw, property.type, workbook, sheetId);
-  if (stored !== undefined && validRecordValue(workbook, sheetId, stored, property.type)) return undefined;
+  if (stored !== undefined && validate(stored, property.type)) return undefined;
   return `Enter a valid ${property.type} value.`;
 }
 
@@ -30,10 +30,10 @@ export function changeEntryField(draft: ModelEntryDraft, model: DataModel, prope
   return { ...draft, fields: { ...draft.fields, [propertyId]: { raw, invalid: Boolean(error), ...(error && field.message ? { message: error } : {}) } } };
 }
 
-export function leaveEntryField(draft: ModelEntryDraft, model: DataModel, propertyId: string, workbook: Workbook, sheetId: string): ModelEntryDraft {
+export function leaveEntryField(draft: ModelEntryDraft, model: DataModel, propertyId: string, workbook: Workbook, sheetId: string, validate = createRecordValueValidator(workbook, sheetId)): ModelEntryDraft {
   const field = draft.fields[propertyId];
   if (!field || draft.modelId !== model.id) return draft;
-  const message = fieldError(model, propertyId, field.raw, workbook, sheetId);
+  const message = fieldError(model, propertyId, field.raw, workbook, sheetId, validate);
   return { ...draft, fields: { ...draft.fields, [propertyId]: { raw: field.raw, invalid: Boolean(message), ...(message ? { message } : {}) } } };
 }
 
@@ -46,9 +46,10 @@ export function dismissEntryFeedback(draft: ModelEntryDraft, propertyId: string)
 export function validateEntryDraft(draft: ModelEntryDraft, model: DataModel, workbook: Workbook, sheetId: string): { draft: ModelEntryDraft; firstInvalid?: string } {
   let next = draft;
   let firstInvalid: string | undefined;
+  const validate = createRecordValueValidator(workbook, sheetId);
   for (const column of model.columns) {
     if (column.kind !== 'manual') continue;
-    next = leaveEntryField(next, model, column.id, workbook, sheetId);
+    next = leaveEntryField(next, model, column.id, workbook, sheetId, validate);
     if (next.fields[column.id]?.invalid && !firstInvalid) firstInvalid = column.id;
   }
   return { draft: next, ...(firstInvalid ? { firstInvalid } : {}) };

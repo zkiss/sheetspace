@@ -1,11 +1,12 @@
 import type { SheetFrameSize } from '@workbook/core/model';
 import { zoomScaleBy } from './workspaceGeometry';
-import { canvasPresentation, interpolatePresentation, maximisedPresentation, restoredViewport } from './maximiseGeometry';
+import { canvasPresentation, maximisedPresentation, restoredViewport } from './maximiseGeometry';
+import { presentationMotion } from './presentationMotion';
 import type { SavedFrame, SheetPresentation } from './maximiseGeometry';
 
 export const MAXIMISE_TRANSITION_MS = 475;
 type Mode = 'canvas' | 'entering' | 'maximised' | 'restoring';
-type Motion = { from: SheetPresentation; to: SheetPresentation; start: number };
+type Motion = ReturnType<typeof presentationMotion>;
 export type MaximiseState = {
   mode: Mode; identity: number; sheetId?: string; frame?: SavedFrame; size?: SheetFrameSize;
   zoom: number; motion?: Motion;
@@ -18,7 +19,7 @@ function validSize(size: SheetFrameSize | undefined): size is SheetFrameSize {
 }
 
 export function sampleMaximise(state: MaximiseState, now: number): SheetPresentation | undefined {
-  if (state.motion) return interpolatePresentation(state.motion.from, state.motion.to, (now - state.motion.start) / MAXIMISE_TRANSITION_MS);
+  if (state.motion) return state.motion.sample(now).presentation;
   if (state.mode === 'maximised' && state.size) return maximisedPresentation(state.size, state.zoom);
   return undefined;
 }
@@ -26,7 +27,7 @@ export function sampleMaximise(state: MaximiseState, now: number): SheetPresenta
 function transition(state: MaximiseState, mode: 'entering' | 'restoring', from: SheetPresentation, now: number, reducedMotion: boolean): MaximiseState {
   const size = state.size!;
   const to = mode === 'entering' ? maximisedPresentation(size, state.zoom) : canvasPresentation(state.frame!, restoredViewport(state.frame!, size));
-  const next = { ...state, mode, identity: state.identity + 1, motion: { from, to, start: now } };
+  const next = { ...state, mode, identity: state.identity + 1, motion: presentationMotion(from, to, now, MAXIMISE_TRANSITION_MS, state.motion?.sample(now)) };
   return reducedMotion ? completeMaximise(next, next.identity) : next;
 }
 
@@ -34,7 +35,7 @@ function transition(state: MaximiseState, mode: 'entering' | 'restoring', from: 
 export function enterMaximise(state: MaximiseState, sheetId: string, frame: SavedFrame, size: SheetFrameSize, displayed: SheetPresentation, now: number, reducedMotion = false): MaximiseState {
   if (!validSize(size)) return state;
   if (state.mode !== 'canvas' && state.sheetId === sheetId) return state;
-  return transition({ ...state, sheetId, frame, size: { ...size }, zoom: 1 }, 'entering', displayed, now, reducedMotion);
+  return transition({ ...state, motion: undefined, sheetId, frame, size: { ...size }, zoom: 1 }, 'entering', displayed, now, reducedMotion);
 }
 
 export function toggleMaximise(state: MaximiseState, now: number, reducedMotion = false): MaximiseState {

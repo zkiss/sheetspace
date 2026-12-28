@@ -61,7 +61,7 @@ it('keeps a fit flight visible to Workspace until a user pan interrupts it', () 
   const plane = screen.getByTestId('workspace-plane');
   act(() => { measuredElementGeometry(surface, { width: 800, height: 600 }); });
   Object.defineProperty(document, 'timeline', { configurable: true, value: { currentTime: 1000 } });
-  const animation = { cancel: vi.fn(), currentTime: 40, effect: null, onfinish: null as (() => void) | null };
+  const animation = { cancel: vi.fn(), currentTime: 40, effect: null, playState: 'finished' as AnimationPlayState, onfinish: null as (() => void) | null };
   Object.defineProperty(plane, 'animate', { configurable: true, value: () => animation });
   Object.defineProperty(plane, 'getAnimations', { configurable: true, value: () => [animation] });
   const computedStyle = window.getComputedStyle;

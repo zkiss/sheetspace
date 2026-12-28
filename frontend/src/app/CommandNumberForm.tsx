@@ -1,20 +1,18 @@
 import { useState } from 'react';
 
-export type CommandNumberField = { label: string; value: number; min?: number; max?: number; integer?: boolean };
+import { parseCommandNumber, type CommandNumberField } from '@shared/commandNumberField';
+export type { CommandNumberField } from '@shared/commandNumberField';
 
 export function CommandNumberForm({ fields, onApply }: { fields: readonly CommandNumberField[]; onApply: (values: number[]) => string | undefined }) {
   const [values, setValues] = useState(() => fields.map((field) => String(field.value)));
   const [error, setError] = useState('');
   return <form className="command-number-form" noValidate onSubmit={(event) => {
     event.preventDefault();
-    const numbers = values.map(Number);
-    const invalid = fields.findIndex((field, index) => !values[index]?.trim() || !Number.isFinite(numbers[index])
-      || (field.integer && !Number.isInteger(numbers[index]))
-      || (field.min !== undefined && numbers[index]! < field.min) || (field.max !== undefined && numbers[index]! > field.max));
-    if (invalid >= 0) {
-      const field = fields[invalid]!;
-      setError(`Enter a valid ${field.integer ? 'whole number' : 'number'} for ${field.label}${field.min !== undefined ? `, at least ${field.min}` : ''}${field.max !== undefined ? `, at most ${field.max}` : ''}.`);
-      return;
+    const numbers: number[] = [];
+    for (const [index, field] of fields.entries()) {
+      const parsed = parseCommandNumber(field, values[index] ?? '');
+      if (!parsed.ok) { setError(parsed.message); return; }
+      numbers.push(parsed.value);
     }
     setError(onApply(numbers) ?? '');
   }}>

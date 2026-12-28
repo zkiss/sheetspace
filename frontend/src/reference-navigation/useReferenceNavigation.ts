@@ -9,6 +9,9 @@ import { detailedViewportScaleForSheet, rangeFitsSheetViewport } from '@grid/gri
 import { clampWorkspaceZoom, type WorkspaceTargetRect, workspaceRectForFrame, WORKSPACE_NAVIGATION_TRANSITION_MS } from '@workspace/workspaceGeometry';
 import type { NavigationOperation } from './useNavigationHistory';
 
+type ReferenceMotionOptions = { forceOversized?: boolean; minimumScale?: number; naturalScale?: number; onSettled?: () => void; onFailure?: (reason: 'unavailable' | 'cancelled') => void };
+type ResolveTarget = () => { target: WorkspaceTargetRect; options: ReferenceMotionOptions } | undefined;
+
 const NAVIGATION_HIGHLIGHT_MS = 1200;
 
 function normalizedRange(reference: FormulaInspectionReference, sheet: SheetDocument): CellRange | undefined {
@@ -47,12 +50,14 @@ export function useReferenceNavigation({
     target: WorkspaceTargetRect,
     options?: { forceOversized?: boolean; minimumScale?: number; naturalScale?: number; onSettled?: () => void; onFailure?: (reason: 'unavailable' | 'cancelled') => void },
   ) => () => void;
-  navigateDestination?: (sheetId: string, target: WorkspaceTargetRect, options: { forceOversized?: boolean; minimumScale?: number; naturalScale?: number; onSettled?: () => void; onFailure?: (reason: 'unavailable' | 'cancelled') => void }) => () => void;
+  navigateDestination?: (sheetId: string, target: WorkspaceTargetRect, options: ReferenceMotionOptions, resolveTarget?: ResolveTarget) => () => void;
   onSelectReferenceTarget: (target: ReferenceNavigationTarget) => void;
   onExplicitNavigation?: (navigate: (operation: NavigationOperation | (() => void)) => void) => void;
   startNavigation?: (operation: NavigationOperation, target: ReferenceNavigationTarget, startViewport: (settled: () => void, failed: (reason: 'unavailable' | 'cancelled') => void) => () => void, onReady: () => void, onRetire?: () => void) => void;
   workbook: Workbook;
 }) {
+  const latestWorkbook = useRef(workbook);
+  latestWorkbook.current = workbook;
   const nextHighlightIdentity = useRef(1);
   const arrivalSequence = useRef(0);
   const [highlight, setHighlight] =
@@ -74,7 +79,7 @@ export function useReferenceNavigation({
   }, [highlight]);
 
   useEffect(() => {
-    if (!navigationMotion) {
+    if (!navigationMotion || navigateDestination) {
       return;
     }
 
@@ -83,7 +88,7 @@ export function useReferenceNavigation({
       WORKSPACE_NAVIGATION_TRANSITION_MS,
     );
     return () => window.clearTimeout(timeout);
-  }, [navigationMotion]);
+  }, [navigationMotion, navigateDestination]);
 
   function navigateTarget(target: ReferenceNavigationTarget, targetSheet: SheetDocument, options: { forceOversized?: boolean } = {}) {
     const normalized: CellRange | undefined = target.kind === 'range'
@@ -117,11 +122,25 @@ export function useReferenceNavigation({
       };
       const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
       setNavigationMotion(!reduceMotion);
-      const startViewport = (settled: () => void, failed: (reason: 'unavailable' | 'cancelled') => void = () => {}) => (navigateDestination ? (rect: WorkspaceTargetRect, motionOptions: Parameters<NonNullable<typeof navigateDestination>>[2]) => navigateDestination(targetSheet.id, rect, motionOptions) : navigateToTarget)(workspaceRectForFrame(targetSheet.frame), {
+      const resolveTarget: ResolveTarget = () => {
+        const sheet = findSheetById(latestWorkbook.current, targetSheet.id);
+        if (!sheet) return undefined;
+        const range = target.kind === 'range' ? addressRangeOf(sheet.content, target.range) : undefined;
+        if (target.kind === 'range' ? !range : !target.target.cell || !cellAddressOf(sheet.content, target.target.cell)) return undefined;
+        return { target: workspaceRectForFrame(sheet.frame), options: {
+          forceOversized: options.forceOversized ?? (target.kind === 'range' && !rangeFitsSheetViewport(range!, sheet)),
+          minimumScale: detailedViewportScaleForSheet(sheet),
+          naturalScale: clampWorkspaceZoom(1 / sheet.frame.visualScale),
+        } };
+      };
+      const startViewport = (settled: () => void, failed: (reason: 'unavailable' | 'cancelled') => void = () => {}) => (navigateDestination ? (rect: WorkspaceTargetRect, motionOptions: Parameters<NonNullable<typeof navigateDestination>>[2]) => navigateDestination(targetSheet.id, rect, motionOptions, resolveTarget) : navigateToTarget)(workspaceRectForFrame(targetSheet.frame), {
         forceOversized: options.forceOversized ?? (target.kind === 'range' && !rangeFitsSheetViewport(normalized, targetSheet)),
         minimumScale: detailedViewportScaleForSheet(targetSheet),
         naturalScale: clampWorkspaceZoom(1 / targetSheet.frame.visualScale),
-        onSettled: settled,
+        onSettled: () => {
+          if (navigateDestination && arrivalSequence.current === sequence) setNavigationMotion(false);
+          settled();
+        },
         onFailure: failed,
       });
       if (startNavigation) startNavigation(navigationOperation, target, startViewport, arrive, retire);
@@ -157,7 +176,7 @@ export function useReferenceNavigation({
     const target: ReferenceNavigationTarget = reference.target.kind === 'range'
       ? { kind: 'range', sheetId: targetSheet.id, range: stableRange }
       : { kind: 'cell', target: { sheetId: targetSheet.id, cell: stableRange.start } };
-    return navigateTarget(target, targetSheet, { forceOversized: reference.target.kind === 'range' && !rangeFitsSheetViewport(range, targetSheet) });
+    return navigateTarget(target, targetSheet);
   }
 
   return {

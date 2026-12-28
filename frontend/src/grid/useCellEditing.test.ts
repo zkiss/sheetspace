@@ -26,12 +26,12 @@ describe('useCellEditing', () => {
     expect(commands.updateCellContent).not.toHaveBeenCalled();
   });
 
-  it('replaces a suspended cell draft when typing deliberately starts a new edit', () => {
+  it('starts a new cell edit with the typed character after navigating away', () => {
     const { result, sheet } = renderCellEditing();
     const a1 = cellTargetAt(sheet, 'A1')!;
 
     act(() => {
-      result.current.startEditingCell(a1, 'suspended draft');
+      result.current.startEditingCell(a1, 'unfinished edit');
       result.current.navigateCell(a1, 'right');
       result.current.startEditingCell(a1, 'x');
     });
@@ -272,7 +272,7 @@ describe('useCellEditing', () => {
 
       act(() => {
         result.current.commitActiveEdit(olderSession);
-        result.current.suspendActiveEdit(olderSession);
+        result.current.discardActiveEdit(olderSession);
         result.current.commitEditAndNavigate(olderSession, 'tab');
       });
 

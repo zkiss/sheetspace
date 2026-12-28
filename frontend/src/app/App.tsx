@@ -1,3 +1,4 @@
+import { workbookMutationFailureMessage } from './commandFailureMessage';
 import type { DemoWorkbookKind } from '@application/core/demoWorkbookKind';
 import { FormEvent, useCallback, useRef, useState } from 'react';
 import './App.css';
@@ -49,7 +50,7 @@ export function App({ apiClient, initialWorkbook }: AppProps = {}) {
     clearSelection,
     commitActiveEdit,
     commitEditAndNavigate,
-    suspendActiveEdit,
+    discardActiveEdit,
     editingCell,
     extendSelection,
     focusSelection,
@@ -184,7 +185,7 @@ export function App({ apiClient, initialWorkbook }: AppProps = {}) {
         onClearSelection={clearSelection}
         onCommitEdit={commitActiveEdit}
         onCommitEditAndNavigate={commitEditAndNavigate}
-        onSuspendEdit={suspendActiveEdit}
+        onDiscardEdit={discardActiveEdit}
         onCreateSheet={openCreationDialog}
         onEditValueChange={updateEditingCellValue}
         onUpdateEditView={updateEditingCellView}
@@ -213,15 +214,7 @@ export function App({ apiClient, initialWorkbook }: AppProps = {}) {
         saveStatus={saveStatus}
         workbook={workbook}
       />
-      {mutationFailure ? <p className="form-error" role="alert">{({
-        'pending-model-transition': 'Wait for the data model change to finish.',
-        'pending-axis-creation': 'Wait for row or column creation to finish.',
-        'pending-sheet-creation': 'Wait for sheet creation to finish.',
-        'blocked-persistence-prerequisite': 'Retry earlier failed saves first.',
-        'sorting-history-too-large': 'This change is too large to undo.',
-        'stale-history': 'The workbook has changed since this step. Undo or redo would overwrite those changes.',
-        'history-save-failed': 'Could not confirm the undo or redo. Retry failed saves if available.',
-      })[mutationFailure]} Your change was not applied.</p> : null}
+      {mutationFailure ? <p className="form-error" role="alert">{workbookMutationFailureMessage(mutationFailure)}</p> : null}
       {recordReplay.error ? <p className="form-error" role="alert">Undo or redo could not be completed: {recordReplay.error}</p> : null}
       {recordReplay.unresolved ? <div role="status">The previous undo or redo needs confirmation before another history action.
         <button type="button" disabled={recordReplay.pending} onClick={commands.undo}>Confirm previous undo or redo</button>

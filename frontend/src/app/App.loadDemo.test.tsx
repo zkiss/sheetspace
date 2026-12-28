@@ -5,6 +5,7 @@ import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactori
 import { WorkbookApiError } from '@infrastructure/persistence/workbookApi';
 import { App } from './App';
 import type { Workbook } from '@workbook/core/model';
+import { cellIdentityAt, cellIdentityKey } from '@workbook/core/cellIdentity';
 
 const originalSheet = () => screen.getByRole('article', { name: 'Sheet Original work' });
 const demoSheet = () => screen.getByRole('article', { name: 'Sheet Project Profitability' });
@@ -90,18 +91,59 @@ it('replaces all sheets in one save, undoes and redoes, then reloads a fresh cop
   expect(second.manifest.sheetIds.some((id: string) => first.manifest.sheetIds.includes(id))).toBe(false);
 });
 
+it('undoes and redoes formatting across demo replacement without losing saved changes', async () => {
+  const { client } = setup();
+  const toggleBold = (sheet: HTMLElement, address: string) => {
+    fireEvent.click(within(sheet).getByRole('cell', { name: new RegExp(`${address} cell$`) }));
+    openCommand('Toggle bold');
+    fireEvent.click(screen.getByRole('button', { name: /^Toggle bold/ }));
+  };
+  const history = (direction: 'Undo' | 'Redo') => {
+    openCommand(direction);
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${direction}(?: |$)`) }));
+  };
+  const weight = async (name: string, address: 'A1' | 'A5') => {
+    const workbook: Workbook = await client.loadWorkbook();
+    const sheet = Object.values(workbook.documents).find((document) => document.name === name)!;
+    return sheet.presentation.formatOverrides?.cells[cellIdentityKey(cellIdentityAt(sheet.content, address)!)]?.fontWeight;
+  };
+  toggleBold(originalSheet(), 'A1');
+  await waitFor(async () => expect(await weight('Original work', 'A1')).toBe('bold'));
+  confirmLoad();
+  await waitFor(() => expect(demoSheet()).toBeInTheDocument());
+  toggleBold(demoSheet(), 'A5');
+  await waitFor(async () => expect(await weight('Project Profitability', 'A5')).toBe('bold'));
+  history('Undo');
+  await waitFor(async () => expect(await weight('Project Profitability', 'A5')).toBeUndefined());
+  history('Undo');
+  await waitFor(() => expect(originalSheet()).toBeInTheDocument());
+  expect(await weight('Original work', 'A1')).toBe('bold');
+  history('Undo');
+  await waitFor(async () => expect(await weight('Original work', 'A1')).toBeUndefined());
+  history('Redo');
+  await waitFor(async () => expect(await weight('Original work', 'A1')).toBe('bold'));
+  history('Redo');
+  await waitFor(() => expect(demoSheet()).toBeInTheDocument());
+  expect(await weight('Project Profitability', 'A5')).toBeUndefined();
+  history('Redo');
+  await waitFor(async () => expect(await weight('Project Profitability', 'A5')).toBe('bold'));
+  expect(client.replayModelLifecycle).toHaveBeenCalledTimes(2);
+});
+
 it('reports a stale undo rather than dropping an untracked edit to the demo', async () => {
   const { client } = setup();
   confirmLoad();
   await waitFor(() => expect(demoSheet()).toBeInTheDocument());
-  const a5 = within(demoSheet()).getByRole('cell', { name: /A5 cell$/ });
-  fireEvent.click(a5);
-  openCommand('Toggle bold');
-  fireEvent.click(screen.getByRole('button', { name: /^Toggle bold/ }));
+  fireEvent.click(within(demoSheet()).getByRole('cell', { name: /A5 cell$/ }));
+  openCommand('Rename sheet');
+  fireEvent.click(screen.getByRole('button', { name: /^Rename sheet/ }));
+  fireEvent.change(screen.getByLabelText('Sheet name'), { target: { value: 'Renamed demo' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(screen.getByRole('article', { name: 'Sheet Renamed demo' })).toBeInTheDocument());
   openCommand('Undo');
   fireEvent.click(screen.getByRole('button', { name: /^Undo(?: |$)/ }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Undo or redo would overwrite those changes');
-  expect(demoSheet()).toBeInTheDocument();
+  expect(screen.getByRole('article', { name: 'Sheet Renamed demo' })).toBeInTheDocument();
   expect(client.replayModelLifecycle).not.toHaveBeenCalled();
 });
 

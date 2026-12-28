@@ -1,6 +1,5 @@
 import { matchesShortcut, type KeyboardInput, type Keymap, type Platform } from '@shared/keyboard/keymap';
-import { displayFormulaValue, displayRawCellValue, type FormulaScalarValue } from '@calculation/formulaValue';
-import type { NumberFormat } from '@workbook/core/model';
+export { displayCellText as getSheetCellDisplayText } from '@calculation/formulaValue';
 import type { CellNavigationRequest } from './cellInteractionContracts';
 
 export type ColumnHeader = {
@@ -13,11 +12,6 @@ export type GridCellKeyboardAction =
   | { kind: 'start-edit'; initialValue?: string }
   | { kind: 'clear-cell' }
   | { kind: 'navigate'; request: CellNavigationRequest };
-
-export function getSheetCellDisplayText(raw: string | undefined, formulaResult?: FormulaScalarValue, format?: NumberFormat) {
-  if (formulaResult) return displayFormulaValue(formulaResult, format).display;
-  return raw === undefined ? '' : displayRawCellValue(raw, format).display;
-}
 
 export function gridCellKeyboardAction({
   altKey,

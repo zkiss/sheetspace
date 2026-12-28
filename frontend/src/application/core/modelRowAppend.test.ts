@@ -1,11 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { FormulaCalculation } from '@calculation/formulaCalculation';
 import type { DataModel, Workbook } from '@workbook/core/model';
 import { cellRawContent } from '@workbook/read/queries';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { appendRow } from '@workbook/mutations/operations';
 import { projectStoredFormula } from '@workbook/formula/storedFormulaProjection';
 import { bindSheetToModel } from './modelLifecycle';
-import { appendModelEntry, materializeAppendedModelRow } from './modelRowAppend';
+import { appendAndSortModelEntry, appendModelEntry, materializeAppendedModelRow } from './modelRowAppend';
 
 const model: DataModel = { id: 'model', name: 'Model', columns: [
   { id: 'input', name: 'Input', kind: 'manual', type: 'float' },
@@ -70,4 +71,14 @@ it('rejects a stale record if the sheet or its property binding changed, before 
   expect(() => appendModelEntry(workbook, 'deleted', 'model', 'server-row', { input: '9' })).toThrow('The sheet is no longer available.');
   expect(() => appendModelEntry(workbook, 'sheet', 'model', 'server-row', { removed: '9' })).toThrow('The model bindings changed.');
   expect(workbook).toEqual(original);
+});
+
+it('appends and materializes an unsorted record without a speculative calculation', () => {
+  const workbook = boundWorkbook();
+  const calculator = new FormulaCalculation();
+  const fork = vi.spyOn(calculator, 'fork');
+  const result = appendAndSortModelEntry(workbook, 'sheet', 'model', 'server-row', { input: '9' }, calculator);
+  expect(result.orders).toEqual([]);
+  expect(result.workbook).toEqual(appendModelEntry(workbook, 'sheet', 'model', 'server-row', { input: '9' }));
+  expect(fork).not.toHaveBeenCalled();
 });

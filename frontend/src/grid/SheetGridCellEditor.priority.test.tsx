@@ -11,7 +11,7 @@ const raw = '=SUM(@Source!A[1],SU)';
 describe('portal editor shortcut priority wiring', () => {
   it('passes workbook function declarations to cell help', () => {
     const element = document.createElement('div'); document.body.append(element);
-    const interaction = { FormulaEditor: FormulaEditorPanel, commit: vi.fn(), commitAndNavigate: vi.fn(), cancel: vi.fn(), suspend: vi.fn(), updateValue: vi.fn(), updateView: vi.fn(),
+    const interaction = { FormulaEditor: FormulaEditorPanel, commit: vi.fn(), commitAndNavigate: vi.fn(), cancel: vi.fn(), leave: vi.fn(), updateValue: vi.fn(), updateView: vi.fn(),
       formulaContext: { resolver: { currentSheetId: 'inputs', sheetByQualifier: () => undefined, coordinateAt: () => undefined, addressOf: () => undefined }, sheetNames: [], customFunctions: [{ name: 'DoubleIt', parameters: [{ name: 'amount', type: 'int' as const }], body: '=@amount*2' }] } };
     const editingCell = { target: { sheetId: 'inputs', cell: { rowId: 'r1', columnId: 'c1' } }, draft: '=DoubleIt(', sessionId: 1 };
     const rendered = render(<SheetGridCellEditor anchor={{ current: element }} editingCell={editingCell} cellKey="A1" sheetName="Inputs" interaction={interaction} />);
@@ -25,7 +25,7 @@ describe('portal editor shortcut priority wiring', () => {
     const map = keymap as unknown as Record<string, Binding>; const originals = { ...map };
     const element = document.createElement('div'); document.body.append(element);
     const navigate = vi.fn(); const updateView = vi.fn();
-    const interaction = { FormulaEditor: FormulaEditorPanel, commit: vi.fn(), commitAndNavigate: vi.fn(), cancel: vi.fn(), suspend: vi.fn(), updateValue: vi.fn(), updateView,
+    const interaction = { FormulaEditor: FormulaEditorPanel, commit: vi.fn(), commitAndNavigate: vi.fn(), cancel: vi.fn(), leave: vi.fn(), updateValue: vi.fn(), updateView,
       formulaContext: { resolver: { currentSheetId: 'inputs', sheetByQualifier: () => undefined, coordinateAt: () => undefined, addressOf: () => undefined }, sheetNames: [], inspectionReferences: [reference], onReferenceNavigate: navigate } };
     const editingCell = { target: { sheetId: 'inputs', cell: { rowId: 'r1', columnId: 'c1' } }, draft: raw, sessionId: 1 };
     const rendered = render(<SheetGridCellEditor anchor={{ current: element }} editingCell={editingCell} cellKey="A1" sheetName="Inputs" interaction={interaction} />);
@@ -45,12 +45,12 @@ describe('portal editor shortcut priority wiring', () => {
       if (action === 'mode') {
         expect(editor.closest('[data-editor-mode]')).toHaveAttribute('data-editor-mode', 'heavy');
         expect(screen.getByRole('textbox')).toBe(editor); expect(editor).toHaveFocus(); expect(editor.selectionStart).toBe(8);
-        expect(interaction.suspend).not.toHaveBeenCalled(); expect(navigate).not.toHaveBeenCalled();
+        expect(interaction.leave).not.toHaveBeenCalled(); expect(navigate).not.toHaveBeenCalled();
       } else {
-        expect(interaction.suspend).toHaveBeenCalledOnce();
-        expect(interaction.suspend).toHaveBeenCalledWith({ ...editingCell, selection: { start: 8, end: 8 }, scrollTop: 12 });
+        expect(interaction.leave).toHaveBeenCalledOnce();
+        expect(interaction.leave).toHaveBeenCalledWith(expect.objectContaining({ sessionId: editingCell.sessionId }));
         expect(navigate).toHaveBeenCalledWith(reference);
-        expect(interaction.suspend.mock.invocationCallOrder[0]).toBeLessThan(navigate.mock.invocationCallOrder[0]);
+        expect(interaction.leave.mock.invocationCallOrder[0]).toBeLessThan(navigate.mock.invocationCallOrder[0]);
         fireEvent.blur(editor); expect(interaction.commit).not.toHaveBeenCalled();
       }
     } finally { rendered.unmount(); element.remove(); Object.assign(map, originals); }

@@ -1,3 +1,4 @@
+import type { GridHistoryFeedback } from './gridHistoryFeedback';
 import type { CreatingGridAxes } from '@application/core/gridAxisCreationState';
 import type { RefObject } from 'react';
 import type { CellRange } from '@workbook/core/address';
@@ -65,8 +66,8 @@ export type SheetGridProps = {
   navigationHighlightRange?: CellRange;
   /** One reference-navigation action, independent of range/projection allocations. */
   navigationHighlightIdentity?: number;
-  historyFeedbackCells?: ReadonlyMap<string, { before: string | null; beforeDisplay: string | null; after: string | null }>;
-  historyRevealCells?: ReadonlyMap<string, { before: string | null; beforeDisplay: string | null; after: string | null }>;
+  historyFeedback?: GridHistoryFeedback;
+  historyRevealCellKey?: string;
   canRevealHistory?: (sheetId: string, identity: string) => boolean;
   revealEnabled?: boolean;
   requireMeasuredViewport?: boolean;

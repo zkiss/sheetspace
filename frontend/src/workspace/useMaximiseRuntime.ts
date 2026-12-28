@@ -27,7 +27,6 @@ export function useMaximiseRuntime(handoff: Handoff, size: SheetFrameSize | null
   const ownership = useRef(0);
   const transaction = useRef(0);
   const presentationOwner = useRef(0);
-  const extractionGeometryOwner = useRef(0);
   const failedHandoff = useRef(0);
   const options = useRef({ handoff, size, reducedMotion, available, paint });
   options.current = { handoff, size, reducedMotion, available, paint };
@@ -54,8 +53,10 @@ export function useMaximiseRuntime(handoff: Handoff, size: SheetFrameSize | null
     const owner = ++transaction.current;
     if (frame.current !== undefined) cancelAnimationFrame(frame.current);
     frame.current = undefined;
-    cancelFlyover.current?.();
+    const previousFlyover = cancelFlyover.current;
     cancelFlyover.current = undefined;
+    const steering = retargetRestore && next.mode === 'restoring' && Boolean(next.motion);
+    if (!steering) previousFlyover?.();
     if (previous.identity !== next.identity) {
       release('cancelled');
       if (!retargetRestore) { ownership.current++; releaseCanvas('cancelled'); }
@@ -83,6 +84,7 @@ export function useMaximiseRuntime(handoff: Handoff, size: SheetFrameSize | null
         presentationOwner.current++;
         update(cancelMaximise(current.current), performance.now());
       }, MAXIMISE_TRANSITION_MS);
+      if (steering) previousFlyover?.();
       if (owner !== transaction.current) return;
       cancelFlyover.current = cancel;
     }
@@ -131,7 +133,18 @@ export function useMaximiseRuntime(handoff: Handoff, size: SheetFrameSize | null
     const owner = ++presentationOwner.current;
     return () => { if (presentationOwner.current === owner && current.current.motion) cancel(); };
   }
-  function zoom(factor: number) { presentationOwner.current++; const now = performance.now(); update(zoomMaximise(current.current, factor, now, options.current.reducedMotion), now); }
+  function applyZoom(factor: number) {
+    const now = performance.now();
+    update(zoomMaximise(current.current, factor, now, options.current.reducedMotion), now);
+  }
+  function zoom(factor: number) { presentationOwner.current++; applyZoom(factor); }
+  function startZoomGesture() {
+    if (current.current.mode !== 'entering' && current.current.mode !== 'maximised') return;
+    const owned = adoptPresentation();
+    return (factor: number) => {
+      if (owned()) applyZoom(factor);
+    };
+  }
   function settled(): Promise<Result> {
     if (!current.current.motion) return Promise.resolve('settled');
     return new Promise((resolve) => waiters.current.push(resolve));
@@ -159,7 +172,6 @@ export function useMaximiseRuntime(handoff: Handoff, size: SheetFrameSize | null
   }
   function ownedCanvasRestore() {
     const owner = ++presentationOwner.current;
-    const geometryOwner = extractionGeometryOwner.current;
     const handoffGeneration = failedHandoff.current;
     if (current.current.mode !== 'canvas' && current.current.mode !== 'restoring') {
       const now = performance.now();
@@ -170,7 +182,7 @@ export function useMaximiseRuntime(handoff: Handoff, size: SheetFrameSize | null
     const generation = ownership.current;
     const pending: Promise<Result> = presentationOwner.current !== owner ? Promise.resolve('cancelled') : current.current.motion
       ? new Promise((resolve) => canvasWaiters.current.push(resolve)) : Promise.resolve('settled');
-    const owned = () => presentationOwner.current === owner && extractionGeometryOwner.current === geometryOwner;
+    const owned = () => presentationOwner.current === owner;
     const completion = pending.then((result) => result === 'settled' && owned()
       && current.current.mode === 'canvas' && ownership.current === generation && failedHandoff.current === handoffGeneration ? 'settled' : 'cancelled');
     return {
@@ -186,13 +198,11 @@ export function useMaximiseRuntime(handoff: Handoff, size: SheetFrameSize | null
     const saved = existing.sheetId && savedFrame?.(existing.sheetId);
     if (saved) {
       const reconciled = reconcileMaximiseFrame(existing, saved, now);
-      if (reconciled !== existing) extractionGeometryOwner.current++;
       update(reconciled, now, false, existing.mode === 'restoring', existing.mode === 'entering');
       existing = current.current;
     }
     if (size) {
       const resized = resizeMaximise(existing, size, now, reducedMotion);
-      if (resized !== existing) extractionGeometryOwner.current++;
       update(resized, now, existing.mode === 'restoring' && resized.mode === 'canvas', existing.mode === 'restoring', existing.mode === 'entering', size);
     }
     if (reducedMotion && current.current.motion) update(completeMaximise(current.current, current.current.identity), now, current.current.mode === 'restoring', false, current.current.mode === 'entering');
@@ -209,5 +219,5 @@ export function useMaximiseRuntime(handoff: Handoff, size: SheetFrameSize | null
     releaseCanvas('cancelled');
     releaseTarget('cancelled');
   }, []);
-  return { state, presentation, enter, toggle, cancel, claimPresentation, adoptPresentation, zoom, settled, ensureCanvas, ensureMaximised, restoreToCanvas, ownedCanvasRestore, currentState: () => current.current, currentPresentation: () => displayedPresentation.current };
+  return { state, presentation, enter, toggle, cancel, claimPresentation, adoptPresentation, zoom, startZoomGesture, settled, ensureCanvas, ensureMaximised, restoreToCanvas, ownedCanvasRestore, currentState: () => current.current, currentPresentation: () => displayedPresentation.current };
 }

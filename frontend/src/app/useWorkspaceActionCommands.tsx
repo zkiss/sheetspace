@@ -4,16 +4,13 @@ import { systemClipboard, type SystemClipboardContent } from './systemClipboard'
 import type { WorkbookCommands } from '@application/react/useWorkbookController';
 import type { CellSelection, CellTarget } from '@grid/cellInteractionContracts';
 import type { SheetDocument, Workbook } from '@workbook/core/model';
-import { MAX_SHEET_VISUAL_SCALE, MIN_SHEET_VISUAL_SCALE } from '@workbook/core/model';
 import { AXIS_SIZE_LIMITS, DEFAULT_COLUMN_WIDTH, DEFAULT_ROW_HEIGHT } from '@workbook/core/axisSizePolicy';
 import { NUMBER_FORMAT_PRECISION_LIMITS } from '@workbook/core/numberFormat';
-import { materializeFormattingWrites } from '@workbook/read/formattingWrites';
-import { NumberFormatControls } from '@workspace/NumberFormatControls';
 import { ColourPicker } from '@workspace/ColourPicker';
 import { appearanceControlState } from '@workspace/formattingControlState';
 import { colourControlReadout } from '@workspace/colourControlReadout';
 import { SheetModelControls } from '@workspace/SheetModelControls';
-import { formattingActionWrites, numberFormatWithPrecision, type FormattingAction } from '@workspace/formattingActions';
+import { FORMAT_RESET_LABELS, FORMAT_RESET_PROPERTIES, formattingActionWrites, formattingResetUnavailable, NO_FORMAT_SELECTION, type FormattingAction } from '@workspace/formattingActions';
 import { formatControlState } from '@workspace/formattingControlState';
 import type { FormattingSelectionProjection } from '@workspace/useFormattingSelection';
 import type { useWorkspaceController } from '@workspace/useWorkspaceController';
@@ -29,10 +26,13 @@ import { extractionSelection } from './extractionSelection';
 import type { ExtractionRequest } from '@application/core/extractionPreparation';
 import { extractionFeedback } from './extractionFeedback';
 import { reorderSelection } from '@workbook/read/reorderSelection';
-import { selectedHeaderIds } from '@workspace/gridMenuCommands';
-import type { GridAxisMenuTarget } from '@workspace/workspaceContracts';
+import { gridMenuFormatResetUnavailable, gridMenuFormatResetWrites, selectedHeaderIds } from '@workspace/gridMenuCommands';
+import type { GridAxisMenuTarget, GridMenuTarget } from '@workspace/workspaceContracts';
 
-type Panel = { kind: 'format'; title: string } | { kind: 'colour'; title: string; property: 'textColor' | 'fillColor' } | { kind: 'model'; title: string; sheetId: string; initialAction?: 'unbind' }
+import { sheetScaleField } from '@workspace/sheetScaleEntry';
+import { commandFailureMessage } from './commandFailureMessage';
+
+type Panel = { kind: 'colour'; title: string; property: 'textColor' | 'fillColor' } | { kind: 'model'; title: string; sheetId: string; initialAction?: 'unbind' }
   | { kind: 'rename-column'; title: string; target: RenameColumnTarget; initialName: string }
   | { kind: 'delete-property'; title: string; target: Extract<RenameColumnTarget, { kind: 'property' }>; selection: CellTarget; sheet: SheetDocument }
   | { kind: 'numbers'; title: string; fields: readonly CommandNumberField[]; apply: (values: number[]) => unknown };
@@ -40,13 +40,13 @@ type Panel = { kind: 'format'; title: string } | { kind: 'colour'; title: string
 export function useWorkspaceActionCommands({ commands, controller, sheet, workbook, activeCell, selection, formatting, referencesVisible,
   maximise, extraction, workspaceView,
   selectionSettlement, restoreSelection,
-  canUndo, canRedo, canRetryFailedSaves, navigation, closePalette, openPanel, onCreateSheet, onLoadDemoWorkbook, onOpenDataModels, onOpenFunctions, onSortSheet, onRename, onDelete, onEdit, onClear,
+  canUndo, canRedo, canRetryFailedSaves, navigation, closePalette, openPanel, onCreateSheet, onLoadDemoWorkbook, onOpenDataModels, onOpenFunctions, onSortSheet, onRename, onDelete, onEdit,
   onSelectAxis, onSelectAll, onRowDeleted, onColumnDeleted, onToggleReferences, onFeedback, onCopy, onCut, onPaste, onCancelCut, hasPendingCut, clipboardAccess = systemClipboard }: {
   commands: WorkbookCommands;
   selectionSettlement?: Pick<ReturnType<typeof import('@grid/useCellEditing').useCellEditing>, 'queuedSelection' | 'beginSelectionSettlement' | 'ownsSelectionSettlement' | 'cancelSelectionSettlement' | 'reconcileSelectionPublication'>;
   restoreSelection?: (selection: CellSelection | null) => boolean;
   controller: ReturnType<typeof useWorkspaceController>;
-  workspaceView?: { hasSheets: boolean; showAllSheets: () => void; minimapVisible: boolean; toggleMinimap: () => void };
+  workspaceView?: { hasSheets: boolean; showAllSheetsUnavailable?: string; showAllSheets: () => void; minimapVisible: boolean; toggleMinimap: () => void };
   maximise?: { active: boolean; toggle: () => void; zoom: (factor: number) => void };
   extraction?: { request: (sheet: SheetDocument, selection: CellSelection) => ExtractionRequest | undefined; publication?: (request: ExtractionRequest, before: Workbook, after: Workbook) => void; onSuccess: (request: ExtractionRequest) => void; onAccepted?: (request: ExtractionRequest, target: SheetDocument) => void; onFailure?: (request?: ExtractionRequest) => void; managesOwnership?: boolean };
   sheet: SheetDocument | undefined; workbook: Workbook; activeCell: CellTarget | null; selection: CellSelection | null;
@@ -57,7 +57,7 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
   onCreateSheet: () => void; onLoadDemoWorkbook?: (kind: DemoWorkbookKind) => void;
   onOpenDataModels?: (modelId?: string) => void; onRename: (sheet: SheetDocument) => void;
   onOpenFunctions?: () => void; onSortSheet?: (sheetId: string, preferredColumnId?: string) => void;
-  onDelete: (sheet: SheetDocument) => void; onEdit: (target: CellTarget) => void; onClear: (target: CellTarget) => void;
+  onDelete: (sheet: SheetDocument) => void; onEdit: (target: CellTarget) => void;
   onSelectAxis: (axis: 'rows' | 'columns', target: CellTarget) => void; onSelectAll: (sheet: SheetDocument) => void;
   onRowDeleted: (sheet: SheetDocument, target: CellTarget) => void;
   onColumnDeleted: (sheet: SheetDocument, target: CellTarget) => void;
@@ -92,9 +92,9 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
   useEffect(() => () => { clipboardOperation.current += 1; cancelUnconfirmedCut(); }, []);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   function show(next: Panel) { setPanel(next); openPanel(); }
-  function failure(result: unknown) {
-    return result && typeof result === 'object' && 'ok' in result && !result.ok
-      ? `The command was not applied${'reason' in result ? `: ${String(result.reason)}` : ''}.` : undefined;
+  function executeAndReport(action: () => unknown) {
+    const message = commandFailureMessage(action());
+    if (message) onFeedback(message);
   }
   function deletionSettlement() {
     const revision = selectionRevision.current.revision;
@@ -110,7 +110,7 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
     };
   }
   function run(action: () => unknown, restoreFocus = true) {
-    return (context?: { restoreFocus?: boolean }) => { setPanel(null); closePalette(context?.restoreFocus ?? restoreFocus); const message = failure(action()); if (message) onFeedback(message); };
+    return (context?: { restoreFocus?: boolean }) => { setPanel(null); closePalette(context?.restoreFocus ?? restoreFocus); executeAndReport(action); };
   }
   function numbers(title: string, fields: readonly CommandNumberField[], apply: (values: number[]) => unknown) {
     return () => show({ kind: 'numbers', title, fields, apply });
@@ -118,7 +118,7 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
   const noSheet = sheet ? undefined : 'Select a sheet first';
   const noCell = activeCell ? undefined : 'Select a cell first';
   const noClipboardSelection = noCell ?? (!sheet || (selection && !projectSelection(sheet, selection)?.rectangular) ? 'Select a rectangular range first' : undefined);
-  const noFormat = formatting.descriptor.valid ? undefined : 'Select cells, rows, or columns first';
+  const noFormat = formatting.descriptor.valid ? undefined : NO_FORMAT_SELECTION;
   const actions: NavigationCommand[] = [];
   const add = (id: string, label: string, group: string, action: NavigationCommand['run'], unavailable?: string, keyboardContext?: readonly KeyboardContext[]) => {
     actions.push({ id, label, group, run: action, unavailable, shortcut: shortcutLabel(id), keyboardContext });
@@ -141,7 +141,7 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
   add('zoom-in', 'Zoom in', 'View', run(() => maximise?.active ? maximise.zoom(1.2) : controller.zoomWorkspaceBy(1.2)));
   add('zoom-out', 'Zoom out', 'View', run(() => maximise?.active ? maximise.zoom(1 / 1.2) : controller.zoomWorkspaceBy(1 / 1.2)));
   const noWorkspaceView = maximise?.active ? 'Restore to workspace first' : !workspaceView?.hasSheets ? 'No sheets to show' : undefined;
-  add('show-all-sheets', 'Show all sheets', 'View', run(() => workspaceView?.showAllSheets()), noWorkspaceView);
+  add('show-all-sheets', 'Show all sheets', 'View', run(() => workspaceView?.showAllSheets()), workspaceView?.showAllSheetsUnavailable ?? noWorkspaceView);
   add('toggle-minimap', workspaceView?.minimapVisible ? 'Hide minimap' : 'Show minimap', 'View', run(() => workspaceView?.toggleMinimap()), noWorkspaceView);
 
   if (!sheet?.modelId) {
@@ -164,7 +164,7 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
     const submission = ids ? commands.deleteAxes(sheet.id, axis, ids, settlement.publication)
       : axis === 'row' ? commands.deleteRow(sheet.id, cell.cell.rowId, settlement.publication)
         : commands.deleteColumn(sheet.id, cell.cell.columnId, settlement.publication);
-    const message = failure(submission.result);
+    const message = commandFailureMessage(submission.result);
     if (message) { if (settlement.owned()) closePalette(); settlement.retire(); onFeedback(message); return; }
     closePalette(false);
     function reportFailure(error: string) {
@@ -172,7 +172,7 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
       if (settlement.owned()) { settlement.restore(); closePalette(); }
     }
     void submission.completion.then((result) => {
-      const error = failure(result);
+      const error = commandFailureMessage(result);
       if (error) reportFailure(error);
       else if (settlement.owned()) (axis === 'row' ? onRowDeleted : onColumnDeleted)(sheet, cell);
       settlement.retire();
@@ -182,19 +182,28 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
     });
   }
   for (const axis of ['row', 'column'] as const) {
-    const saved = sheet && activeCell?.sheetId === sheet.id
-      && (axis === 'row' ? sheet.content.rows.includes(activeCell.cell.rowId) : sheet.content.columns.includes(activeCell.cell.columnId));
-    add(`delete-${axis}`, `Delete ${axis}`, 'Sheet', () => {
-      if (sheet && activeCell?.sheetId === sheet.id) deleteAxis(sheet, axis, activeCell);
-    }, saved ? undefined : `Select a saved ${axis} first`);
+    const axisId = axis === 'row' ? activeCell?.cell.rowId : activeCell?.cell.columnId;
+    if (!sheet || !axisId || activeCell?.sheetId !== sheet.id) {
+      add(`delete-${axis}`, `Delete ${axis}`, 'Sheet', () => {}, `Select a saved ${axis} first`);
+      continue;
+    }
+    const target = { kind: axis, axisId };
+    const ids = selectedHeaderIds(sheet, selection, target) ?? [axisId];
+    const action = axisDeletionCommand(sheet, { ...target, deleteIds: ids }, false);
+    add(`delete-${axis}`, action.label, 'Sheet', action.run, action.unavailable);
   }
   function axisMenuDeletion(menuSheet: SheetDocument, target: GridAxisMenuTarget) {
+    return axisDeletionCommand(menuSheet, target, true);
+  }
+  function axisDeletionCommand(menuSheet: SheetDocument, target: GridAxisMenuTarget, headerRequired: boolean) {
     const { kind: axis, axisId } = target;
     const ids = target.deleteIds ?? [axisId];
     const multiple = ids.length > 1;
     const modelBatch = multiple && Boolean(menuSheet.modelId);
     function unavailable(current: SheetDocument, selected: CellSelection | null) {
-      const members = selectedHeaderIds(current, selected, target);
+      const axes = axis === 'row' ? current.content.rows : current.content.columns;
+      if (!axes.includes(axisId)) return `Select a saved ${axis} first`;
+      const members = selectedHeaderIds(current, selected, target) ?? (headerRequired ? undefined : [axisId]);
       if (!members || members.length !== ids.length || ids.some((id) => !members.includes(id))) return 'Selection changed. Reopen the menu.';
       if (multiple && current.modelId) return `Select one ${axis} at a time on model sheets`;
       return undefined;
@@ -226,7 +235,7 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
     add(`sheet-order-${direction}`, label, 'Sheet', run(() => sheet && commands.changeSheetZOrder(sheet.id, direction)), noSheet);
   }
   add('sheet-scale', 'Sheet display scale…', 'Sheet', numbers('Sheet display scale', [
-    { label: 'Display scale (%)', value: (sheet?.frame.visualScale ?? 1) * 100, min: MIN_SHEET_VISUAL_SCALE * 100, max: MAX_SHEET_VISUAL_SCALE * 100 },
+    sheetScaleField(sheet?.frame.visualScale ?? 1),
   ], ([scale]) => sheet && commands.setSheetVisualScale(sheet.id, scale! / 100)), noSheet);
   add('sheet-size', 'Resize sheet…', 'Sheet', numbers('Resize sheet', [
     { label: 'Width', value: sheet?.frame.size.width ?? 240, min: MIN_SHEET_FRAME_WIDTH },
@@ -240,7 +249,6 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
   add('edit-model', 'Edit bound model…', 'Data models', run(() => onOpenDataModels?.(sheet?.modelId), false), sheet?.modelId && onOpenDataModels ? undefined : 'The selected sheet has no bound model');
 
   add('edit-cell', 'Edit or inspect cell formula', 'Selection', run(() => activeCell && onEdit(activeCell), false), noCell, ['grid-cells']);
-  add('clear-cells', 'Clear cell contents', 'Selection', run(() => activeCell && onClear(activeCell)), noCell, ['grid-cells']);
   const selectedExtraction = sheet && extractionSelection(sheet, selection);
   const extractionUnavailable = !selectedExtraction ? 'Select saved cells, rows, or columns first'
     : sheet?.modelId || sheet?.modelColumnBindings || sheet?.modelFormulaBindings ? 'Extract from an unbound sheet instead'
@@ -328,8 +336,10 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
     }), ids.length ? undefined : 'Select a saved cell first', ['no-editing', 'native-grid']);
   }
 
-  const format = (action: FormattingAction) => run(() => formatting.descriptor.valid
-    && commands.writeNumberFormats(formatting.descriptor.sheetId, formattingActionWrites(formatting, action)));
+  const format = (action: FormattingAction) => run(() => {
+    const writes = formattingActionWrites(formatting, action);
+    if (formatting.descriptor.valid && writes.length > 0) return commands.writeNumberFormats(formatting.descriptor.sheetId, writes);
+  });
   for (const [kind, label] of [['general', 'General number format'], ['number', 'Number format'], ['percent', 'Percent format']] as const) {
     add(`format-${kind}`, label, 'Formatting', format({ type: 'numberFormat', kind }), noFormat, ['no-editing', 'formatting', 'grid-focus']);
   }
@@ -337,19 +347,33 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
   for (const [value, label] of [['left', 'Align left'], ['center', 'Align center'], ['right', 'Align right'], ['general', 'Automatic alignment']] as const) {
     add(`align-${value}`, label, 'Formatting', format({ type: 'alignment', value }), noFormat, ['no-editing', 'formatting', 'grid-focus']);
   }
-  for (const [property, label] of [['numberFormat', 'Inherit number format'], ['fontWeight', 'Inherit bold setting'], ['horizontalAlignment', 'Inherit horizontal alignment'], ['textColor', 'Inherit text colour'], ['fillColor', 'Inherit fill colour']] as const) {
-    add(`inherit-${property}`, label, 'Formatting', run(() => formatting.descriptor.valid && commands.writeNumberFormats(formatting.descriptor.sheetId,
-      materializeFormattingWrites(formatting.descriptor, property, null))), noFormat, ['no-editing', 'formatting', 'grid-focus']);
+  for (const property of FORMAT_RESET_PROPERTIES) {
+    add(`reset-${property}`, FORMAT_RESET_LABELS[property], 'Formatting', format({ type: 'reset', property }),
+      formattingResetUnavailable(formatting.descriptor.valid, formatting.summary?.[property].hasLocalOverrides), ['no-editing', 'formatting', 'grid-focus']);
+  }
+  function gridMenuFormattingReset(id: string, menuSheet: SheetDocument, target: GridMenuTarget) {
+    const property = FORMAT_RESET_PROPERTIES.find((property) => id === `reset-${property}`);
+    if (!property) return undefined;
+    return {
+      label: FORMAT_RESET_LABELS[property],
+      unavailable: gridMenuFormatResetUnavailable(menuSheet, selection, target, property),
+      run: run(() => {
+        const current = commands.currentWorkbook().documents[menuSheet.id];
+        if (!current) return;
+        const selected = selectionSettlement ? selectionSettlement.queuedSelection() : selection;
+        if (gridMenuFormatResetUnavailable(current, selected, target, property)) return;
+        return commands.writeNumberFormats(current.id, gridMenuFormatResetWrites(current, selected, target, property));
+      }),
+    };
   }
   add('text-colour', 'Text colour…', 'Formatting', () => show({ kind: 'colour', title: 'Text colour', property: 'textColor' }), noFormat, ['no-editing', 'formatting']);
   add('fill-colour', 'Fill colour…', 'Formatting', () => show({ kind: 'colour', title: 'Fill colour', property: 'fillColor' }), noFormat, ['no-editing', 'formatting']);
-  add('format-selection', 'Format selection…', 'Formatting', () => show({ kind: 'format', title: 'Format selection' }), noFormat, ['no-editing', 'formatting']);
   const currentFormat = formatting.summary ? formatControlState(formatting.summary).format : null;
   add('precision', 'Number format precision…', 'Formatting', numbers('Number format precision', [
     { label: 'Decimal places', value: currentFormat && currentFormat.kind !== 'general' ? currentFormat.precision : 2, ...NUMBER_FORMAT_PRECISION_LIMITS, integer: true },
   ], ([precision]) => {
-    const value = numberFormatWithPrecision(currentFormat, precision!);
-    return value && formatting.descriptor.valid && commands.writeNumberFormats(formatting.descriptor.sheetId, materializeFormattingWrites(formatting.descriptor, 'numberFormat', value));
+    const writes = formattingActionWrites(formatting, { type: 'precision', value: precision! });
+    return formatting.descriptor.valid && writes.length > 0 && commands.writeNumberFormats(formatting.descriptor.sheetId, writes);
   }), noFormat ?? (currentFormat && currentFormat.kind !== 'general' ? undefined : 'Choose number or percent formatting first'), ['no-editing', 'formatting']);
 
   const projection = sheet && selection ? projectSelection(sheet, selection) : undefined;
@@ -365,21 +389,10 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
   if (panel?.kind === 'colour' && formatting.summary && formatting.descriptor.valid) {
     const state = appearanceControlState(formatting.summary)[panel.property];
     const readout = colourControlReadout(state, selection?.mode ?? 'cells', panel.property === 'textColor' ? '#1f2933' : '#ffffff');
-    const writeColour = (value: `#${string}` | 'automatic' | 'none' | null) => {
-      const descriptor = formatting.descriptor;
-      if (!descriptor.valid) return;
-      const writes = panel.property === 'textColor'
-        ? materializeFormattingWrites(descriptor, 'textColor', value === 'none' ? 'automatic' : value)
-        : materializeFormattingWrites(descriptor, 'fillColor', value === 'automatic' ? 'none' : value);
-      run(() => commands.writeNumberFormats(descriptor.sheetId, writes))();
-    };
-    content = <div className="number-format-controls"><ColourPicker key={panel.property} defaultOpen ariaLabel={panel.title} purpose={panel.property === 'textColor' ? 'text' : 'fill'} colour={readout.colour} customColours={formatting.customColours} disabled={false} status={readout.status} localOverrideState={state.localOverrideState} descriptionId="command-colour-state" defaultOptionLabel="No colour" onApply={writeColour} onApplyInherited={() => writeColour(null)} onApplyDefault={() => writeColour(panel.property === 'textColor' ? 'automatic' : 'none')} /><span id="command-colour-state">{panel.title} for the current selection</span></div>;
+    const property = panel.property;
+    const writeColour = (value: `#${string}` | 'default') => format({ type: 'colour', property, value })();
+    content = <div className="number-format-controls"><ColourPicker key={property} defaultOpen ariaLabel={panel.title} purpose={property === 'textColor' ? 'text' : 'fill'} colour={readout.colour} customColours={formatting.customColours} disabled={false} status={readout.status} localOverrideState={state.localOverrideState} descriptionId="command-colour-state" defaultOptionLabel="No colour" onApply={writeColour} onReset={() => format({ type: 'reset', property })()} onApplyDefault={() => writeColour('default')} /><span id="command-colour-state">{panel.title} for the current selection</span></div>;
   }
-  if (panel?.kind === 'format') content = <NumberFormatControls idPrefix="command-" projection={formatting} selection={selection} onWrite={(writes) => {
-    if (!formatting.descriptor.valid || !writes.length) return;
-    const message = failure(commands.writeNumberFormats(formatting.descriptor.sheetId, writes));
-    if (message) onFeedback(message);
-  }} />;
   if (panel?.kind === 'model') {
     const target = workbook.documents[panel.sheetId];
     if (target) content = <SheetModelControls key={`${target.id}:${panel.initialAction}`} models={Object.values(workbook.dataModels ?? {})} sheet={target} initialAction={panel.initialAction} onBind={commands.bindSheetToModel} onUnbind={commands.unbindSheetFromModel} onOpenDataModels={(id) => run(() => onOpenDataModels?.(id), false)()} />;
@@ -420,9 +433,9 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
     return undefined;
   }} />;
   if (panel?.kind === 'numbers') content = <CommandNumberForm key={panel.title} fields={panel.fields} onApply={(values) => {
-    const message = failure(panel.apply(values));
+    const message = commandFailureMessage(panel.apply(values));
     if (!message) { setPanel(null); closePalette(); }
     return message;
   }} />;
-  return { axisMenuDeletion, commands: actions.sort((left, right) => (left.group ?? '').localeCompare(right.group ?? '')), busy: clipboardBusy, preventClose: renameBusy, panel: panel ? { title: panel.title, content } : undefined, invalidateClipboardOperation, resetPanel: () => { invalidateClipboardOperation(); setPanel(null); } };
+  return { axisMenuDeletion, gridMenuFormattingReset, executeAndReport, commands: actions.sort((left, right) => (left.group ?? '').localeCompare(right.group ?? '')), busy: clipboardBusy, preventClose: renameBusy, panel: panel ? { title: panel.title, content } : undefined, invalidateClipboardOperation, resetPanel: () => { invalidateClipboardOperation(); setPanel(null); } };
 }

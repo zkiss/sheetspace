@@ -174,8 +174,28 @@ it.each((['drag', 'resize', 'scale'] as const).flatMap((owner) => [
   expect(transformScale(body)).toBeCloseTo(interruptedBodyScale, 5);
   expect([frame.dataset.positionX, frame.dataset.positionY, frame.dataset.frameWidth, frame.dataset.frameHeight, frame.dataset.visualScale]).toEqual(saved);
 
-  advance(237.5);
-  expectGeometry(surfaceFrameGeometry(frame, surface), midpoint(interrupted, { left: 245, top: 190, width: 310, height: 220 }));
+  const restored = { left: 245, top: 190, width: 310, height: 220 };
+  if (reverseEarly) {
+    // A reversal must preserve the direction of the incoming motion instead
+    // of immediately starting toward the restored geometry.
+    const maximised = { left: 0, top: 0, width: 800, height: 600 };
+    const keys = ['left', 'top', 'width', 'height'] as const;
+    const axis = keys.reduce((best, key) => Math.abs(maximised[key] - source[key]) > Math.abs(maximised[best] - source[best]) ? key : best);
+    advance(10);
+    expect((surfaceFrameGeometry(frame, surface)[axis] - interrupted[axis]) * (maximised[axis] - source[axis])).toBeGreaterThan(0);
+    advance(227.5);
+    // A quintic arriving at rest contributes 5/32 of its start tangent at
+    // halfway. The interrupted entry's speed was 15/8 of its full displacement
+    // per transition duration, with zero acceleration at its midpoint.
+    const expected = midpoint(interrupted, restored);
+    for (const key of keys) {
+      expected[key] += (75 / 256) * (maximised[key] - source[key]);
+    }
+    expectGeometry(surfaceFrameGeometry(frame, surface), expected);
+  } else {
+    advance(237.5);
+    expectGeometry(surfaceFrameGeometry(frame, surface), midpoint(interrupted, restored));
+  }
   advance(237.5);
 
   expect(frame).not.toHaveAttribute('data-presented');

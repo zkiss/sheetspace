@@ -1,4 +1,4 @@
-import { useGridViewport } from './useGridViewport';
+import { useGridViewport, useVirtualAxisWindow } from './useGridViewport';
 import type { SheetGridProps } from './SheetGridProps';
 import { ensureCellVisibleOutsideStickyHeaders } from './gridFocusVisibility';
 import { matchesShortcut } from '@shared/keyboard/keymap';
@@ -21,9 +21,10 @@ import { useGridAxisMotion } from './useGridAxisMotion';
 import { useAxisResize } from './useAxisResize';
 import { SheetGridHeaders } from '@grid/SheetGridHeaders';
 import { cssRemFromPixels } from '@shared/styles/styleTokens';
-import { axisIndexForDurableIndex, hasDurableIndex, mergeVirtualIndexes, parseCellAddress, pinnedAxisIndices, virtualItemsOrTestFallback } from './sheetGridProjection';
+import { axisIndexForDurableIndex, hasDurableIndex, mergeVirtualIndexes, parseCellAddress, pinnedAxisIndices } from './sheetGridProjection';
 import { useGridPointerSelection } from './useGridPointerSelection';
 import { SheetGridRows } from './SheetGridRows';
+import { useGridCellInteraction } from './SheetGridCell';
 import { gridSelectionPresentation } from './gridSelectionPresentation';
 import { ModelEntryRow } from './ModelEntryRow';
 import { useGridHistoryRestore } from './useGridHistoryRestore';
@@ -58,8 +59,8 @@ export function SheetGrid({
   navigationHighlightCellKey,
   navigationHighlightRange,
   navigationHighlightIdentity,
-  historyFeedbackCells,
-  historyRevealCells = historyFeedbackCells,
+  historyFeedback,
+  historyRevealCellKey,
   canRevealHistory,
   revealEnabled = true,
   requireMeasuredViewport = false,
@@ -114,7 +115,8 @@ export function SheetGrid({
   const axisProjection = useMemo(() => suppliedAxisProjection ?? projectGridAxes({ rows: savedRows, columns: savedColumns }, creatingAxes),
     [suppliedAxisProjection, savedRows, savedColumns, creatingAxes]);
   const { columns, rows } = axisProjection;
-  const selectionPresentation = useMemo(() => gridSelectionPresentation(sheet, logicalSelection, selectedRange), [sheet, logicalSelection, selectedRange]);
+  const displayRange = logicalSelection === undefined ? selectedRange : undefined;
+  const selectionPresentation = useMemo(() => gridSelectionPresentation(sheet, logicalSelection, displayRange), [sheet, logicalSelection, displayRange]);
   const resize = useAxisResize({ sheet, selection: logicalSelection, selectionOwner, activeSheetId, commit: onWriteAxisSizes, interactionsEnabled });
   const projectedMetrics = useMemo(() => createSheetGridAxisMetrics(axisProjection, presentation, resize.preview),
     [axisProjection, presentation, resize.preview]);
@@ -164,7 +166,7 @@ export function SheetGrid({
     ? parseCellAddress(navigationRequestCellKey, sheet)
     : navigationRequestRange?.start
       ?? (navigationHighlightCellKey ? parseCellAddress(navigationHighlightCellKey, sheet) : navigationHighlightRange?.start);
-  const historyAddress = parseCellAddress(historyRevealCells?.keys().next().value ?? null, sheet);
+  const historyAddress = parseCellAddress(historyRevealCellKey ?? null, sheet);
   // Keep the selected cell mounted so native focus survives manual scrolling.
   const pinnedAddresses = [
     activeAddress,
@@ -181,22 +183,10 @@ export function SheetGrid({
   const resizeColumnIndex = resize.preview?.axis === 'column' ? sheet.columns.indexOf(resize.preview.originId) : -1;
   const pinnedRows = pinnedAxisIndices(rows, [...pinnedAddresses.map((address) => address.rowIndex), resizeRowIndex]);
   const pinnedColumns = pinnedAxisIndices(columns, [...pinnedAddresses.map((address) => address.columnIndex), resizeColumnIndex]);
-  const windowedRows = rowVirtualizer.getVirtualItems();
-  const windowedColumns = columnVirtualizer.getVirtualItems();
-  const virtualRows = mergeVirtualIndexes(
-    virtualItemsOrTestFallback(windowedRows, rowMetrics, GRID_COLUMN_HEADER_HEIGHT),
-    [...pinnedRows, ...(motion?.rows.map((item) => item.index) ?? [])],
-    rowVirtualizer,
-    GRID_COLUMN_HEADER_HEIGHT,
-    rowMetrics,
-  );
-  const virtualColumns = mergeVirtualIndexes(
-    virtualItemsOrTestFallback(windowedColumns, columnMetrics, GRID_ROW_HEADER_WIDTH),
-    [...pinnedColumns, ...(motion?.columns.map((item) => item.index) ?? [])],
-    columnVirtualizer,
-    GRID_ROW_HEADER_WIDTH,
-    columnMetrics,
-  );
+  const nativeRows = useVirtualAxisWindow(rowVirtualizer.getVirtualItems(), rowMetrics, GRID_COLUMN_HEADER_HEIGHT);
+  const nativeColumns = useVirtualAxisWindow(columnVirtualizer.getVirtualItems(), columnMetrics, GRID_ROW_HEADER_WIDTH);
+  const virtualRows = mergeVirtualIndexes(nativeRows, [...pinnedRows, ...(motion?.rows.map((item) => item.index) ?? [])], GRID_COLUMN_HEADER_HEIGHT, rowMetrics);
+  const virtualColumns = mergeVirtualIndexes(nativeColumns, [...pinnedColumns, ...(motion?.columns.map((item) => item.index) ?? [])], GRID_ROW_HEADER_WIDTH, columnMetrics);
   const activeIsMounted = Boolean(activeAddress
     && virtualRows.some((virtualRow) => {
       const row = rows[virtualRow.index];
@@ -206,8 +196,6 @@ export function SheetGrid({
       const column = columns[virtualColumn.index];
       return column?.kind === 'saved' && column.durableIndex === activeAddress.columnIndex;
     }));
-  const nativeRows = virtualItemsOrTestFallback(windowedRows, rowMetrics, GRID_COLUMN_HEADER_HEIGHT);
-  const nativeColumns = virtualItemsOrTestFallback(windowedColumns, columnMetrics, GRID_ROW_HEADER_WIDTH);
   const focusIntentIsInWindow = Boolean(focusIntentAddress
     && nativeRows.some((virtualRow) => hasDurableIndex(rows[virtualRow.index], focusIntentAddress.rowIndex))
     && nativeColumns.some((virtualColumn) => hasDurableIndex(columns[virtualColumn.index], focusIntentAddress.columnIndex)));
@@ -215,6 +203,7 @@ export function SheetGrid({
     if (cellElement) focusTargetsRef.current.set(key, cellElement);
     else focusTargetsRef.current.delete(key);
   }, []);
+  const rowInteraction = useGridCellInteraction(cellInteraction, onNativeFocusTarget);
   useEffect(() => {
     if (!revealEnabled || !focusIntent || editingCell) return;
     // Native focus can cancel the lease before changed props reach this effect.
@@ -317,10 +306,10 @@ export function SheetGrid({
       ?? [...(gridRef.current?.querySelectorAll<HTMLElement>('[data-cell-key]') ?? [])]
         .find((element) => element.dataset.cellKey === navigationFocusIntent.targetKey) ?? null;
     if (!scrollContainer || !targetElement) return;
-    // This is deliberately after the virtualizer and regular focus effects.
-    // It is the grid's final reveal/focus phase and therefore the only point
-    // at which the workspace operation may capture its arrival.
-    if (interactionsEnabled && !editingCell && !document.activeElement?.closest('form, [role="dialog"], [data-workspace-sheet-editor]')) {
+    // Let the keyboard focus request wait for the native window even though the
+    // navigation target is already mounted for the final reveal.
+    if (focusIntent?.targetKey !== navigationFocusIntent.targetKey && interactionsEnabled && !editingCell
+      && !document.activeElement?.closest('form, [role="dialog"], [data-workspace-sheet-editor]')) {
       targetElement.focus({ preventScroll: true });
     }
     if (ownsGridRestore && !ownsGridRestore(sheet.id, navigationFocusIntent.generation)) return;
@@ -348,7 +337,7 @@ export function SheetGrid({
     scrollContainer.scrollTop = reveal.row.scroll;
     setNavigationFocusIntent(null);
     onNavigationSettled?.(navigationFocusIntent.generation);
-  }, [revealEnabled, ownsGridRestore, requireMeasuredViewport, sheet.id, columnMetrics, columns, editingCell, interactionsEnabled, navigationFocusIntent, navigationRequestGeneration, onNavigationSettled, rowMetrics, rows, scrollContainerRef, virtualColumns, virtualRows]);
+  }, [revealEnabled, ownsGridRestore, requireMeasuredViewport, sheet.id, columnMetrics, columns, editingCell, focusIntent?.targetKey, interactionsEnabled, navigationFocusIntent, navigationRequestGeneration, onNavigationSettled, rowMetrics, rows, scrollContainerRef, virtualColumns, virtualRows]);
   useEffect(() => {
     // Presentation-only highlights still reveal their range for consumers that
     // do not participate in a workspace navigation operation. An operation
@@ -507,7 +496,7 @@ export function SheetGrid({
         resize={onWriteAxisSizes ? resize : undefined}
         selectedColumnIndices={(selectionPresentation.mode ?? selectionMode) === 'columns' ? selectionPresentation.columns : undefined}
       />
-      <SheetGridRows {...{ activeCellKey, selectionTransition, calculatedColumnIds, cellInteraction, columns, editingCell, editorInteraction, focusIntent, formulaResults, gridRef, historyFeedbackCells, navigationHighlightCellKey, navigationHighlightIdentity, navigationHighlightRange, onNativeFocusTarget, onWriteAxisSizes, pendingCutCells, presentation, registerCell, resize, rowHeaderRef, rows, selectionPresentation, selectionMode, sheet, virtualColumns, virtualRows }} />
+      <SheetGridRows {...{ activeCellKey, activeAddress, selectionTransition, calculatedColumnIds, columns, editingCell, editorInteraction, focusIntent, focusIntentAddress, formulaResults, gridRef, historyFeedback, navigationHighlightCellKey, navigationHighlightIdentity, navigationHighlightRange, onWriteAxisSizes, pendingCutCells, presentation, registerCell, resize, rowHeaderRef, rows, selectionPresentation, selectionMode, sheet, virtualColumns, virtualRows }} {...rowInteraction} />
       {gather.preview && <div aria-hidden="true" data-testid="axis-gather-line" className={`sheet-grid-gather-line sheet-grid-gather-line-${gather.preview.axis}`} style={gather.preview.axis === 'row'
         ? { top: GRID_COLUMN_HEADER_HEIGHT + gather.preview.line - 1, left: 0, right: 0, height: 2 }
         : { left: GRID_ROW_HEADER_WIDTH + gather.preview.line - 1, top: 0, bottom: 0, width: 2 }} />}

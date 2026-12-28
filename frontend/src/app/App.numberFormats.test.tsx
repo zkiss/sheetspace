@@ -39,11 +39,24 @@ describe('App number formatting workflow', () => {
     expect(persisted.documents.inputs.presentation.formatOverrides?.columns[sheet.content.columns[0]!]?.numberFormat)
       .toEqual({ kind: 'number', precision: 2 });
     expect(persisted.documents.inputs.presentation.formatOverrides?.cells).toEqual({});
-
-    await user.click(screen.getByRole('button', { name: 'Inherit number format' }));
-    await waitFor(() => expect(apiClient.writeNumberFormats).toHaveBeenCalledTimes(2));
-    await user.click(screen.getByRole('button', { name: 'General number format' }));
+    const a2 = screen.getByRole('cell', { name: 'Inputs A2 empty cell' });
+    const b1 = screen.getByRole('cell', { name: 'Inputs B1 cell' });
+    fireEvent.keyDown(a1, { key: 'z', ctrlKey: true });
+    const pulse = a1.querySelector('.sheet-grid-history-highlight');
+    expect(pulse).not.toBeNull();
+    expect(a2).toHaveAttribute('data-history-feedback', 'true');
+    expect(a1).toHaveClass('sheet-grid-history-top', 'sheet-grid-history-left', 'sheet-grid-history-right');
+    expect(a2).toHaveClass('sheet-grid-history-bottom', 'sheet-grid-history-left', 'sheet-grid-history-right');
+    expect(b1).not.toHaveAttribute('data-history-feedback');
+    fireEvent.keyDown(a1, { key: 'z', ctrlKey: true, shiftKey: true });
+    expect(a1.querySelector('.sheet-grid-history-highlight')).not.toBe(pulse);
+    expect(a2).toHaveAttribute('data-history-feedback', 'true');
     await waitFor(() => expect(apiClient.writeNumberFormats).toHaveBeenCalledTimes(3));
+
+    await user.click(screen.getByRole('button', { name: 'Reset number format' }));
+    await waitFor(() => expect(apiClient.writeNumberFormats).toHaveBeenCalledTimes(4));
+    await user.click(screen.getByRole('button', { name: 'General number format' }));
+    await waitFor(() => expect(apiClient.writeNumberFormats).toHaveBeenCalledTimes(5));
     expect((await apiClient.loadWorkbook()).documents.inputs.presentation.formatOverrides?.columns[sheet.content.columns[0]!]?.numberFormat)
       .toEqual({ kind: 'general' });
 

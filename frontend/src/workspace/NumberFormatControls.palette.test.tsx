@@ -27,7 +27,7 @@ describe('compact colour palettes', () => {
       expect(trigger).toHaveAttribute('data-colour-mode', 'none');
       fireEvent.click(trigger);
       expect(screen.getByRole('button', { name: 'No colour' })).toHaveAttribute('aria-pressed', 'true');
-      expect(screen.getByRole('button', { name: 'Inherit' })).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByRole('button', { name: /^Reset (text|fill) colour$/ })).toHaveAttribute('aria-pressed', 'false');
       fireEvent.click(screen.getByRole('button', { name: 'Use #23855d' }));
       expect(onWrite).toHaveBeenLastCalledWith([{ scope: 'cell', targetId, properties: { [label === 'Text colour' ? 'textColor' : 'fillColor']: '#23855d' } }]);
     }
@@ -50,7 +50,7 @@ describe('compact colour palettes', () => {
     expect(onWrite).toHaveBeenCalledOnce();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     fireEvent.click(trigger);
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Inherit' }), { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('button', { name: /^Reset (text|fill) colour$/ }), { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
     expect(trigger).toHaveAttribute('data-colour-mode', 'inherited');

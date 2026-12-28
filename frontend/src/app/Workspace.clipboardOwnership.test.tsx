@@ -36,9 +36,9 @@ function setup() {
 describe('registered clipboard alternatives and native grid ownership', () => {
   it.each([
     ['pending-model-transition', 'pending workbook change'],
-    ['pending-axis-creation', 'pending row or column'],
-    ['pending-sheet-creation', 'pending sheet'],
-    ['blocked-persistence-prerequisite', 'earlier save failure'],
+    ['pending-axis-creation', 'Wait for row or column creation to finish saving, then try again. No cells were changed.'],
+    ['pending-sheet-creation', 'Wait for sheet creation to finish saving, then try again. No cells were changed.'],
+    ['blocked-persistence-prerequisite', 'Retry earlier failed saves, then try again. No cells were changed.'],
     ['persistence-failed', 'could not be saved'],
     ['sorting-history-too-large', 'too large to undo'],
   ] as const)('explains %s when a paste or clear is rejected', (reason, message) => {
@@ -60,7 +60,7 @@ describe('registered clipboard alternatives and native grid ownership', () => {
     fireEvent.cut(cell, { clipboardData: data });
     fireEvent.paste(cell, { clipboardData: data });
     expect(props.commands.moveStoredCells).toHaveBeenCalledOnce();
-    expect(screen.getByRole('alert')).toHaveTextContent('pending row or column');
+    expect(screen.getByRole('alert')).toHaveTextContent('Wait for row or column creation to finish saving, then try again. No cells were changed.');
     expect(cell).toHaveAttribute('data-pending-cut', 'true');
   });
 
@@ -343,7 +343,7 @@ it('restores grid focus only after an explicit formula apply succeeds on retry',
   formula.focus();
 
   fireEvent.keyDown(formula, { key: 'Enter', ctrlKey: true });
-  expect(screen.getByRole('alert')).toHaveTextContent('earlier save failure');
+  expect(screen.getByRole('alert')).toHaveTextContent('Retry earlier failed saves, then try again. No cells were changed.');
   expect(formula).toHaveFocus();
   expect(props.onRestoreGridFocus).not.toHaveBeenCalled();
   expect(formula).toHaveValue('=42');

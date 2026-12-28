@@ -92,3 +92,10 @@
   color: #fff;
   background: var(--accent);
 }
+
+.sheet-context-menu-scale .form-error {
+  grid-column: 1 / -1;
+  max-width: 16rem;
+  margin: 0.25rem 0.35rem;
+  font-size: 0.75rem;
+}

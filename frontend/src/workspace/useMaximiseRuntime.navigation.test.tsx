@@ -14,7 +14,7 @@ it('leaves a successor navigation running when it interrupts the restore flyover
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
   vi.stubGlobal('KeyframeEffect', class {});
   Object.defineProperty(document, 'timeline', { configurable: true, value: { currentTime: 1000 } });
-  const animation = { cancel: vi.fn(), currentTime: 40, effect: null, onfinish: null as (() => void) | null };
+  const animation = { cancel: vi.fn(), currentTime: 40, effect: null, playState: 'finished' as AnimationPlayState, onfinish: null as (() => void) | null };
   let controller!: ReturnType<typeof useWorkspaceController>;
   let maximise!: ReturnType<typeof useMaximiseRuntime>;
   function Harness() {

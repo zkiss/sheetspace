@@ -112,3 +112,11 @@ describe('atomic admission', () => {
     expect(submission.request!.rowOrders).toEqual([]);
   });
 });
+
+it('preserves the current workbook identity when the guarded load returns an identical snapshot', async () => {
+  const { options, before, saved, reconcile } = setup();
+  options.loadWorkbook.mockResolvedValue(structuredClone(before));
+  await admitEntryRecord(options);
+  expect(reconcile.mock.calls[0]![0]).toBe(before);
+  expect(reconcile.mock.calls[1]![0]).toBe(saved);
+});

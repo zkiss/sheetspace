@@ -99,6 +99,9 @@ describe('workbook errors', () => {
     const errors = workbookErrors(workbook, { s: { A1: { kind: 'error', error: '#REF!', display: '#REF!' }, B1: { kind: 'error', error: '#REF!', display: '#REF!' } } });
     expect(errors.map((error) => error.reference)).toEqual(['@Sheet!%A[1]', '@Sheet!A[1]']);
     for (const error of errors) {
+      const identity = { sheetId: error.sheetId, ...error.cell };
+      expect(cellReference(workbook, identity)?.reference).toBe(error.reference);
+      expect(errorTrace(workbook, { message: 'Failure', causes: [], cell: identity })[0].target?.reference).toBe(error.reference);
       const stored = prepareUserFormula(`=${error.reference}`, workbook, 's');
       expect(formulaReferenceTokens(stored)[0].endpoints[0]).toMatchObject({ kind: 'canonical', coordinate: error.cell });
       expect(formulaRawForDisplay(stored, workbook, 's')).toBe(`=${error.reference}`);

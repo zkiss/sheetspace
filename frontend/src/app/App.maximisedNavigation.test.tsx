@@ -150,6 +150,32 @@ it.each([
   expect(within(destination).getByRole('cell', { name: 'Inputs B3 empty cell' })).toHaveFocus();
 });
 
+it('ignores a stale maximised pinch after Back admits a new presentation transfer', async () => {
+  useAnimationClock();
+  const { source, destination } = setup(false, false);
+  await finishTransfer();
+  followRange(source);
+  await finishTransfer();
+  const grid = within(destination).getByTestId('sheet-grid');
+  const body = within(destination).getByTestId('sheet-frame-body');
+  const pinch = (type: string, scale: number) =>
+    fireEvent(grid, Object.assign(new Event(type, { bubbles: true, cancelable: true }), { scale, clientX: 40, clientY: 80 }));
+  pinch('gesturestart', 1);
+  pinch('gesturechange', 1.2);
+  const firstZoom = body.style.transform;
+  pinch('gesturechange', 1.4);
+  expect(body.style.transform).not.toBe(firstZoom);
+  fireEvent.keyDown(document.body, { key: 'ArrowLeft', altKey: true });
+  await act(async () => { vi.advanceTimersByTime(32); });
+  expect(destination).toHaveAttribute('data-presented', 'true');
+  pinch('gesturechange', 1.6);
+  pinch('gestureend', 1.6);
+  await finishTransfer();
+  expect(source).toHaveAttribute('data-presented', 'true');
+  expect(destination).not.toHaveAttribute('data-presented');
+  expect(within(source).getByRole('cell', { name: 'Outputs A1 cell' })).toHaveFocus();
+});
+
 function useAnimationClock() {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
 }
@@ -267,4 +293,16 @@ it.each(['click', 'keyboard', 'extend', 'pointer'] as const)('retires an animate
   await finishTransfer();
   expect(destination).toHaveAttribute('data-presented', 'true');
   expect(within(destination).getByRole('cell', { name: 'Inputs B3 empty cell' })).toHaveFocus();
+});
+
+it('keeps Show all sheets equally unavailable from the toolbar and palette while maximised', async () => {
+  const { source } = setup();
+  await waitFor(() => expect(source).toHaveAttribute('data-presented', 'true'));
+  expect(screen.getByRole('button', { name: 'Show all sheets' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Command palette' }));
+  const palette = screen.getByRole('dialog', { name: 'Command palette' });
+  expect(within(palette).queryByRole('button', { name: 'Show all sheets' })).not.toBeInTheDocument();
+  fireEvent.change(within(palette).getByRole('combobox'), { target: { value: 'show all sheets' } });
+  expect(within(palette).getByRole('button', { name: /Show all sheets/ })).toBeDisabled();
+  expect(within(palette).getByText('Restore to workspace first')).toBeInTheDocument();
 });

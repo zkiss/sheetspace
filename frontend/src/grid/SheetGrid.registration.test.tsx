@@ -83,6 +83,27 @@ it('moves native focus after an edit without rereading cell contents or rebuildi
   expect(view.container.querySelector('[data-cell-key="A3"]')).toBeInTheDocument();
 });
 
+it('keeps unrelated rows out of cell rendering when keyboard selection moves', () => {
+  const props = gridProps();
+  const sheet = { ...props.sheet, rows: [...props.sheet.rows, 'other-row'] };
+  const grid = (targetKey: string, id: number, rowIndex: number) => {
+    const address = { columnIndex: 0, rowIndex };
+    return <div ref={props.scrollContainerRef}>
+      <SheetGrid {...props} sheet={sheet} activeCellKey={targetKey}
+        cellInteraction={{ ...props.cellInteraction }}
+        selectedRange={{ start: address, end: address }}
+        keyboardFocusRequest={{ targetKey, id }} />
+    </div>;
+  };
+  const view = render(grid('A1', 1, 0));
+  registrations.clear();
+  view.rerender(grid('A2', 2, 1));
+
+  expect(new Set(registrations.keys())).toEqual(new Set(['A1', 'B1', 'A2', 'B2']));
+  expect(view.getByRole('cell', { name: 'Inputs A2 empty cell' })).toHaveFocus();
+  expect(view.getByRole('cell', { name: 'Inputs A1 empty cell' })).not.toHaveAttribute('aria-selected');
+});
+
 it('clears the cut outline only on the cut cells', () => {
   const props = gridProps();
   const grid = (pendingCutCells?: ReadonlySet<string>) => <div ref={props.scrollContainerRef}>

@@ -474,10 +474,10 @@ describe('header gather controls', () => {
     root.innerHTML = '<div data-motion-row="row"></div><div data-motion-column="column"></div>';
     const animate = vi.fn(() => ({ cancel: vi.fn(), onfinish: null } as unknown as Animation));
     root.querySelectorAll<HTMLElement>('div').forEach((element) => { element.animate = animate; });
-    const cancel = animateGridAxes(root, { rows: [{ id: 'row', delta: 50, index: 0, start: 0, size: 50 }], columns: [{ id: 'column', delta: 160, index: 0, start: 0, size: 160 }] }, vi.fn());
+    const effects = animateGridAxes(root, { rows: [{ id: 'row', delta: 50, index: 0, start: 0, size: 50 }], columns: [{ id: 'column', delta: 160, index: 0, start: 0, size: 160 }] }, vi.fn());
     expect(animate).toHaveBeenNthCalledWith(1, [{ transform: 'translateY(50px)' }, { transform: 'translateY(0px)' }], { duration: 220, easing: 'ease-out' });
     expect(animate).toHaveBeenNthCalledWith(2, [{ transform: 'translateX(160px)' }, { transform: 'translateX(0px)' }], { duration: 220, easing: 'ease-out' });
-    cancel();
+    effects.cancel();
   });
   it('flies headers home on Escape and clears an earlier flight on the next press', () => {
     const { grid, container, gather } = setup();

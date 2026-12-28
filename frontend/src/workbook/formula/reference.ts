@@ -1,4 +1,5 @@
-import { columnIndexToLabel, type CellAddress } from '../core/address';
+import { formatPublicColumnReference, formatPublicRowReference } from './publicReferenceFormatting';
+import { type CellAddress } from '../core/address';
 import { namedColumns } from '../core/columnNames';
 import type { SheetId, Workbook } from '../core/model';
 import { findSheetById, sheetsInOrder } from '../read/queries';
@@ -7,7 +8,7 @@ import { rowReferenceTarget } from './rowReferenceTarget';
 import type { FormulaCoordinate, FormulaMoveMapping, FormulaReferenceResolver } from './formulaTransformTypes';
 import type { FormulaPositionalCoordinate } from './syntaxTypes';
 export type { FormulaCoordinate, FormulaMoveMapping, FormulaMoveTarget, FormulaReferenceResolver } from './formulaTransformTypes';
-import { formatPropertyReferenceToken, formatSheetReferenceToken, formulaReferenceLexemes, formulaSheetReferences, mergeFormulaDiagnostics, parseFormulaSyntax, parseUserFormulaSyntax, replaceFormulaQualifiers, type FormulaExpression, type FormulaReference, type FormulaReferenceLexeme, type FormulaSyntaxResult } from './syntax';
+import { formatSheetReferenceToken, formulaReferenceLexemes, formulaSheetReferences, mergeFormulaDiagnostics, parseFormulaSyntax, parseUserFormulaSyntax, replaceFormulaQualifiers, type FormulaExpression, type FormulaReference, type FormulaReferenceLexeme, type FormulaSyntaxResult } from './syntax';
 
 export type FormulaAxisAnchor = { column: boolean; row: boolean };
 export type FormulaSourceSpan = { start: number; end: number };
@@ -195,9 +196,9 @@ function displayProjection(raw: string, resolver: FormulaReferenceResolver, opti
     }
     match.endpoints.forEach((endpoint, index) => {
       const named = endpoint.coordinate && (endpoint.propertyId ? resolver.namedAddressOf?.(sheetId!, endpoint.propertyId, endpoint.coordinate) : resolver.namedAddressAt?.(sheetId!, endpoint.coordinate));
-      const label = columnIndexToLabel(addresses[index]!.columnIndex);
-      const positional = `${resolver.hasNamedColumn?.(sheetId!, label) ? '%' : ''}${endpoint.anchors.column ? '$' : ''}${label}`;
-      edits.push({ ...endpoint.sourceSpan, value: endpoint.open ? named ? `${endpoint.anchors.column ? '$' : ''}${formatPropertyReferenceToken(named.name)}` : positional : named ? formatNamed(named.name, addresses[index]!, endpoint.anchors) : `${positional}[${endpoint.anchors.row ? '$' : ''}${addresses[index]!.rowIndex + 1}]` });
+      const address = addresses[index]!;
+      const column = formatPublicColumnReference(address.columnIndex, named?.name, (label) => resolver.hasNamedColumn?.(sheetId!, label) ?? false, endpoint.anchors.column);
+      edits.push({ ...endpoint.sourceSpan, value: endpoint.open ? column : formatPublicRowReference(column, address.rowIndex, endpoint.anchors.row) });
     });
   }
   return {
@@ -353,7 +354,7 @@ export function workbookFormulaReferenceResolver(workbook: Workbook, currentShee
     columnAt: (sheetId, index) => { const document = sheet(sheetId); const columnId = document?.content.columns[index]; if (!document || !columnId) return undefined; const property = namedColumns(workbook, document).find((item) => item.columnId === columnId); return { columnId, ...(property ? { propertyId: property.id } : {}) }; },
     lastRowId: (sheetId) => sheet(sheetId)?.content.rows.slice(-1)[0],
     sheetByQualifier: (qualifier) => Object.values(workbook.documents).find((entry) => entry.id === qualifier || entry.name === qualifier)?.id,
-    displaySheetQualifier: (sheetId) => { const name = sheet(sheetId)?.name; return name && (/^[A-Za-z_][A-Za-z0-9_.]*$/.test(name) ? name : `'${name.replace(/'/g, "''")}'`); },
+    displaySheetQualifier: (sheetId) => { const name = sheet(sheetId)?.name; return name && formatSheetReferenceToken(name); },
     coordinateAt: (sheetId, address) => { const content = sheet(sheetId)?.content; const rowId = content?.rows[address.rowIndex]; const columnId = content?.columns[address.columnIndex]; return rowId && columnId ? { rowId, columnId } : undefined; },
     addressOf: (sheetId, coordinate) => { const content = sheet(sheetId)?.content; if (!content) return undefined; const rowIndex = content.rows.indexOf(coordinate.rowId); const columnIndex = content.columns.indexOf(coordinate.columnId); return rowIndex < 0 || columnIndex < 0 ? undefined : { rowIndex, columnIndex }; },
     namedColumnNames: (sheetId) => { const document = sheet(sheetId); return document ? namedColumns(workbook, document).map((column) => column.name) : []; },
@@ -422,7 +423,6 @@ function formatCanonical(coordinate: FormulaCoordinate, anchors: FormulaAxisAnch
  */
 function formatNamedCanonical(propertyId: string, coordinate: FormulaCoordinate, anchors: FormulaAxisAnchor): string { return `${anchors.column ? '$' : ''}~${encodeStableId(propertyId)}~${encodeStableId(coordinate.columnId)}[${anchors.row ? '$' : ''}${encodeStableId(coordinate.rowId)}]`; }
 function encodeStableId(value: string): string { return Array.from({ length: value.length }, (_, index) => value.charCodeAt(index).toString(16).padStart(4, '0')).join(''); }
-function formatNamed(name: string, address: CellAddress, anchors: FormulaAxisAnchor): string { return `${anchors.column ? '$' : ''}${formatPropertyReferenceToken(name)}[${anchors.row ? '$' : ''}${address.rowIndex + 1}]`; }
 /** Applies one copy delta while preserving anchors independently on each axis. */
 function translateCopyAddress(address: CellAddress, anchors: FormulaAxisAnchor, source: CellAddress, destination: CellAddress): CellAddress {
   return {

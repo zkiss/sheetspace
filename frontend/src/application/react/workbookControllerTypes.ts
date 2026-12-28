@@ -1,12 +1,9 @@
 import type { DemoWorkbookKind } from '@application/core/demoWorkbookKind';
 import type { AxisSizeWrite, FormatWrite, SheetDocument, MutationResult, SheetFrameSize, SheetZOrderDirection, Workbook, WorkspacePosition, ValidationResult, DataModel } from '@workbook/core/model';
-import { cellKey, type CellKey } from '@workbook/core/address';
-import { cellAddressOf } from '@workbook/core/cellIdentity';
-import { findSheetById } from '@workbook/read/queries';
-import { decodeCellTextLiteral } from '@workbook/core/cellLiteral';
+import type { CellKey } from '@workbook/core/address';
 import type { FormulaEvaluationSnapshot } from '@calculation/formulaValue';
 import type { CalculationRequest } from '@calculation/workbookCalculation';
-import type { AffectedWorkbookEntities, CellPersistenceWrite, CellWriteResult, MovePreparationFailureReason, PastePreparationFailureReason, WorkbookOperationFailureReason, WorkbookOperationResult } from '@application/core/userActions';
+import type { AffectedWorkbookEntities, CellWriteResult, MovePreparationFailureReason, PastePreparationFailureReason, WorkbookOperationFailureReason, WorkbookOperationResult } from '@application/core/userActions';
 import type { ClipboardParseResult } from '@application/core/clipboardPayload';
 import type { ModelMutationResult } from '@workbook/mutations/dataModel';
 import type { EntrySessionState } from '@application/core/modelEntrySession';
@@ -91,13 +88,23 @@ export type PasteCellsResult =
   | { ok: false; reason: PastePreparationFailureReason | WorkbookOperationFailureReason };
 export type MoveCellsResult = { ok: true; changed: boolean } | { ok: false; reason: MovePreparationFailureReason | WorkbookOperationFailureReason };
 
-export type ContentHistoryCellSnapshot = Readonly<{ sheetId: string; rowId: string; columnId: string; raw: string | null; display: string | null }>;
+export type HistoryCellTarget = Readonly<{ sheetId: string; rowId: string; columnId: string }>;
+export type ContentHistoryCellSnapshot = HistoryCellTarget & Readonly<{ raw: string | null; display: string | null }>;
+
+export type HistoryTargetScope = Readonly<{
+  sheetId: string;
+  rows: ReadonlySet<string>;
+  columns: ReadonlySet<string>;
+  cells: ReadonlySet<string>;
+}>;
 
 export type ContentHistoryFeedback = Readonly<{
   identity: string;
   affected: AffectedWorkbookEntities;
   before: readonly ContentHistoryCellSnapshot[];
   after: readonly ContentHistoryCellSnapshot[];
+  scope?: HistoryTargetScope;
+  reveal?: readonly HistoryCellTarget[];
 }>;
 
 export type WorkbookController = {
@@ -126,34 +133,3 @@ export type WorkbookControllerState = {
   workbook: Workbook;
   calculationRequest: CalculationRequest;
 };
-
-export function contentHistorySnapshot(
-  writes: readonly CellPersistenceWrite[],
-  raw: 'beforeRaw' | 'afterRaw',
-  workbook?: Workbook,
-  formulaResults?: FormulaEvaluationSnapshot,
-): readonly ContentHistoryCellSnapshot[] {
-  return Object.freeze(writes.map((write) => {
-    const sheet = workbook && findSheetById(workbook, write.sheetId);
-    const address = sheet && cellAddressOf(sheet.content, write);
-    const value = write[raw];
-    const ordinaryValue = value === null ? null : decodeCellTextLiteral(value) ?? value;
-    return Object.freeze({
-      sheetId: write.sheetId,
-      rowId: write.rowId,
-      columnId: write.columnId,
-      raw: value,
-      display: address ? formulaResults?.[write.sheetId]?.[cellKey(address)]?.display ?? ordinaryValue : ordinaryValue,
-    });
-  }));
-}
-
-export function contentHistoryAffectedSnapshot(affected: AffectedWorkbookEntities): AffectedWorkbookEntities {
-  return Object.freeze({
-    sheetIds: Object.freeze([...affected.sheetIds]),
-    cells: Object.freeze(affected.cells.map(({ sheetId, cell }) => Object.freeze({
-      sheetId,
-      cell: Object.freeze({ ...cell }),
-    }))),
-  });
-}

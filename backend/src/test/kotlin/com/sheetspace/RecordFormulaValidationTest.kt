@@ -5,6 +5,8 @@ import io.ktor.client.request.post
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
 import java.sql.DriverManager
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
@@ -22,6 +24,22 @@ class RecordFormulaValidationTest {
         val column = ColumnId.generate()
         val sheet = SheetDocument(id = sheetId, name = "Records", content = TabularContent(emptyList(), listOf(column), emptyMap()), modelId = modelId, modelColumnBindings = mapOf(property to column))
         return emptyWorkbookState().addSheet(sheet).copy(dataModels = mapOf(modelId to DataModel(modelId, "Model", listOf(ManualModelColumn(property, "Value", type)))))
+    }
+
+    @Test
+    fun `shared interpreter serializes independent validation requests from different threads`() {
+        val numeric = workbook(ModelColumnType.INT)
+        val textual = workbook(ModelColumnType.STRING)
+        Executors.newFixedThreadPool(2).use { executor ->
+            executor.submit { SharedCalculationRuntime.warmUp() }.get()
+            val results = executor.invokeAll(listOf(
+                Callable { SharedRecordValueValidation.valid(numeric, sheetId, mapOf(property to "=42")) },
+                Callable { SharedRecordValueValidation.valid(textual, sheetId, mapOf(property to "=42")) },
+                Callable { SharedRecordValueValidation.valid(textual, sheetId, mapOf(property to "text")) },
+                Callable { SharedRecordValueValidation.valid(numeric, sheetId, mapOf(property to "text")) },
+            ))
+            assertEquals(listOf(true, false, true, false), results.map { it.get() })
+        }
     }
 
     @Test

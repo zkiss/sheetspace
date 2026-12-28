@@ -24,7 +24,7 @@ function setup(onBeforeUserMovement?: () => void) {
   }
   const view = render(<Harness />);
   const plane = screen.getByTestId('workspace-plane');
-  const animation = { cancel: vi.fn(), currentTime: 40, effect: null, onfinish: null as (() => void) | null };
+  const animation = { cancel: vi.fn(), currentTime: 40, effect: null, playState: 'finished' as AnimationPlayState, onfinish: null as (() => void) | null };
   Object.defineProperty(plane, 'animate', { configurable: true, value: () => animation });
   Object.defineProperty(plane, 'getAnimations', { configurable: true, value: () => [animation] });
   return { get controller() { return controller; }, animation, plane, view };

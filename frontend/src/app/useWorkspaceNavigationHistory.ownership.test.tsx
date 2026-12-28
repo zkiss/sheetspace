@@ -265,3 +265,45 @@ describe('navigation ownership and committed arrival', () => {
     expect(result.current.navigationRestoreForSheet('old')).toBeUndefined();
   });
 });
+
+it.each([false, true])('retires an unavailable cell after outer settlement but before grid acknowledgement (new successor: %s)', (replace) => {
+  let ready = () => {};
+  let valid = true;
+  const unavailable = vi.fn();
+  const { result, rerender } = renderHook(() => useWorkspaceNavigationHistory({
+    stageDestination: true, selection: null, viewport: { x: 0, y: 0, scale: 1 },
+    onRestoreSelection: () => true, onUnavailableTarget: unavailable, restoreViewport: () => () => {},
+    targetAvailable: () => valid,
+  }));
+  const retired = vi.fn(() => {
+    if (replace) result.current.startExplicitSheetNavigation('replacement', () => {}, () => () => {});
+  });
+  act(() => result.current.history.explicitNavigation((operation) => {
+    result.current.startExplicitNavigation(operation, target('target'), (settled) => { ready = settled; return () => {}; }, undefined, retired);
+  }));
+  act(() => ready());
+  const generation = result.current.navigationRestoreForSheet('target')!;
+  expect(generation).toBeDefined();
+  valid = false;
+  rerender();
+  expect(result.current.navigationRestoreForSheet('target')).toBeUndefined();
+  expect(result.current.ownsGridRestore('target', generation)).toBe(false);
+  act(() => { result.current.acknowledgeGridRestore('target', generation); ready(); });
+  expect(retired).toHaveBeenCalledOnce();
+  expect(unavailable).toHaveBeenCalledTimes(replace ? 0 : 1);
+  expect(result.current.pendingNavigationSheetId).toBe(replace ? 'replacement' : undefined);
+});
+
+it('never admits a saved explicit operation after another navigation supersedes it', () => {
+  const { result } = renderHook(() => useWorkspaceNavigationHistory({
+    selection: null, viewport: { x: 0, y: 0, scale: 1 }, onRestoreSelection: () => true,
+    onUnavailableTarget: vi.fn(), restoreViewport: () => () => {},
+  }));
+  const stale = vi.fn();
+  act(() => result.current.history.explicitNavigation((operation) => {
+    result.current.startExplicitSheetNavigation('successor', () => {}, () => () => {});
+    result.current.startExplicitNavigation(operation, target('stale'), () => { stale(); return () => {}; });
+  }));
+  expect(stale).not.toHaveBeenCalled();
+  expect(result.current.pendingNavigationSheetId).toBe('successor');
+});

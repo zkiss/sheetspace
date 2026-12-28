@@ -57,45 +57,40 @@
   position: relative;
 }
 
-.sheet-grid-cell-history-insertion,
-.sheet-grid-cell-history-removal,
-.sheet-grid-cell-history-replacement {
-  position: relative;
+.sheet-grid-cell-history {
+  isolation: isolate;
   z-index: 2;
-  animation: content-history-highlight 1.2s ease-out;
-  background: #fff3a3;
   border-color: #eadf9b;
 }
 
-.sheet-grid-cell-history-insertion.sheet-grid-history-top,
-.sheet-grid-cell-history-removal.sheet-grid-history-top,
-.sheet-grid-cell-history-replacement.sheet-grid-history-top { border-top: 2px solid #c99c00; }
-.sheet-grid-cell-history-insertion.sheet-grid-history-bottom,
-.sheet-grid-cell-history-removal.sheet-grid-history-bottom,
-.sheet-grid-cell-history-replacement.sheet-grid-history-bottom { border-bottom: 2px solid #c99c00; }
-.sheet-grid-cell-history-insertion.sheet-grid-history-left,
-.sheet-grid-cell-history-removal.sheet-grid-history-left,
-.sheet-grid-cell-history-replacement.sheet-grid-history-left { border-left: 2px solid #c99c00; }
-.sheet-grid-cell-history-insertion.sheet-grid-history-right,
-.sheet-grid-cell-history-removal.sheet-grid-history-right,
-.sheet-grid-cell-history-replacement.sheet-grid-history-right { border-right: 2px solid #c99c00; }
+.sheet-grid-cell-history.sheet-grid-history-top { border-top: 2px solid #c99c00; }
+.sheet-grid-cell-history.sheet-grid-history-bottom { border-bottom: 2px solid #c99c00; }
+.sheet-grid-cell-history.sheet-grid-history-left { border-left: 2px solid #c99c00; }
+.sheet-grid-cell-history.sheet-grid-history-right { border-right: 2px solid #c99c00; }
 
-.sheet-grid-cell-history-insertion {
-  animation: content-history-highlight 1.2s ease-out, content-history-enter 280ms ease-out;
+.sheet-grid-history-highlight {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  opacity: .5;
+  background: #fff3a3;
+  animation: content-history-highlight 1.2s ease-out;
 }
 
-.sheet-grid-cell-history-removal::after,
-.sheet-grid-cell-history-replacement::after {
+.sheet-grid-history-entering { animation: content-history-enter 280ms ease-out; }
+.sheet-grid-history-leaving {
   position: absolute;
   inset: 0;
   overflow: hidden;
   padding: inherit;
   background: #fff3a3;
   color: inherit;
-  content: attr(data-history-before);
   pointer-events: none;
   animation: content-history-leave 280ms ease-out forwards;
 }
+
+.sheet-grid-history-leaving::before { content: attr(data-history-before); }
 
 @keyframes content-history-highlight {
   from { background: var(--target-highlight-from, #ffe15a); }
@@ -108,18 +103,9 @@
 @media (prefers-reduced-motion: reduce) {
   .sheet-grid-cell-selection-fade-in { animation: none; }
   .sheet-grid-selection-fade-out { display: none; }
-  .sheet-grid-cell-history-insertion,
-  .sheet-grid-cell-history-removal,
-  .sheet-grid-cell-history-replacement,
-  .sheet-grid-cell-history-removal::after,
-  .sheet-grid-cell-history-replacement::after {
-    animation: none;
-  }
-
-  .sheet-grid-cell-history-removal::after,
-  .sheet-grid-cell-history-replacement::after {
-    display: none;
-  }
+  .sheet-grid-history-highlight,
+  .sheet-grid-history-entering { animation: none; }
+  .sheet-grid-history-leaving { display: none; }
 }
 
 .sheet-grid-cell.sheet-grid-cell-editing {

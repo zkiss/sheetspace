@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as dependencies from '@calculation/formulaDependencies';
 import { createEmptyWorkbook } from '@workbook/mutations/operations';
 import type { DataModel } from '@workbook/core/model';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
@@ -75,4 +76,16 @@ it('ignores late entry events for a replacement model and keeps unrelated feedba
   expect(changeEntryField(draft, { ...replacement, columns: model.columns }, 'number', '12', workbook, 'sheet')).toBe(draft);
   expect(leaveEntryField(draft, replacement, 'number', workbook, 'sheet')).toBe(draft);
   expect(dismissEntryFeedback(draft, 'text')).toBe(draft);
+});
+
+it('validates multiple formula fields against one committed snapshot', () => {
+  const committed = workbookWithSheets([sheetDocument({ id: 'sheet', name: 'Sheet' })]);
+  let draft = createModelEntryDraft(model);
+  draft = changeEntryField(draft, model, 'number', '=1', committed, 'sheet');
+  draft = changeEntryField(draft, model, 'text', '="text"', committed, 'sheet');
+  const graph = vi.spyOn(dependencies, 'buildFormulaDependencyGraph');
+  try {
+    expect(validateEntryDraft(draft, model, committed, 'sheet').firstInvalid).toBeUndefined();
+    expect(graph).toHaveBeenCalledOnce();
+  } finally { graph.mockRestore(); }
 });

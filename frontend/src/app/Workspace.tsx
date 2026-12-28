@@ -1,3 +1,6 @@
+import { consumeGesture, pinchWorkspaceZoom, wheelWorkspaceZoom } from '@workspace/workspaceZoomGesture';
+import { presentationMotion } from '@workspace/presentationMotion';
+import { cellWriteFailureMessage } from './commandFailureMessage';
 import type { DemoWorkbookKind } from '@application/core/demoWorkbookKind';
 import { FormulaEditorPanel } from '@application/react/FormulaEditorPanel';
 /* eslint-disable max-lines -- Workspace remains the existing composition root; focused history ownership is extracted. */
@@ -38,14 +41,14 @@ import { useSheetFrameInteractions } from '@workspace/useSheetFrameInteractions'
 import type { WorkbookCommands } from '@application/react/useWorkbookController';
 import { useWorkspaceController } from '@workspace/useWorkspaceController';
 import { useMaximiseRuntime } from '@workspace/useMaximiseRuntime';
-import { canvasPresentation, interpolatePresentation, restoredViewport, type SheetPresentation } from '@workspace/maximiseGeometry';
+import { canvasPresentation, restoredViewport, type SheetPresentation } from '@workspace/maximiseGeometry';
 import { paintSheetFramePresentation } from '@workspace/sheetFramePresentation';
 import type { MaximiseState } from '@workspace/maximiseState';
 import { displayedExtractionFramePosition, extractionOverlayPresentation } from './extractionGeometry';
 import type { ExtractionHandoffResult } from './useExtractionHandoff';
 import { WorkspaceSurface } from '@workspace/WorkspaceSurface';
 import { WorkspaceMinimap } from '@workspace/WorkspaceMinimap';
-import { isOwnedPortalTarget, eventTargetElement, isNativeContentTarget, isSheetMenuTarget, gridMenuTarget } from '@workspace/workspaceEventPolicy';
+import { isOwnedPortalTarget, eventTargetElement, isNativeContentTarget, gridMenuTarget } from '@workspace/workspaceEventPolicy';
 import { WorkspaceToolbar } from '@workspace/WorkspaceToolbar';
 import { WorkspaceContextMenu } from '@workspace/WorkspaceContextMenu';
 import { NumberFormatControls } from '@workspace/NumberFormatControls';
@@ -56,7 +59,7 @@ import { useOwnedHistoryReveal } from './useOwnedHistoryReveal';
 import { ClipboardPayloadStore } from '@grid/clipboardPayload';
 import { useGridFocusLease } from './useGridFocusLease';
 import { SheetModelControls } from '@workspace/SheetModelControls';
-import { historyCellsForSheet } from './historyCellsForSheet';
+import { historyFeedbackForSheet, historyRevealCellKey } from './historyFeedbackForSheet';
 import { useSelectionTransition } from './useSelectionTransition';
 import { modelColumnPresentation, selectionIncludesCalculatedColumn } from './modelColumnPresentation';
 import type { CellWriteResult } from '@application/core/userActions';
@@ -74,8 +77,8 @@ import { useExtractionPaintCoverage } from './useExtractionPaintCoverage';
 import type { CellRange } from '@workbook/core/address';
 import { useSheetCreationRoute } from './useSheetCreationRoute';
 import type { PresentationSnapshot } from './sheetDialogContracts';
-import { clampWorkspaceZoom, normalizedWheelDelta, workspaceRectForFrame, zoomFactorFromWheelDelta } from '@workspace/workspaceGeometry';
-const CALCULATED_CELL_PROTECTION = 'This cell is calculated in the data model. Edit the calculation in Data models.';
+import { clampWorkspaceZoom, workspaceRectForFrame } from '@workspace/workspaceGeometry';
+
 const titleWithShortcut = (label: string, id: string) => {
   const hint = shortcutLabel(id);
   return hint ? `${label} (${hint})` : label;
@@ -101,7 +104,7 @@ export function Workspace({
   sheetSelectionTarget,
   onCommitEdit,
   onCommitEditAndNavigate,
-  onSuspendEdit,
+  onDiscardEdit,
   onCreateSheet,
   onEditValueChange,
   onUpdateEditView,
@@ -151,7 +154,7 @@ export function Workspace({
   sheetSelectionTarget: (sheetId: string) => CellTarget | undefined;
   onCommitEdit: (session?: CellEditSession) => CellWriteResult | undefined;
   onCommitEditAndNavigate: (session: CellEditSession, request: Pick<import('@grid/cellInteractionContracts').CellNavigationRequest, 'key' | 'shift'>) => CellWriteResult | undefined;
-  onSuspendEdit?: (session: CellEditSession) => void;
+  onDiscardEdit?: (session: CellEditSession) => void;
   onCreateSheet: (position: WorkspacePosition, viewportScale: number, label: string, confirm: () => void) => void;
   onEditValueChange: (value: string) => void;
   onUpdateEditView?: (selection: { start: number; end: number }, scrollTop: number) => void;
@@ -221,13 +224,20 @@ export function Workspace({
   const formulaPreview = useMemo(() => previewTarget && previewDraft?.startsWith('=')
     ? cellFormulaPreview(workbook, previewTarget, previewDraft, formulaResults)
     : undefined, [workbook, previewTarget, previewDraft, formulaResults]);
-  const sheets = sheetsInOrder(workbook);
+  const sheets = useMemo(() => sheetsInOrder(workbook), [workbook]);
   const extractionExit = useRef<(token: number, result: ExtractionHandoffResult) => void>(() => {});
   const extractionHandoff = useExtractionHandoff(sheets.map((sheet) => sheet.id), (token, result) => extractionExit.current(token, result));
+  const extractionSource = extractionHandoff.handoff?.source;
+  const gridContent = useMemo(() => new Map(sheets.map((liveSheet) => {
+    const sheet = extractionSource?.id === liveSheet.id ? extractionSource : liveSheet;
+    return [sheet.id, { tabular: tabularProjection(sheet), ...modelColumnPresentation(sheet, workbook.dataModels) }] as const;
+  })), [sheets, extractionSource, workbook.dataModels]);
   const [extractionPresentation, setExtractionPresentation] = useState<{ token: number; sourceId: string; targetId: string; sample: SheetPresentation; maximised: boolean; accepted: boolean } | null>(null);
   const extractionOwner = useRef<typeof extractionPresentation>(null);
   const extractionLease = useRef<ReturnType<ReturnType<typeof useMaximiseRuntime>['ownedCanvasRestore']> | null>(null);
   const extractionAnimation = useRef<number>(undefined);
+  const extractionMotion = useRef<ReturnType<typeof presentationMotion> | undefined>(undefined);
+  const extractionSample = useRef<SheetPresentation | undefined>(undefined);
   const extractionGuard = useRef<{ sourceFrame: string; targetFrame?: string; size: string; viewport: string; identity: number; settling: boolean } | null>(null);
   const extractionFormulaSnapshot = useRef(formulaResults);
   const extractionTokens = useRef(new WeakMap<object, number>());
@@ -306,8 +316,17 @@ export function Workspace({
   });
   const extractionInputs = useRef({ workbook, workspaceController, maximise, reducedMotion, sheetDialogOpen, commandPaletteOpen, interactionRevision, onRestoreGridFocus });
   extractionInputs.current = { workbook, workspaceController, maximise, reducedMotion, sheetDialogOpen, commandPaletteOpen, interactionRevision, onRestoreGridFocus };
+  const paintExtraction = (operation: NonNullable<typeof extractionPresentation>, sample: SheetPresentation) => {
+    const controller = extractionInputs.current.workspaceController;
+    const article = controller.workspaceSurfaceRef.current?.querySelector<HTMLElement>(
+      `article.sheet-frame[data-sheet-id="${CSS.escape(operation.targetId)}"]`);
+    if (article?.dataset.presented === 'true') paintSheetFramePresentation(article, sample, controller.viewport);
+  };
   const abortExtractionPresentation = () => {
     const owner = extractionOwner.current;
+    if (owner && extractionMotion.current) paintExtraction(owner, owner.sample);
+    extractionMotion.current = undefined;
+    extractionSample.current = undefined;
     if (owner && extractionSelectionOwner.current?.token === owner.token && !extractionSelectionOwner.current.presented) clearExtractionSelection();
     extractionOwner.current = null;
     extractionGuard.current = null;
@@ -325,9 +344,12 @@ export function Workspace({
     return extractionOwner.current === operation && operation.accepted && guard && source && target && guard.targetFrame
       && JSON.stringify({ position: source.frame.position, size: source.frame.size, visualScale: source.frame.visualScale }) === guard.sourceFrame
       && JSON.stringify(frameProjection(target)) === guard.targetFrame
-      && JSON.stringify(inputs.workspaceController.workspaceSurfaceSize) === guard.size
-      && ((extractionLease.current && !guard.settling) || JSON.stringify(inputs.workspaceController.viewport) === guard.viewport)
-      && (extractionLease.current ? extractionLease.current.owned() : inputs.maximise.currentState().identity === guard.identity);
+      && ((extractionLease.current && !guard.settling) || JSON.stringify(inputs.workspaceController.viewport) === guard.viewport
+        || JSON.stringify(inputs.workspaceController.workspaceSurfaceSize) !== guard.size)
+      && (extractionLease.current ? extractionLease.current.owned() : inputs.maximise.currentState().identity === guard.identity
+        || (operation.maximised && inputs.maximise.currentState().sheetId === operation.sourceId
+          && ['maximised', 'entering'].includes(inputs.maximise.currentState().mode)
+          && JSON.stringify(inputs.workspaceController.workspaceSurfaceSize) !== guard.size));
   };
   extractionExit.current = (token, result) => {
     const operation = extractionOwner.current;
@@ -345,13 +367,26 @@ export function Workspace({
         extractionGuard.current.viewport = JSON.stringify(inputs.workspaceController.viewport);
       }
       if (result === 'empty' || inputs.reducedMotion) { completeExtractionSelection.current(token); abortExtractionPresentation(); return; }
-      const start = performance.now();
+      extractionMotion.current = presentationMotion(operation.sample, end, performance.now(), 240);
       const tick = (now: number) => {
         if (extractionOwner.current !== operation) return;
         if (!extractionValid(operation)) { abortExtractionPresentation(); return; }
-        const progress = Math.min(1, (now - start) / 240);
-        if (progress >= 1) { completeExtractionSelection.current(token); abortExtractionPresentation(); return; }
-        setExtractionPresentation({ ...operation, sample: interpolatePresentation(operation.sample, end, progress) });
+        const inputs = extractionInputs.current;
+        let motion = extractionMotion.current!;
+        const destination = canvasPresentation(frameProjection(findSheetById(inputs.workbook, operation.targetId)!), inputs.workspaceController.viewport);
+        const sample = motion.sample(now);
+        // Keep the displayed frame continuous if a valid geometry replan occurs.
+        if (JSON.stringify(destination) !== JSON.stringify(motion.to)) {
+          motion = presentationMotion(sample.presentation, destination, now, motion.duration, sample);
+          extractionMotion.current = motion;
+        }
+        if (inputs.reducedMotion || now >= motion.start + motion.duration) {
+          completeExtractionSelection.current(token);
+          abortExtractionPresentation();
+          return;
+        }
+        extractionSample.current = sample.presentation;
+        paintExtraction(operation, sample.presentation);
         extractionAnimation.current = requestAnimationFrame(tick);
       };
       extractionAnimation.current = requestAnimationFrame(tick);
@@ -371,6 +406,18 @@ export function Workspace({
     if (operation && invalid) {
       extractionHandoff.cancel(operation.token);
       abortExtractionPresentation();
+    } else if (operation) {
+      const guard = extractionGuard.current;
+      if (guard) {
+        const size = JSON.stringify(workspaceController.workspaceSurfaceSize);
+        if (guard.size !== size) guard.viewport = JSON.stringify(workspaceController.viewport);
+        guard.size = size;
+        if (!extractionLease.current) guard.identity = maximise.currentState().identity;
+      }
+      if (extractionMotion.current && reducedMotion) {
+        completeExtractionSelection.current(operation.token);
+        abortExtractionPresentation();
+      } else if (extractionSample.current) paintExtraction(operation, extractionSample.current);
     }
   });
   useEffect(() => {
@@ -401,34 +448,30 @@ export function Workspace({
     presentationActive: modeActive,
   });
   const zoomMaximised = useRef(maximise.zoom);
+  const startMaximisedZoomGesture = useRef(maximise.startZoomGesture);
+  startMaximisedZoomGesture.current = maximise.startZoomGesture;
   const zoomMaximisedView = (factor: number) => { cancelNavigationBeforeUserMovement.current(); maximise.zoom(factor); };
   zoomMaximised.current = zoomMaximisedView;
   useEffect(() => {
     const surface = workspaceController.workspaceSurfaceRef.current;
     if (!surface || !modeActive || !interactionsEnabled) return;
-    const wheel = (event: WheelEvent) => {
-      if (isSheetMenuTarget(event.target) || (!event.ctrlKey && !event.metaKey)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const delta = normalizedWheelDelta(event.deltaY, event.deltaMode, surface.clientHeight);
-      zoomMaximised.current(zoomFactorFromWheelDelta(event.deltaMode === 0 && Math.abs(delta) < 20 ? delta * 8 : delta));
-    };
-    let gestureScale: number | undefined;
-    const gesture = (event: Event) => {
-      if (isSheetMenuTarget(event.target)) return;
-      const input = event as Event & { scale: number };
-      if (event.type === 'gestureend') {
-        if (gestureScale !== undefined) { event.preventDefault(); event.stopPropagation(); }
-        gestureScale = undefined;
-        return;
+    const wheel = (event: WheelEvent) => wheelWorkspaceZoom(event, surface, (factor) => zoomMaximised.current(factor));
+    const pinch = pinchWorkspaceZoom(surface, () => {
+      cancelNavigationBeforeUserMovement.current();
+      return startMaximisedZoomGesture.current();
+    });
+    const gesture = pinch.handle;
+    const cancelPinch = () => pinch.cancel();
+    const visibility = () => { if (document.hidden) cancelPinch(); };
+    const keyDown = (event: KeyboardEvent) => {
+      if (!event.defaultPrevented && pinch.active() && matchesShortcut(event, 'cancel')) {
+        consumeGesture(event);
+        pinch.cancel();
       }
-      if (!Number.isFinite(input.scale) || input.scale <= 0) return;
-      if (event.type !== 'gesturestart' && gestureScale === undefined) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.type === 'gesturechange' && gestureScale !== undefined) zoomMaximised.current(input.scale / gestureScale);
-      gestureScale = input.scale;
     };
+    window.addEventListener('keydown', keyDown, true);
+    window.addEventListener('blur', cancelPinch);
+    document.addEventListener('visibilitychange', visibility);
     const portalWheel = (event: WheelEvent) => { if (isOwnedPortalTarget(event.target, surface)) wheel(event); };
     const portalGesture = (event: Event) => { if (isOwnedPortalTarget(event.target, surface)) gesture(event); };
     surface.addEventListener('wheel', wheel, { capture: true, passive: false });
@@ -438,6 +481,10 @@ export function Workspace({
       document.addEventListener(type, portalGesture, { capture: true, passive: false });
     }
     return () => {
+      window.removeEventListener('keydown', keyDown, true);
+      window.removeEventListener('blur', cancelPinch);
+      document.removeEventListener('visibilitychange', visibility);
+      pinch.cancel();
       surface.removeEventListener('wheel', wheel, true);
       document.removeEventListener('wheel', portalWheel, true);
       for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
@@ -464,6 +511,7 @@ export function Workspace({
     enter: (id, saved, displayed, programmatic) => transportInputs.current.maximise.enter(id, saved, displayed, programmatic),
     claimPresentation: () => transportInputs.current.maximise.claimPresentation(),
   }, {
+    prepareViewportRetarget: () => transportInputs.current.workspaceController.prepareViewportRetarget(),
     navigateToTarget: (target, options) => transportInputs.current.workspaceController.navigateToTarget(target, options),
     restoreViewport: (viewport, settled, cancelled) => transportInputs.current.workspaceController.restoreViewport(viewport, settled, cancelled),
   }, (id) => Boolean(findSheetById(transportInputs.current.workbook, id)), (id) => {
@@ -512,20 +560,42 @@ export function Workspace({
     onHistoryTraversal: () => clearNavigationHighlight(),
     onRestoreSelection, onUnavailableTarget: () => setNavigationFeedback('The saved navigation target is no longer available.'), restoreViewport: workspaceController.restoreViewport,
     restoreDestination: (id, viewport, onSettled, onFailure) => transport.restore(id, viewport, { onSettled, onFailure }),
-    stageDestination: transport.stageDestination,
+    stageDestination: transport.stageDestination, prepareViewportRetarget: workspaceController.prepareViewportRetarget,
+    targetAvailable: (target) => {
+      const sheet = findSheetById(workbook, target.kind === 'range' ? target.sheetId : target.target.sheetId);
+      return Boolean(sheet && (target.kind === 'range' ? addressRangeOf(sheet.content, target.range)
+        : target.target.cell && cellAddressOf(sheet.content, target.target.cell)));
+    },
     selection: selectionRange, viewport: workspaceController.viewport,
   });
+  const beginGridSelectionNavigation = (gesture?: SelectionGesture) => {
+    const displayed = gesture?.start ? displayedWorkspaceViewport(workspaceController.workspacePlaneRef.current) : undefined;
+    cancelNavigationBeforeUserMovement.current();
+    if (gesture?.start) navigationHistory.beginSelectionMovement('click', gesture.owner, displayed);
+  };
+  const beginGridNavigationStroke = () => {
+    const displayed = displayedWorkspaceViewport(workspaceController.workspacePlaneRef.current);
+    cancelNavigationBeforeUserMovement.current();
+    navigationHistory.beginSelectionMovement('stroke', undefined, displayed);
+  };
   const contentReveal = useOwnedHistoryReveal({
     feedback: contentHistoryFeedback, editing: editingCell !== null, sheets, creatingAxes,
     controller: workspaceController, stageDestination: transport.stageDestination,
     acquire: startContentNavigation,
-    reveal: ({ sheetId, target, outsideViewport }, callbacks) => transport.content(sheetId, target, outsideViewport, callbacks),
+    reveal: ({ sheetId, target, outsideViewport }, callbacks, resolveDestination) => transport.content(sheetId, target, outsideViewport, callbacks, resolveDestination && (() => {
+      const latest = resolveDestination();
+      return latest ? { target: latest.target } : undefined;
+    })),
     onPresentedCell: ({ sheetId, rowId, columnId }) => {
       const target = { sheetId, cell: { rowId, columnId } };
       onSelectCell(target);
       onFocusSelection(target);
     },
   });
+  const historyFeedbackBySheet = useMemo(() => new Map(contentHistoryFeedback?.affected.sheetIds.map((id) =>
+    [id, historyFeedbackForSheet(contentHistoryFeedback, id)]) ?? []), [contentHistoryFeedback]);
+  const historyRevealBySheet = useMemo(() => new Map(contentReveal.feedback ? Object.values(workbook.documents).map((sheet) =>
+    [sheet.id, historyRevealCellKey(contentReveal.feedback!, sheet)]) : []), [contentReveal.feedback, workbook.documents]);
   cancelNavigationBeforeUserMovement.current = () => {
     clearExtractionSelection();
     const operation = extractionOwner.current;
@@ -544,6 +614,7 @@ export function Workspace({
       if (!(target instanceof HTMLElement)) return;
       // This control has already adopted presentation and retired navigation in onFocus.
       if (target.hasAttribute('data-workspace-presentation-action')) return;
+      if (target.closest('[data-navigation-intent]')) return;
       if (target.closest('[data-workspace-sheet-frame]') && !target.closest('input, textarea, select, [contenteditable="true"], [data-workspace-sheet-editor]')) return;
       cancelNavigationBeforeUserMovement.current();
     };
@@ -569,7 +640,7 @@ export function Workspace({
     navigationMotion,
   } = useReferenceNavigation({
     navigateToTarget: workspaceController.navigateToTarget,
-    navigateDestination: (id, target, options) => transport.target(id, target, options, { onSettled: options.onSettled ?? (() => {}), onFailure: options.onFailure ?? (() => {}) }),
+    navigateDestination: (id, target, options, resolveTarget) => transport.target(id, target, options, { onSettled: options.onSettled ?? (() => {}), onFailure: options.onFailure ?? (() => {}) }, resolveTarget),
     onSelectReferenceTarget,
     onExplicitNavigation: navigationHistory.explicitNavigation,
     startNavigation: startExplicitNavigation,
@@ -591,7 +662,11 @@ export function Workspace({
   const navigateEmptySheet = useCallback((sheet: SheetDocument) => {
     startExplicitSheetNavigation(sheet.id, onClearSelection, (onSettled, onFailure) => transport.target(sheet.id, workspaceRectForFrame(sheet.frame), {
       naturalScale: clampWorkspaceZoom(1 / sheet.frame.visualScale),
-    }, { onSettled, onFailure }));
+    }, { onSettled, onFailure }, () => {
+      const current = findSheetById(transportInputs.current.workbook, sheet.id);
+      if (!current) return undefined;
+      return { target: workspaceRectForFrame(current.frame), options: { naturalScale: clampWorkspaceZoom(1 / current.frame.visualScale) } };
+    }));
   }, [onClearSelection, startExplicitSheetNavigation, transport]);
   const openChoices = useCallback((choices: NavigationCommand[]) => {
     setRowPickerOpen(false);
@@ -803,6 +878,10 @@ export function Workspace({
     startupFitDone.current = true;
     if (projectedFrames.length) workspaceController.showAllSheets(projectedFrames, false);
   });
+  const showAllSheetsUnavailable = modeActive ? 'Restore to workspace first' : !projectedFrames.length ? 'No sheets to show' : undefined;
+  const showAllSheets = () => {
+    if (!showAllSheetsUnavailable) workspaceController.showAllSheets(projectedFrames, true, () => [...displayedFrames.current.values()]);
+  };
   const projectedFramesById = new Map(projectedFrames.map((frame) => [frame.id, frame]));
   const extractionSlots = extractionHandoff.handoff
     ? extractionStacking(projectedFrames, extractionHandoff.handoff.source.id)
@@ -821,7 +900,7 @@ export function Workspace({
       interactionSheetId: interactionPinnedSheetId,
       pendingFocusSheetId: pinsFocusedFrame(gridFocusLease) ? gridFocusLease?.sheetId : undefined,
       referenceSheetId: referenceSelection?.kind === 'cell' ? referenceSelection.target.sheetId : referenceSelection?.sheetId,
-      historySheetIds: [pendingNavigationSheetId, contentReveal.pendingSheetId, selectionTransition?.from.sheetId, ...(contentHistoryFeedback?.after.map((cell) => cell.sheetId) ?? [])].filter((id): id is string => Boolean(id)),
+      historySheetIds: [pendingNavigationSheetId, contentReveal.pendingSheetId, selectionTransition?.from.sheetId, ...(contentHistoryFeedback?.affected.sheetIds ?? [])].filter((id): id is string => Boolean(id)),
     },
     surfaceSize: workspaceController.workspaceSurfaceSize,
   };
@@ -894,7 +973,7 @@ export function Workspace({
     if (!selected || !rectangularSelectionAddressRange(selected, selection)) return undefined;
     if (selectionIncludesCalculatedColumn(workbook, selection)) {
       cancelPendingCut();
-      setCalculatedCellFeedback(CALCULATED_CELL_PROTECTION);
+      reportCellWriteFailure('calculated-cell-write');
       return undefined;
     }
     const cut = clipboard.current.cut(workbook, selection);
@@ -915,40 +994,26 @@ export function Workspace({
     if (hadPendingCut && !clipboard.current.pendingCutSource) setClipboardRevision((revision) => revision + 1);
     if (parsed.ok && parsed.value.kind === 'cut') {
       const moved = commands.moveStoredCells(destination.id, destinationKey, parsed.value.source);
-      if (!moved.ok) reportWriteAdmissionFailure(moved.reason);
+      if (!moved.ok) reportCellWriteFailure(moved.reason);
       if (moved.ok || moved.reason === 'stale-move-source' || moved.reason === 'invalid-move-source' || moved.reason === 'calculated-cell-write') cancelPendingCut();
-      if (!moved.ok && moved.reason === 'calculated-cell-write') setCalculatedCellFeedback(CALCULATED_CELL_PROTECTION);
-      if (!moved.ok && moved.reason === 'invalid-cell-type') setCalculatedCellFeedback('The value does not match the data model column type. No cells were changed.');
-      if (!moved.ok && moved.reason === 'unrepresentable-range') setCalculatedCellFeedback('The move did not happen because it would split a referenced range. Move the entire referenced range or choose another destination.');
     } else {
       const pasted = commands.pasteStoredCells(destination.id, destinationKey, parsed);
-      if (!pasted.ok) reportWriteAdmissionFailure(pasted.reason);
-      if (!pasted.ok && pasted.reason === 'malformed-tsv') setCalculatedCellFeedback('The clipboard contains malformed tabular text. Check quoted fields and try again. No cells were changed.');
-      if (!pasted.ok && pasted.reason === 'invalid-temporal-value') setCalculatedCellFeedback('The clipboard contains an invalid date or time. Use a valid year-first local date and time. No cells were changed.');
-      if (!pasted.ok && pasted.reason === 'calculated-cell-write') setCalculatedCellFeedback(CALCULATED_CELL_PROTECTION);
-      if (!pasted.ok && pasted.reason === 'invalid-cell-type') setCalculatedCellFeedback('The value does not match the data model column type. No cells were changed.');
+      if (!pasted.ok) reportCellWriteFailure(pasted.reason);
     }
   }
-  function reportWriteAdmissionFailure(reason: string) {
-    const messages: Record<string, string> = {
-      'pending-model-transition': 'Wait for the pending workbook change to finish, then try again. No cells were changed.',
-      'pending-axis-creation': 'Wait for the pending row or column to finish saving, then try again. No cells were changed.',
-      'pending-sheet-creation': 'Wait for the pending sheet to finish saving, then try again. No cells were changed.',
-      'blocked-persistence-prerequisite': 'Resolve the earlier save failure, then try again. No cells were changed.',
-      'persistence-failed': 'The workbook could not be saved. Resolve the save failure, then try again. No cells were changed.',
-      'sorting-history-too-large': 'This change is too large to undo while sorting is active. Reduce the change or clear sorting and try again. No cells were changed.',
-    };
-    if (messages[reason]) setCalculatedCellFeedback(messages[reason]);
+  function reportCellWriteFailure(reason: Parameters<typeof cellWriteFailureMessage>[0]) {
+    const message = cellWriteFailureMessage(reason);
+    if (message) setCalculatedCellFeedback(message);
   }
 
   function reportWriteOutcome(outcome: CellWriteResult | undefined) {
-    if (outcome && !outcome.ok) reportWriteAdmissionFailure(outcome.reason);
-    if (outcome && !outcome.ok && outcome.reason === 'calculated-cell-write') {
-      setCalculatedCellFeedback(CALCULATED_CELL_PROTECTION);
-    } else if (outcome && !outcome.ok && outcome.reason === 'invalid-cell-type') {
-      setCalculatedCellFeedback('The value does not match the data model column type.');
-    }
+    // The editor already displays validation returned with the draft. Do not duplicate it as a clipboard error.
+    if (outcome && !outcome.ok && !(outcome.reason === 'invalid-temporal-value' && outcome.message)) reportCellWriteFailure(outcome.reason);
   }
+  const deleteSheet = (sheetId: string) => {
+    if (editingCell?.target.sheetId === sheetId) onCancelEdit();
+    return commands.deleteSheet(sheetId);
+  };
   const bindingMounted = useRef(true);
   const bindingTokens = useRef(new Set<ReturnType<NonNullable<typeof selectionSettlement>['beginSelectionSettlement']>>());
   const bindingSettlement = useRef(selectionSettlement);
@@ -984,7 +1049,7 @@ export function Workspace({
   }
   const bindSheetToModel: typeof commands.bindSheetToModel = (sheetId, modelId) => bindingSubmission((publication) => commands.bindSheetToModel(sheetId, modelId, publication));
   const unbindSheetFromModel: typeof commands.unbindSheetFromModel = (sheetId) => bindingSubmission((publication) => commands.unbindSheetFromModel(sheetId, publication));
-  const actionPalette = useWorkspaceActionCommands({
+  const workspaceActions = useWorkspaceActionCommands({
     commands: { ...commands, bindSheetToModel, unbindSheetFromModel, shiftAxis: (sheetId, axis, ids, direction) => {
       const result = commands.shiftAxis(sheetId, axis, ids, direction);
       if (result.status === 'changed') setAxisShift({ sheetId, axis, ids });
@@ -992,7 +1057,7 @@ export function Workspace({
     } }, controller: workspaceController, sheet: selectedSheet, workbook, activeCell, selection: selectionRange,
     selectionSettlement, restoreSelection: onRestoreSelection,
     maximise: { active: modeActive, toggle: toggleMaximise, zoom: zoomMaximisedView },
-    workspaceView: { hasSheets: projectedFrames.length > 0, showAllSheets: () => workspaceController.showAllSheets(projectedFrames),
+    workspaceView: { hasSheets: projectedFrames.length > 0, showAllSheets, showAllSheetsUnavailable,
       minimapVisible, toggleMinimap: () => setMinimapVisible((visible) => !visible) },
     extraction: {
       managesOwnership: true,
@@ -1074,8 +1139,8 @@ export function Workspace({
     navigation: navigationHistory, closePalette: closeCommandPalette,
     openPanel: () => { setPaletteChoices(null); setRowPickerOpen(false); setPaletteView((view) => view + 1); setCommandPaletteOpen(true); },
     onOpenDataModels, onOpenFunctions, onLoadDemoWorkbook, onSortSheet: openSort, onRename: handleOpenRenameDialog,
-    onDelete: (sheet) => { if (editingCell?.target.sheetId === sheet.id) onCancelEdit(); return commands.deleteSheet(sheet.id); },
-    onEdit: onStartEdit, onClear: (target) => reportWriteOutcome(onClearCell(target)),
+    onDelete: (sheet) => deleteSheet(sheet.id),
+    onEdit: onStartEdit,
     onSelectAxis: (axis, target) => onSelectAxis(axis, target, false),
     onRowDeleted: (sheet, target) => {
       const index = sheet.content.rows.indexOf(target.cell.rowId);
@@ -1128,9 +1193,9 @@ export function Workspace({
     hasPendingCut: clipboard.current.pendingCutSource !== undefined,
   });
   const commandPaletteCommand: NavigationCommand = { id: 'command-palette', label: 'Command palette', group: 'Workspace', keyboardContext: ['navigation'], run: () => { setCommandPaletteOpen(true); } };
-  const keyboardCommands = [commandPaletteCommand, ...paletteCommands, ...actionPalette.commands];
+  const keyboardCommands = [commandPaletteCommand, ...paletteCommands, ...workspaceActions.commands];
   keyboardCommandsRef.current = keyboardCommands;
-  const allPaletteCommands = [...paletteCommands.map((command) => ({ ...command, group: 'Navigation' })), ...actionPalette.commands]
+  const allPaletteCommands = [...paletteCommands.map((command) => ({ ...command, group: 'Navigation' })), ...workspaceActions.commands]
     .sort((left, right) => left.group === right.group ? 0 : left.group === 'Navigation' ? -1 : right.group === 'Navigation' ? 1 : (left.group ?? '').localeCompare(right.group ?? ''));
   useEffect(() => {
     function handleKeydown(event: KeyboardEvent) {
@@ -1203,15 +1268,15 @@ export function Workspace({
             disabled={!interactionsEnabled}
             onWrite={(writes) => {
               if (!selectedSheet || writes.length === 0) return;
-              commands.writeNumberFormats(selectedSheet.id, writes);
+              workspaceActions.executeAndReport(() => commands.writeNumberFormats(selectedSheet.id, writes));
               onRestoreGridFocus();
             }}
             projection={formattingProjection}
             selection={selectionRange}
           />}
         onCreateSheet={createSheet}
-        canShowAllSheets={interactionsEnabled && !modeActive && projectedFrames.length > 0}
-        onShowAllSheets={() => workspaceController.showAllSheets(projectedFrames)}
+        canShowAllSheets={interactionsEnabled && !showAllSheetsUnavailable}
+        onShowAllSheets={showAllSheets}
         canGoBack={navigationHistory.canGoBack}
         canGoForward={navigationHistory.canGoForward}
         onGoBack={() => navigationHistory.traverse('back')}
@@ -1241,7 +1306,7 @@ export function Workspace({
         onNavigate={navigateReference} /> : null}
       {calculatedCellFeedback ? <p className="form-error" role="alert">{calculatedCellFeedback}</p> : null}
       {navigationFeedback ? <p className="form-error" role="alert">{navigationFeedback}</p> : null}
-       {commandPaletteOpen ? <NavigationPalette key={paletteView} panel={actionPalette.panel} commands={(paletteChoices ?? allPaletteCommands).map((command) => actionPalette.busy ? { ...command, unavailable: 'Waiting for clipboard access' } : command)} onClose={() => { if (!actionPalette.preventClose) { actionPalette.resetPanel(); closeCommandPalette(); } }} rowPicker={rowPickerOpen && selectedSheet ? {
+       {commandPaletteOpen ? <NavigationPalette key={paletteView} panel={workspaceActions.panel} commands={(paletteChoices ?? allPaletteCommands).map((command) => workspaceActions.busy ? { ...command, unavailable: 'Waiting for clipboard access' } : command)} onClose={() => { if (!workspaceActions.preventClose) { workspaceActions.resetPanel(); closeCommandPalette(); } }} rowPicker={rowPickerOpen && selectedSheet ? {
          sheetName: selectedSheet.name,
          rowCount: selectedSheet.content.rows.length,
          onNavigate: (row) => {
@@ -1260,8 +1325,8 @@ export function Workspace({
             gridActions={sheetMenu.target && gridMenuCommandIds(sheetMenu.target).flatMap((id) => {
               const target = sheetMenu.target;
               const action = target && target.kind !== 'cell' && id === `delete-${target.kind}`
-                ? actionPalette.axisMenuDeletion(menuSheet, target)
-                : actionPalette.commands.find((item) => item.id === id);
+                ? workspaceActions.axisMenuDeletion(menuSheet, target)
+                : (target && workspaceActions.gridMenuFormattingReset(id, menuSheet, target)) ?? workspaceActions.commands.find((item) => item.id === id);
               if (!action) return [];
               return [{ ...action, id, unavailable: menuSheet.id === selectedSheet?.id ? action.unavailable : 'Select cells on this sheet first',
                 run: () => {
@@ -1271,32 +1336,31 @@ export function Workspace({
                 } }];
             })}
             extraction={(() => {
-              const action = actionPalette.commands.find((item) => item.id === 'extract-selection')!;
+              const action = workspaceActions.commands.find((item) => item.id === 'extract-selection')!;
               return { unavailable: menuSheet.id === selectedSheet?.id ? action.unavailable : 'Select cells on this sheet first', run: () => { workspaceController.closeSheetMenu(); action.run(); } };
             })()}
             onSort={() => { openSort(menuSheet.id, sheetMenu.target?.kind === 'column' ? sheetMenu.target.axisId : undefined); workspaceController.closeSheetMenu(); }}
             modelControls={<SheetModelControls key={menuSheet.id} models={dataModels} onBind={bindSheetToModel} onOpenDataModels={(modelId) => { workspaceController.closeSheetMenu(); onOpenDataModels?.(modelId); }} onUnbind={unbindSheetFromModel} sheet={menuSheet} />}
             onAppendColumn={(sheetId) => {
               workspaceController.closeSheetMenu();
-              commands.appendColumn(sheetId);
+              workspaceActions.executeAndReport(() => commands.appendColumn(sheetId));
             }}
             onAppendRow={(sheetId) => {
               workspaceController.closeSheetMenu();
-              commands.appendRow(sheetId);
+              workspaceActions.executeAndReport(() => commands.appendRow(sheetId));
             }}
             onChangeZOrder={(sheetId, direction) => {
               workspaceController.closeSheetMenu();
-              commands.changeSheetZOrder(sheetId, direction);
+              workspaceActions.executeAndReport(() => commands.changeSheetZOrder(sheetId, direction));
             }}
             onDelete={(sheetId) => {
               workspaceController.closeSheetMenu();
-              if (editingCell?.target.sheetId === sheetId) onCancelEdit();
-              commands.deleteSheet(sheetId);
+              workspaceActions.executeAndReport(() => deleteSheet(sheetId));
             }}
             onRename={handleOpenRenameDialog}
             onSetScale={(sheetId, visualScale) => {
               workspaceController.closeSheetMenu();
-              commands.setSheetVisualScale(sheetId, visualScale);
+              workspaceActions.executeAndReport(() => commands.setSheetVisualScale(sheetId, visualScale));
             }}
             sheet={menuSheet}
           />
@@ -1312,7 +1376,7 @@ export function Workspace({
         }}
         overlay={(
           <>
-            {workspaceMenu && interactionsEnabled && !modeActive && <WorkspaceContextMenu position={workspaceMenu} disabled={!projectedFrames.length} onClose={() => setWorkspaceMenu(null)} onShowAllSheets={() => workspaceController.showAllSheets(projectedFrames)} />}
+            {workspaceMenu && interactionsEnabled && !modeActive && <WorkspaceContextMenu position={workspaceMenu} disabled={Boolean(showAllSheetsUnavailable)} onClose={() => setWorkspaceMenu(null)} onShowAllSheets={showAllSheets} />}
             {minimapVisible && projectedFrames.length > 0 ? <WorkspaceMinimap onHide={() => setMinimapVisible(false)} frames={projectedFrames} surface={workspaceController.workspaceSurfaceSize} viewport={workspaceController.viewport} surfaceRef={workspaceController.workspaceSurfaceRef} concealed={modeActive} disabled={!interactionsEnabled || modeActive || Boolean(workspaceController.pendingSheetMenu)} begin={workspaceController.beginMinimapNavigation} move={workspaceController.moveMinimapViewport} finish={workspaceController.endMinimapNavigation} /> : null}
             {formulaInspection && !modeActive ? <ContextualReferenceLinks editorActive={Boolean(editingCell)} hoveredSourceSpan={hoveredReferenceSpan} pulseSourceSpan={modifierReferenceSpan} onNavigate={navigateReference} references={contextualReferenceItems} source={contextualSourceGeometry} surfaceSize={referenceSurfaceSize} visible={referenceLinksVisible} /> : null}
           </>
@@ -1322,17 +1386,16 @@ export function Workspace({
         workspacePlaneRef={workspaceController.workspacePlaneRef}
       >
         {sheets.map((liveSheet) => {
-          const sheet = extractionHandoff.handoff?.source.id === liveSheet.id ? extractionHandoff.handoff.source : liveSheet;
+          const sheet = extractionSource?.id === liveSheet.id ? extractionSource : liveSheet;
           if (!mountedSheetIds.has(sheet.id)) return null;
           const frame = projectedFramesById.get(sheet.id)!;
-          const tabular = tabularProjection(sheet);
+          const { tabular, calculatedColumnIds, columnLabels } = gridContent.get(sheet.id)!;
           const model = sheet.modelId ? workbook.dataModels?.[sheet.modelId] : undefined;
           const entrySession = entrySessions?.[sheet.id];
           const entryModel = model && { ...model, columns: tabular.columns.flatMap((columnId) => {
             const column = model.columns.find((item) => sheet.modelColumnBindings?.[item.id] === columnId);
             return column ? [column] : [];
           }) };
-          const { calculatedColumnIds, columnLabels } = modelColumnPresentation(sheet, workbook.dataModels);
           const creatingSheetAxes = creatingAxes[sheet.id];
           const sheetEditingCell = editingCell?.target.sheetId === sheet.id ? editingCell : null;
           const formulaResolver = workbookFormulaReferenceResolver(workbook, sheet.id);
@@ -1357,9 +1420,6 @@ export function Workspace({
             : null;
           const navigationRequestRange = navigationRequest?.target.kind === 'range'
             ? addressRangeOf(sheet.content, navigationRequest.target.range)
-            : undefined;
-          const historyFeedbackCells = contentHistoryFeedback
-            ? historyCellsForSheet(contentHistoryFeedback, sheet)
             : undefined;
           const pendingCutCells = clipboard.current.pendingCutSource?.sheetId === sheet.id
             ? new Set(clipboard.current.pendingCutSource.cells.flatMap((row) => row.map((cell) => {
@@ -1508,13 +1568,13 @@ export function Workspace({
                     onNativeFocusTarget={handleDetailedNativeFocus}
                     cellInteraction={{
                       clear: (target) => { cancelNavigationBeforeUserMovement.current(); reportWriteOutcome(onClearCell(target)); },
-                      navigate: (target, direction) => { cancelNavigationBeforeUserMovement.current(); onNavigateCell(target, direction); },
-                      navigateKeyboard: (...args) => { cancelNavigationBeforeUserMovement.current(); return onNavigateKeyboardCell(...args); },
-                      select: (...args) => { cancelNavigationBeforeUserMovement.current(); onSelectCell(...args); },
-                      extend: (...args) => { cancelNavigationBeforeUserMovement.current(); onExtendSelection(...args); },
+                      navigate: (target, direction) => { beginGridNavigationStroke(); onNavigateCell(target, direction); },
+                      navigateKeyboard: (...args) => { beginGridNavigationStroke(); return onNavigateKeyboardCell(...args); },
+                      select: (target, gesture) => { beginGridSelectionNavigation(gesture); onSelectCell(target, gesture); },
+                      extend: (target, gesture) => { beginGridSelectionNavigation(gesture); onExtendSelection(target, gesture); },
                       focusSelection: onFocusSelection,
                       focusCurrentSelection: onRestoreGridFocus,
-                      settleSelectionGesture: onSettleSelectionGesture,
+                      settleSelectionGesture: (owner) => { onSettleSelectionGesture(owner); navigationHistory.finishSelectionMovement(owner); },
                       startEditing: (...args) => { cancelNavigationBeforeUserMovement.current(); onStartEdit(...args); },
                     }}
                     editingCell={sheetEditingCell}
@@ -1532,7 +1592,7 @@ export function Workspace({
                         reportWriteOutcome(outcome);
                         return outcome;
                       },
-                       suspend: onSuspendEdit, updateValue: onEditValueChange, updateView: onUpdateEditView,
+                       leave: onDiscardEdit, updateValue: onEditValueChange, updateView: onUpdateEditView,
                       formulaContext: {
                         resolver: formulaResolver,
                         sheetNames: sheets.map((entry) => entry.name),
@@ -1559,8 +1619,8 @@ export function Workspace({
                     navigationHighlightCellKey={cellKeyForTarget(sheet, highlightTarget)}
                     navigationHighlightRange={navigationHighlightRange}
                     navigationHighlightIdentity={navigationHighlightIdentity}
-                    historyFeedbackCells={historyFeedbackCells}
-                    historyRevealCells={contentReveal.feedback ? historyCellsForSheet(contentReveal.feedback, sheet) : historyFeedbackCells}
+                    historyFeedback={historyFeedbackBySheet.get(sheet.id)}
+                    historyRevealCellKey={historyRevealBySheet.get(sheet.id)}
                     historyRevealReady={extractionHandoff.handoff?.source.id !== sheet.id && extractionHandoff.handoff?.targetId !== sheet.id && extractionPresentation?.targetId !== sheet.id && gridPresentationReady && contentReveal.ready}
                     historyFeedbackIdentity={contentReveal.feedback?.identity}
                     canRevealHistory={contentReveal.canReveal}
@@ -1571,10 +1631,10 @@ export function Workspace({
                     selectionMode={selectionRange?.anchor.sheetId === sheet.id ? selectionRange.mode : undefined}
                     onSelectAxis={(...args) => { cancelNavigationBeforeUserMovement.current(); onSelectAxis(...args); }}
                     clipboardInteraction={{
-                      copy: () => { actionPalette.invalidateClipboardOperation(); return copyGridSelection(); },
-                      cut: () => { actionPalette.invalidateClipboardOperation(); return cutGridSelection(); },
-                      paste: (content) => { actionPalette.invalidateClipboardOperation(); pasteGridSelection(content); },
-                      cancelCut: () => { actionPalette.invalidateClipboardOperation(); cancelPendingCut(); },
+                      copy: () => { workspaceActions.invalidateClipboardOperation(); return copyGridSelection(); },
+                      cut: () => { workspaceActions.invalidateClipboardOperation(); return cutGridSelection(); },
+                      paste: (content) => { workspaceActions.invalidateClipboardOperation(); pasteGridSelection(content); },
+                      cancelCut: () => { workspaceActions.invalidateClipboardOperation(); cancelPendingCut(); },
                     }}
                     sheet={tabular}
                   />

@@ -42,9 +42,11 @@ describe('workspace palette actions', () => {
     let finish!: (value: unknown) => void;
     props.commands.extractSelection = vi.fn().mockReturnValue({ result: { ok: true }, completion: new Promise((resolve) => { finish = resolve; }) });
     props.selection = { mode: 'columns', anchor: cell, extent: cell, members: [sheet.content.columns[0]!] };
-    props.extraction = { request: vi.fn().mockReturnValue({}), onSuccess: vi.fn() };
+    const target = sheetDocument({ id: 'target', name: 'Extracted' });
+    props.extraction = { request: vi.fn().mockReturnValue({ sourceSheetId: sheet.id, targetSheetId: target.id }), onSuccess: vi.fn() };
     hook.rerender();
     act(() => command('extract-selection').run());
+    props.workbook = workbookWithSheets([sheet, target]);
     props.selection = { ...props.selection, members: [sheet.content.columns[0]!, sheet.content.columns[1]!] };
     hook.rerender();
     await act(async () => finish({ ok: true }));
@@ -156,11 +158,13 @@ describe('workspace palette actions', () => {
     expect(command('extract-selection').unavailable).toBeUndefined();
   });
   it.each(['cells', 'rows', 'columns'] as const)('submits %s extraction and transfers ownership only after settlement', async (mode) => {
-    const { command, hook, props, cell } = setup();
-    const request = { sourceSheetId: 'sheet' } as ReturnType<NonNullable<Props['extraction']>['request']>;
+    const { command, hook, props, cell, sheet } = setup();
+    const target = sheetDocument({ id: 'target', name: 'Extracted' });
+    const request = { sourceSheetId: 'sheet', targetSheetId: target.id } as ReturnType<NonNullable<Props['extraction']>['request']>;
     const onSuccess = vi.fn();
+    const extracted = workbookWithSheets([sheet, target]);
     let finish!: (value: unknown) => void;
-    const submit = vi.fn().mockReturnValue({ result: { ok: true }, completion: new Promise((resolve) => { finish = resolve; }) });
+    const submit = vi.fn().mockReturnValue({ result: { ok: true, workbook: extracted }, completion: new Promise((resolve) => { finish = resolve; }) });
     props.commands.extractSelection = submit;
     props.selection = { mode, anchor: cell, extent: cell };
     props.extraction = { request: vi.fn().mockReturnValue(request), onSuccess };
@@ -169,18 +173,20 @@ describe('workspace palette actions', () => {
     act(() => command('extract-selection').run());
     expect(submit).toHaveBeenCalledWith(request, undefined);
     expect(onSuccess).not.toHaveBeenCalled();
-    await act(async () => finish({ ok: true }));
+    await act(async () => { props.workbook = extracted; finish({ ok: true, workbook: extracted }); });
     expect(onSuccess).toHaveBeenCalledWith(request);
     expect(props.onCancelCut).toHaveBeenCalledOnce();
   });
   it('keeps newer selection ownership and reports failed extraction', async () => {
-    const { command, hook, props, cell } = setup();
+    const { command, hook, props, cell, sheet } = setup();
+    const target = sheetDocument({ id: 'target', name: 'Extracted' });
     let finish!: (value: unknown) => void;
     props.commands.extractSelection = vi.fn().mockReturnValue({ result: { ok: true }, completion: new Promise((resolve) => { finish = resolve; }) });
     props.selection = { mode: 'cells', anchor: cell, extent: cell };
-    props.extraction = { request: vi.fn().mockReturnValue({}), onSuccess: vi.fn() };
+    props.extraction = { request: vi.fn().mockReturnValue({ sourceSheetId: sheet.id, targetSheetId: target.id }), onSuccess: vi.fn() };
     hook.rerender();
     act(() => command('extract-selection').run());
+    props.workbook = workbookWithSheets([sheet, target]);
     props.selection = null;
     hook.rerender();
     await act(async () => finish({ ok: true }));
@@ -263,7 +269,7 @@ describe('workspace palette actions', () => {
     const mutation = axis === 'row' ? commands.deleteRow : commands.deleteColumn;
     mutation.mockReturnValueOnce({ result: { ok: false, reason: 'pending-axis-creation' } });
     act(() => command(`delete-${axis}`).run());
-    expect(props.onFeedback).toHaveBeenCalledWith(expect.stringContaining('pending-axis-creation'));
+    expect(props.onFeedback).toHaveBeenCalledWith('Wait for row or column creation to finish saving, then try again. Your change was not applied.');
     mutation.mockReturnValueOnce({ result: { ok: true }, completion: Promise.resolve({ ok: false, reason: 'persistence-failed' }) });
     await act(async () => command(`delete-${axis}`).run());
     expect(props.onFeedback).toHaveBeenCalledWith(expect.stringContaining('persistence-failed'));

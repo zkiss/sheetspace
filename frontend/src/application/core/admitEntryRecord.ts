@@ -34,7 +34,7 @@ export async function admitEntryRecord(options: {
       const removed = current.manifest.sheetIds.filter((id) => !workbook.documents[id]);
       coordinator.recordSnapshot(Object.values(workbook.documents).map(({ id, revision }) => ({ sheetId: id, revision })), removed);
       removed.forEach((id) => coordinator.confirmSheetMissing(id));
-      options.reconcile(workbook);
+      options.reconcile(JSON.stringify(current) === JSON.stringify(workbook) ? current : workbook);
     };
     if (!submission.request) {
       const before = await options.loadWorkbook();

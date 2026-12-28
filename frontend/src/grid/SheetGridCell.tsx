@@ -16,33 +16,29 @@ export type SheetGridCellInteraction = {
   startEditing: (target: CellTarget, initialValue?: string) => void;
 };
 
-type CellProps = Parameters<typeof Cell>[0];
-
-export function SheetGridCell(props: CellProps) {
-  const latest = useRef(props);
-  latest.current = props;
-  const hasKeyboard = Boolean(props.cellInteraction.navigateKeyboard);
-  const hasExtend = Boolean(props.cellInteraction.extend);
-  const hasFocus = Boolean(props.cellInteraction.focusSelection);
-  const hasCurrentFocus = Boolean(props.cellInteraction.focusCurrentSelection);
-  const hasSettle = Boolean(props.cellInteraction.settleSelectionGesture);
-  const interaction = useMemo<SheetGridCellInteraction>(() => ({
-    clear: (...args) => latest.current.cellInteraction.clear(...args),
-    navigate: (...args) => latest.current.cellInteraction.navigate(...args),
-    navigateKeyboard: hasKeyboard ? (...args) => latest.current.cellInteraction.navigateKeyboard!(...args) : undefined,
-    select: (...args) => latest.current.cellInteraction.select(...args),
-    extend: hasExtend ? (...args) => latest.current.cellInteraction.extend!(...args) : undefined,
-    focusSelection: hasFocus ? (...args) => latest.current.cellInteraction.focusSelection!(...args) : undefined,
-    focusCurrentSelection: hasCurrentFocus ? () => latest.current.cellInteraction.focusCurrentSelection!() : undefined,
-    settleSelectionGesture: hasSettle ? (...args) => latest.current.cellInteraction.settleSelectionGesture!(...args) : undefined,
-    startEditing: (...args) => latest.current.cellInteraction.startEditing(...args),
-  }), [hasKeyboard, hasExtend, hasFocus, hasCurrentFocus, hasSettle]);
-  const onNativeFocusTarget = useCallback((target: CellTarget) => latest.current.onNativeFocusTarget?.(target), []);
-  return <MemoCell {...props} cellInteraction={interaction} onNativeFocusTarget={onNativeFocusTarget} />;
+export function useGridCellInteraction(cellInteraction: SheetGridCellInteraction, onNativeFocusTarget?: (target: CellTarget) => void) {
+  // Memoized rows still need the current workspace commands when they receive an event.
+  const latest = useRef({ cellInteraction, onNativeFocusTarget });
+  latest.current = { cellInteraction, onNativeFocusTarget };
+  const hasKeyboard = Boolean(cellInteraction.navigateKeyboard);
+  const hasExtend = Boolean(cellInteraction.extend);
+  const hasSettle = Boolean(cellInteraction.settleSelectionGesture);
+  return useMemo(() => ({
+    cellInteraction: {
+      clear: (...args) => latest.current.cellInteraction.clear(...args),
+      navigate: (...args) => latest.current.cellInteraction.navigate(...args),
+      navigateKeyboard: hasKeyboard ? (...args) => latest.current.cellInteraction.navigateKeyboard!(...args) : undefined,
+      select: (...args) => latest.current.cellInteraction.select(...args),
+      extend: hasExtend ? (...args) => latest.current.cellInteraction.extend!(...args) : undefined,
+      settleSelectionGesture: hasSettle ? (owner) => latest.current.cellInteraction.settleSelectionGesture!(owner) : undefined,
+      startEditing: (...args) => latest.current.cellInteraction.startEditing(...args),
+    } satisfies SheetGridCellInteraction,
+    onNativeFocusTarget: (target: CellTarget) => latest.current.onNativeFocusTarget?.(target),
+  }), [hasKeyboard, hasExtend, hasSettle]);
 }
 
-const MemoCell = memo(Cell, (before, after) => {
-  for (const key of Object.keys(after) as (keyof CellProps)[]) {
+export const SheetGridCell = memo(Cell, (before, after) => {
+  for (const key of Object.keys(after) as (keyof typeof after)[]) {
     if (key === 'style') {
       const a = before.style ?? {};
       const b = after.style ?? {};
@@ -69,7 +65,9 @@ function Cell({
   isEditing,
   isFocusTarget = false,
   isNavigationTarget = false,
-  historyFeedback,
+  historyIdentity,
+  historyTransition,
+  historyBeforeDisplay,
   historyEdges,
   isRangeSelected = false,
   selectionEdges,
@@ -97,14 +95,16 @@ function Cell({
   isFocusTarget?: boolean;
   isNavigationTarget?: boolean;
   navigationHighlightIdentity?: number;
-  historyFeedback?: { before: string | null; beforeDisplay: string | null; after: string | null };
+  historyIdentity?: string;
+  historyTransition?: 'insertion' | 'removal' | 'replacement';
+  historyBeforeDisplay?: string | null;
   historyEdges?: string;
   isRangeSelected?: boolean;
   selectionEdges?: string;
   isPendingCut?: boolean;
   isCalculated?: boolean;
   cellInteraction: SheetGridCellInteraction;
-  editorInteraction: SheetGridCellEditorInteraction;
+  editorInteraction?: SheetGridCellEditorInteraction;
   onNativeFocusTarget?: (target: CellTarget) => void;
   registerCell?: (cellKey: string, element: HTMLElement | null) => void;
   sheetName: string;
@@ -170,14 +170,14 @@ function Cell({
         isRangeSelected ? ' sheet-grid-cell-range-selected' : ''
       }${selectionEdges ? ` ${selectionEdges}` : ''}${historyEdges ? ` ${historyEdges}` : ''}${isNavigationTarget ? ' sheet-grid-cell-navigation-target' : ''}${
         isEditing ? ' sheet-grid-cell-editing' : ''
-      }${isCalculated ? ' sheet-grid-cell-calculated' : ''}${historyFeedback ? ` sheet-grid-cell-history-${historyFeedback.before === null ? 'insertion' : historyFeedback.after === null ? 'removal' : 'replacement'}` : ''}`}
+      }${isCalculated ? ' sheet-grid-cell-calculated' : ''}${historyIdentity ? ' sheet-grid-cell-history' : ''}${historyTransition ? ` sheet-grid-cell-history-${historyTransition}` : ''}`}
       data-active-cell={isActive ? 'true' : undefined}
       data-cell-key={cellKey}
       data-motion-column={motionColumnId}
       data-editing-cell={isEditing ? 'true' : undefined}
       data-navigation-highlight={isNavigationTarget ? 'true' : undefined}
-      data-history-feedback={historyFeedback ? 'true' : undefined}
-      data-history-before={historyFeedback?.beforeDisplay ?? undefined}
+      data-history-feedback={historyIdentity ? 'true' : undefined}
+      data-history-before={historyBeforeDisplay ?? undefined}
       data-reference-selected={isRangeSelected ? 'true' : undefined}
       data-pending-cut={isPendingCut ? 'true' : undefined}
       data-testid="sheet-grid-cell"
@@ -187,8 +187,12 @@ function Cell({
         // the completed range back to the pointer-down cell. Keyboard activation
         // has detail 0 and still uses this path.
         if (event.detail !== 0) return;
-        if (event.shiftKey && cellInteraction.extend) cellInteraction.extend(target);
-        else cellInteraction.select(target);
+        const gesture = cellInteraction.settleSelectionGesture ? { owner: Symbol('selection-activation'), start: true } : undefined;
+        const select = event.shiftKey && cellInteraction.extend ? cellInteraction.extend : cellInteraction.select;
+        if (gesture) {
+          select(target, gesture);
+          cellInteraction.settleSelectionGesture?.(gesture.owner);
+        } else select(target);
       }}
       onFocus={() => {
         // Application focus requests return focus to an existing stable
@@ -205,8 +209,10 @@ function Cell({
       style={style}
       tabIndex={tabIndex}
     >
+      {historyIdentity ? <span aria-hidden="true" className="sheet-grid-history-highlight" key={historyIdentity} /> : null}
+      {historyIdentity && historyTransition && historyTransition !== 'insertion' ? <span aria-hidden="true" className="sheet-grid-history-leaving" data-history-before={historyBeforeDisplay ?? undefined} key={`leave-${historyIdentity}`} /> : null}
       {selectionFadeOut !== undefined && !isActive ? <span aria-hidden="true" className="sheet-grid-selection-fade-out" key={selectionFadeOut} /> : null}
-      {isEditing && editingCell ? (
+      {isEditing && editingCell && editorInteraction ? (
         <SheetGridCellEditor
           key={editingCell.sessionId}
           anchor={cellElementRef}
@@ -215,9 +221,7 @@ function Cell({
           interaction={editorInteraction}
           sheetName={sheetName}
         />
-      ) : (
-        displayText
-      )}
+      ) : historyTransition === 'insertion' ? <span className="sheet-grid-history-entering" key={`enter-${historyIdentity}`}>{displayText}</span> : displayText}
     </div>
   );
 }

@@ -17,7 +17,7 @@ function renderCellEditing(sheet = positionedSheet('sheet-inputs', 'Inputs', { x
 
 
 describe('useCellEditing edit persistence', () => {
-    it('retains a rejected temporal draft across suspension', () => {
+    it('discards a rejected temporal draft when leaving the editor', () => {
       const sheet = sheetDocument({ id: 'inputs', name: 'Inputs', cells: { A1: '"2024-02-29"' } });
       const { commands, result } = renderCellEditing(sheet);
       const target = cellTargetAt(sheet, 'A1')!;
@@ -30,10 +30,8 @@ describe('useCellEditing edit persistence', () => {
       expect(result.current.editingCell).toMatchObject({ validationMessage: 'Correct the date' });
       act(() => result.current.selectCell(cellTargetAt(sheet, 'B1')!));
       act(() => result.current.startEditingCell(target));
-      expect(result.current.editingCell).toMatchObject({ draft: '2023-02-29', validationMessage: 'Correct the date' });
-      act(() => result.current.cancelActiveEdit());
-      act(() => result.current.startEditingCell(target));
       expect(result.current.editingCell).toMatchObject({ draft: '"2024-02-29"' });
+      expect(result.current.editingCell?.validationMessage).toBeUndefined();
     });
     it('retains an invalid formula draft through editor handoff and commits its correction', () => {
       const base = sheetDocument({ id: 'inputs', name: 'Inputs', rowCount: 2, columnCount: 2 });
@@ -49,22 +47,22 @@ describe('useCellEditing edit persistence', () => {
       act(() => result.current.commitActiveEdit());
       expect(commands.updateCellContent).toHaveBeenCalledWith(sheet.id, 'B1', '=@A[1]+3');
     });
-    it('discards a changed draft on cancellation without writing or changing the saved content', () => {
-      const sheet = sheetDocument({ id: 'inputs', name: 'Inputs', rowCount: 2, columnCount: 2, cells: { B1: '2' } });
+    it('reopens the original formula after cancelling an edit without writing', () => {
+      const sheet = sheetDocument({ id: 'inputs', name: 'Inputs', rowCount: 2, columnCount: 2, cells: { B1: '=1+2' } });
       const { commands, result } = renderCellEditing(sheet);
       const target = cellTargetAt(sheet, 'B1')!;
       act(() => result.current.startEditingCell(target));
-      act(() => result.current.updateEditingCellValue('draft text'));
+      act(() => result.current.updateEditingCellValue('=7+8'));
       act(() => result.current.cancelActiveEdit());
       expect(result.current.editingCell).toBeNull();
       expect(result.current.activeCell).toEqual(target);
       expect(commands.updateCellContent).not.toHaveBeenCalled();
       expect(commands.writeCells).not.toHaveBeenCalled();
       act(() => result.current.startEditingCell(target));
-      expect(result.current.editingCell?.draft).toBe('2');
+      expect(result.current.editingCell?.draft).toBe('=1+2');
     });
 
-    it.each(['rows', 'columns'] as const)('suspends text, formula and unchanged drafts before selecting %s', (mode) => {
+    it.each(['rows', 'columns'] as const)('discards text, formula and unchanged drafts before selecting %s', (mode) => {
       for (const [raw, draft] of [['', 'Region'], ['', '=SUM(@B[1]:B[2])'], ['', ''], ['Region', 'Region'], ['=SUM(@B[1]:B[2])', '=SUM(@B[1]:B[2])']]) {
         const input = sheetDocument({ id: 'header-drafts', name: 'Header drafts', cells: { A1: raw } });
         const { commands, result, sheet, unmount } = renderCellEditing(input);
@@ -254,7 +252,7 @@ describe('useCellEditing edit persistence', () => {
     });
 });
 
-it('writes a draft once when Apply and blur report the same commit before React rerenders', () => {
+it('writes once when two commit callbacks arrive before React rerenders', () => {
   const { commands, result, sheet } = renderCellEditing();
   const target = cellTargetAt(sheet, 'A1')!;
   act(() => result.current.startEditingCell(target, 'once'));

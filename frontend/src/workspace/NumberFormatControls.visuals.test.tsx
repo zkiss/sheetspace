@@ -74,7 +74,7 @@ describe('toolbar formatting visuals', () => {
     expectSwatch(trigger, '#ffffff', '#000000');
     fireEvent.change(screen.getByLabelText('Custom colour'), { target: { value: '#0000ff' } });
     expectSwatch(trigger, '#0000ff', '#ffffff');
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Inherit' }), { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('button', { name: /^Reset (text|fill) colour$/ }), { key: 'Escape' });
     expectSwatch(trigger, '#000000', '#ffffff');
     expect(trigger).toHaveFocus();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

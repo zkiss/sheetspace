@@ -133,6 +133,11 @@ export function materializeFormulaValue(value: FormulaScalarValue): string {
   }
 }
 
+export function displayCellText(raw: string | undefined, formulaResult?: FormulaScalarValue, format?: NumberFormat): string {
+  if (formulaResult) return displayFormulaValue(formulaResult, format).display;
+  return raw === undefined ? '' : displayRawCellValue(raw, format).display;
+}
+
 export function displayRawCellValue(raw: string, format: NumberFormat = APPLICATION_DEFAULT_NUMBER_FORMAT): FormulaDisplayResult {
   return displayFormulaValue(classifyCellValue(raw), format);
 }

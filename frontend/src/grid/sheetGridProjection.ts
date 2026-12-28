@@ -1,4 +1,4 @@
-import type { VirtualItem, Virtualizer } from '@tanstack/react-virtual';
+import type { VirtualItem } from '@tanstack/react-virtual';
 import { cellKey, parseA1Address, type CellAddress, type CellRange } from '@workbook/core/address';
 import { sheetBounds } from '@workbook/read/queries';
 import type { SheetTabularProjection } from '@workbook/core/model';
@@ -89,43 +89,28 @@ export function pinnedAxisIndices(entries: readonly GridAxisProjection['rows'][n
   return durableIndices.map((durableIndex) => axisIndexForDurableIndex(entries, durableIndex)).filter((index): index is number => index >= 0);
 }
 
-export function mergeVirtualIndexes<TScrollElement extends Element, TItemElement extends Element>(
+export function mergeVirtualIndexes(
   virtualItems: readonly VirtualItem[],
   pinnedIndexes: readonly number[],
-  virtualizer: Virtualizer<TScrollElement, TItemElement>,
   paddingStart: number,
   metrics: GridAxisMetrics,
 ) {
-  const items = new Map(virtualItems.map((item) => [item.index, item]));
-  for (const index of pinnedIndexes) {
-    const size = metrics.itemSize(index) ?? 0;
-    const start = paddingStart + (metrics.itemOffset(index) ?? 0);
-    const item = virtualizer.getVirtualItems().find((candidate) => candidate.index === index)
-      ?? { end: start + size, index, key: metrics.itemKey(index) ?? index, lane: 0, size, start };
-    if (!items.has(index)) items.set(index, item);
-  }
-  return [...items.values()].map((item) => {
-    const size = metrics.itemSize(item.index) ?? 0;
-    const start = paddingStart + (metrics.itemOffset(item.index) ?? 0);
-    return { ...item, size, start, end: start + size };
-  }).sort((left, right) => left.index - right.index);
+  const missing = [...new Set(pinnedIndexes)].filter((index) => !virtualItems.some((item) => item.index === index));
+  if (!missing.length) return virtualItems;
+  const pinned = missing.map((index) => virtualItem(index, metrics, paddingStart));
+  return [...virtualItems, ...pinned].sort((left, right) => left.index - right.index);
 }
 
-export function virtualItemsOrTestFallback(items: readonly VirtualItem[], metrics: GridAxisMetrics, paddingStart: number) {
-  if (items.length > 0) return items;
+function virtualItem(index: number, metrics: GridAxisMetrics, paddingStart: number, key: VirtualItem['key'] = metrics.itemKey(index) ?? index): VirtualItem {
+  const size = metrics.itemSize(index) ?? 0;
+  const start = paddingStart + (metrics.itemOffset(index) ?? 0);
+  return { end: start + size, index, key, lane: 0, size, start };
+}
+
+export function projectVirtualWindow(items: readonly VirtualItem[], metrics: GridAxisMetrics, paddingStart: number) {
+  if (items.length) return items.map(({ index, key }) => virtualItem(index, metrics, paddingStart, key));
   // JSDOM reports a zero-sized scroll viewport; keep its deterministic projection bounded too.
-  return Array.from({ length: Math.min(metrics.count, 30) }, (_, index) => {
-    const size = metrics.itemSize(index) ?? 0;
-    const start = paddingStart + (metrics.itemOffset(index) ?? 0);
-    return {
-      end: start + size,
-      index,
-      key: metrics.itemKey(index) ?? index,
-      lane: 0,
-      size,
-      start,
-    };
-  });
+  return Array.from({ length: Math.min(metrics.count, 30) }, (_, index) => virtualItem(index, metrics, paddingStart));
 }
 
 export function isAddressInRange(address: CellAddress, range?: CellRange) {

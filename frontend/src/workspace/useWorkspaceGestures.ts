@@ -1,20 +1,13 @@
 import { matchesShortcut } from '@shared/keyboard/keymap';
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { WorkspacePosition } from '@workbook/core/model';
-import { normalizedWheelDelta, surfaceDeltaFromClient, surfacePointFromClient, surfaceSize, zoomFactorFromWheelDelta } from './workspaceGeometry';
-import { eventTargetElement, isBackgroundTarget, isNativeControlTarget, isOwnedPortalTarget, isSheetMenuTarget } from './workspaceEventPolicy';
+import { surfaceDeltaFromClient } from './workspaceGeometry';
+import { eventTargetElement, isBackgroundTarget, isNativeControlTarget, isOwnedPortalTarget } from './workspaceEventPolicy';
 
-const SYNTHETIC_PINCH_DELTA_LIMIT = 20;
-const SYNTHETIC_PINCH_ZOOM_SENSITIVITY = 8;
-
-function consume(event: Event) {
-  event.preventDefault();
-  event.stopPropagation();
-}
+import { acceptsWorkspaceZoom, consumeGesture as consume, pinchWorkspaceZoom, wheelWorkspaceZoom } from './workspaceZoomGesture';
 
 type PanHandle = { move: (x: number, y: number) => void; end: () => void };
 type Pan = { pointerId: number; x: number; y: number; button: number; space: boolean; handle: PanHandle };
-type GestureEvent = Event & { scale: number; clientX: number; clientY: number };
 
 /** Native capture runs before sheet handlers; non-passive wheel permits selective cancellation. */
 export function useWorkspaceGestures(
@@ -44,8 +37,11 @@ export function useWorkspaceGestures(
     let space = false;
     let panKey = '';
     let suppressClick = false;
-    let gestureScale: number | null = null;
-    let gestureZoom: ((factor: number, origin: WorkspacePosition) => void) | undefined;
+    const pinch = pinchWorkspaceZoom(surface, () => {
+      if (current.current.gestureStart) return current.current.gestureStart();
+      if (current.current.start() === false) return;
+      return (factor, origin) => current.current.zoom(factor, origin);
+    });
 
     function endPan() {
       const previous = pan;
@@ -58,12 +54,11 @@ export function useWorkspaceGestures(
     }
     function cancel() {
       space = false;
-      gestureScale = null;
-      gestureZoom = undefined;
+      pinch.cancel();
       endPan();
     }
     function keyDown(event: KeyboardEvent) {
-      if (!event.defaultPrevented && matchesShortcut(event, 'cancel') && (pan || space || gestureScale !== null)) {
+      if (!event.defaultPrevented && matchesShortcut(event, 'cancel') && (pan || space || pinch.active())) {
         consume(event);
         cancel();
         return;
@@ -123,50 +118,16 @@ export function useWorkspaceGestures(
       if (pan) consume(event);
     }
     function wheel(event: WheelEvent) {
-      if (event.defaultPrevented || isSheetMenuTarget(event.target) || eventTargetElement(event.target)?.closest('[data-workspace-minimap]')) return;
+      if (!acceptsWorkspaceZoom(event)) return;
       if (!event.ctrlKey && !event.metaKey) {
-        // Ordinary scrolling belongs to native sheet/control scrollports. Keep
-        // background input inert, including with Space held and at sheet edges.
+        // Ordinary scrolling belongs to native sheet/control scrollports.
         if (isBackgroundTarget(event.target, surface!)) consume(event);
         return;
       }
-      consume(event);
-      const size = surfaceSize(surface!);
-      const delta = normalizedWheelDelta(event.deltaY, event.deltaMode, size.height);
-      current.current.zoom(
-        zoomFactorFromWheelDelta(event.deltaMode === WheelEvent.DOM_DELTA_PIXEL && Math.abs(delta) < SYNTHETIC_PINCH_DELTA_LIMIT
-          ? delta * SYNTHETIC_PINCH_ZOOM_SENSITIVITY
-          : delta),
-        surfacePointFromClient({ x: event.clientX, y: event.clientY }, surface!),
-      );
+      wheelWorkspaceZoom(event, surface!, current.current.zoom);
     }
-    function gesture(event: Event) {
-      if (event.defaultPrevented || isSheetMenuTarget(event.target) || eventTargetElement(event.target)?.closest('[data-workspace-minimap]')) return;
-      const input = event as GestureEvent;
-      if (!Number.isFinite(input.scale) || input.scale <= 0) return;
-      if (event.type !== 'gesturestart' && gestureScale === null) return;
-      consume(event);
-      if (event.type === 'gesturestart') {
-        if (current.current.gestureStart) {
-          gestureZoom = current.current.gestureStart();
-          if (!gestureZoom) return;
-        } else {
-          if (current.current.start() === false) return;
-          gestureZoom = (factor, origin) => current.current.zoom(factor, origin);
-        }
-        gestureScale = input.scale;
-        return;
-      }
-      if (gestureScale !== null) gestureZoom?.(input.scale / gestureScale,
-        surfacePointFromClient({ x: input.clientX, y: input.clientY }, surface!));
-      gestureScale = input.scale;
-    }
-    function gestureEnd(event: Event) {
-      if (event.defaultPrevented) return;
-      if (gestureScale !== null) consume(event);
-      gestureScale = null;
-      gestureZoom = undefined;
-    }
+    const gesture = pinch.handle;
+    const gestureEnd = pinch.handle;
     function visibility() { if (document.hidden) cancel(); }
     function ownedPortalListener(listener: EventListener): EventListener {
       return (event) => { if (isOwnedPortalTarget(event.target, surface!)) listener(event); };

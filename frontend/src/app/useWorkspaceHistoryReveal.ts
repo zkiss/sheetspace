@@ -1,11 +1,13 @@
 import { useEffect, useRef } from 'react';
 import type { CreatingGridAxes } from '@application/core/gridAxisCreationState';
-import type { ContentHistoryFeedback } from '@application/react/useWorkbookController';
+import { historyRevealTargets } from '@application/react/cellHistoryFeedback';
+import type { ContentHistoryFeedback } from '@application/react/workbookControllerTypes';
 import type { SheetDocument } from '@workbook/core/model';
 import { historyRevealTarget } from './historyRevealTarget';
 import { workspaceViewportBounds } from '@workspace/workspaceGeometry';
 
 export type HistoryRevealController = {
+  prepareViewportRetarget?: () => () => void;
   workspaceSurfaceSize: { width: number; height: number } | null;
   workspaceSurfaceRef: React.RefObject<HTMLElement | null>;
   viewport: Parameters<typeof workspaceViewportBounds>[1];
@@ -19,9 +21,9 @@ export type RevealDestination = {
 };
 
 export function resolveHistoryRevealDestination(feedback: ContentHistoryFeedback, sheets: readonly SheetDocument[], creatingAxes: Readonly<Record<string, CreatingGridAxes>>, controller: HistoryRevealController): RevealDestination | undefined {
-  const destination = sheets.find((sheet) => feedback.after.some((cell) => cell.sheetId === sheet.id));
+  const destination = sheets.find((sheet) => historyRevealTargets(feedback).some((cell) => cell.sheetId === sheet.id));
   if (!destination || !controller.workspaceSurfaceSize) return;
-  const cell = feedback.after.find((entry) => entry.sheetId === destination.id)!;
+  const cell = historyRevealTargets(feedback).find((entry) => entry.sheetId === destination.id)!;
   const frame = Array.from(controller.workspaceSurfaceRef.current?.querySelectorAll<HTMLElement>('article.sheet-frame') ?? [])
     .find((entry) => entry.dataset.sheetId === destination.id);
   const scrollport = frame?.querySelector<HTMLElement>('.sheet-frame-body') ?? null;

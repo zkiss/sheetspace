@@ -110,3 +110,19 @@ describe('shared Workspace formatting wiring', () => {
     expect(props.onRestoreGridFocus).not.toHaveBeenCalled();
   });
 });
+
+it('reports the same rejected formatting command from toolbar and keyboard', () => {
+  const sheet = smallSheetDocument({ id: 'rejection', name: 'Rejected', rowCount: 4, columnCount: 4 });
+  const props = formattingWorkspaceProps(sheet, formattingSelection(sheet, 'cells'));
+  const failure = { ok: false as const, reason: 'invalid-number-format' as const };
+  vi.mocked(props.commands.writeNumberFormats).mockReturnValue(failure);
+  render(<Workspace {...props} />);
+
+  fireEvent.click(screen.getByRole('button', { name: /Bold: one effective value/ }));
+  expect(screen.getByRole('alert')).toHaveTextContent('The command was not applied: invalid-number-format.');
+
+  fireEvent.keyDown(document.body, { key: 'b', ctrlKey: true });
+  expect(screen.getByRole('alert')).toHaveTextContent('The command was not applied: invalid-number-format.');
+  expect(vi.mocked(props.commands.writeNumberFormats).mock.calls[0]).toEqual(vi.mocked(props.commands.writeNumberFormats).mock.calls[1]);
+  expect(props.onRestoreGridFocus).toHaveBeenCalledTimes(2);
+});

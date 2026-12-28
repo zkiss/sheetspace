@@ -47,7 +47,7 @@ describe('NumberFormatControls rendering', () => {
     fireEvent.change(precision, { target: { value: '' } });
     expect(onWrite).toHaveBeenCalledTimes(3);
 
-    await user.click(screen.getByRole('button', { name: 'Inherit number format' }));
+    await user.click(screen.getByRole('button', { name: 'Reset number format' }));
     expect(onWrite).toHaveBeenLastCalledWith([{ scope: 'cell', targetId, properties: { numberFormat: null } }]);
     await user.click(screen.getByRole('button', { name: 'General number format' }));
     expect(onWrite).toHaveBeenLastCalledWith([{ scope: 'cell', targetId, properties: { numberFormat: { kind: 'general' } } }]);
@@ -188,15 +188,15 @@ describe('NumberFormatControls rendering', () => {
     await user.click(screen.getByRole('button', { name: /Bold: one effective value; explicit/ }));
     expect(onWrite).toHaveBeenLastCalledWith([{ scope: 'cell', targetId, properties: { fontWeight: 'normal' } }]);
     for (const [name, properties] of [
-      ['Inherit bold setting', { fontWeight: null }],
-      ['Inherit horizontal alignment', { horizontalAlignment: null }],
+      ['Reset bold', { fontWeight: null }],
+      ['Reset horizontal alignment', { horizontalAlignment: null }],
     ] as const) {
       await user.click(screen.getByRole('button', { name }));
       expect(onWrite).toHaveBeenLastCalledWith([{ scope: 'cell', targetId, properties }]);
     }
     for (const label of ['Text colour', 'Fill colour'] as const) {
       await user.click(screen.getByRole('button', { name: new RegExp(`^${label}:`) }));
-      await user.click(screen.getByRole('button', { name: 'Inherit' }));
+      await user.click(screen.getByRole('button', { name: /^Reset (text|fill) colour$/ }));
       expect(onWrite).toHaveBeenLastCalledWith([{ scope: 'cell', targetId, properties: { [label === 'Text colour' ? 'textColor' : 'fillColor']: null } }]);
     }
   });

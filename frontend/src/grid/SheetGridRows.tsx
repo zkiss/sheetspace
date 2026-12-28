@@ -1,7 +1,7 @@
-import { Component, useMemo, type CSSProperties, type RefObject } from 'react';
+import { historyCellPresentation, type GridHistoryFeedback } from './gridHistoryFeedback';
+import { Component, memo, useMemo, type CSSProperties, type RefObject } from 'react';
 import type { VirtualItem } from '@tanstack/react-virtual';
-import { cellKey } from '@workbook/core/address';
-import { cellKeyForTarget } from '@grid/cellInteraction';
+import { cellKey, type CellAddress } from '@workbook/core/address';
 import { cellIdentityKey } from '@workbook/core/cellIdentity';
 import { resolveCellAppearance } from '@workbook/core/numberFormat';
 import type { FormulaEvaluationSnapshot } from '@calculation/formulaValue';
@@ -16,9 +16,10 @@ import { axisKey, isAddressInRange } from './sheetGridProjection';
 import type { useAxisResize } from './useAxisResize';
 import type { gridSelectionPresentation } from './gridSelectionPresentation';
 
-type HistoryFeedback = { before: string | null; beforeDisplay: string | null; after: string | null };
 type SheetGridRowsProps = {
   activeCellKey: string | null;
+  activeAddress?: CellAddress;
+  focusIntentAddress?: CellAddress;
   selectionTransition?: { from: CellTarget; to: CellTarget; id: number } | null;
   calculatedColumnIds?: ReadonlySet<string>;
   cellInteraction: SheetGridCellInteraction;
@@ -28,7 +29,7 @@ type SheetGridRowsProps = {
   focusIntent: { targetKey: string } | null;
   gridRef: RefObject<HTMLDivElement | null>;
   formulaResults: FormulaEvaluationSnapshot;
-  historyFeedbackCells?: ReadonlyMap<string, HistoryFeedback>;
+  historyFeedback?: GridHistoryFeedback;
   navigationHighlightCellKey: string | null;
   navigationHighlightIdentity?: number;
   navigationHighlightRange?: { start: { columnIndex: number; rowIndex: number }; end: { columnIndex: number; rowIndex: number } };
@@ -78,6 +79,11 @@ export class SheetGridRows extends Component<SheetGridRowsProps> {
 function SheetGridRow({ props, virtualRow }: { props: SheetGridRowsProps; virtualRow: VirtualItem }) {
   const row = props.rows[virtualRow.index];
   if (!row) return null;
+  const { activeAddress, focusIntentAddress, selectionPresentation, sheet } = props;
+  const rowIndex = row.kind === 'saved' ? row.durableIndex : undefined;
+  const matchesRow = (target: CellTarget | undefined) => row.kind === 'saved' && target?.sheetId === sheet.id && target.cell.rowId === row.id;
+  const selected = rowIndex !== undefined && selectionPresentation.rows.has(rowIndex);
+  const editingCell = matchesRow(props.editingCell?.target) ? props.editingCell : null;
 
   return (
     <div
@@ -89,15 +95,33 @@ function SheetGridRow({ props, virtualRow }: { props: SheetGridRowsProps; virtua
       style={{ height: virtualRow.size, top: virtualRow.start }}
     >
       <RowHeader props={props} row={row} virtualRow={virtualRow} />
-      {props.virtualColumns.map((virtualColumn) => (
-        <SheetGridRowCell
-          key={axisKey(props.columns[virtualColumn.index])}
-          props={props}
-          row={row}
-          virtualColumn={virtualColumn}
-          virtualRow={virtualRow}
-        />
-      ))}
+      <RowCells
+        row={row}
+        height={virtualRow.size}
+        columns={props.columns}
+        virtualColumns={props.virtualColumns}
+        sheet={sheet}
+        presentation={props.presentation}
+        formulaResults={props.formulaResults[sheet.id]}
+        calculatedColumnIds={props.calculatedColumnIds}
+        cellInteraction={props.cellInteraction}
+        onNativeFocusTarget={props.onNativeFocusTarget}
+        registerCell={props.registerCell}
+        activeCellKey={rowIndex === activeAddress?.rowIndex ? props.activeCellKey : null}
+        focusKey={rowIndex === focusIntentAddress?.rowIndex ? props.focusIntent?.targetKey : undefined}
+        editingCell={editingCell}
+        editorInteraction={editingCell ? props.editorInteraction : undefined}
+        fadeOut={matchesRow(props.selectionTransition?.from) ? props.selectionTransition : undefined}
+        fadeIn={matchesRow(props.selectionTransition?.to) ? props.selectionTransition : undefined}
+        selectedColumns={selected ? selectionPresentation.columns : undefined}
+        selectionTop={selected && !selectionPresentation.rows.has(rowIndex - 1)}
+        selectionBottom={selected && !selectionPresentation.rows.has(rowIndex + 1)}
+        historyFeedback={props.historyFeedback}
+        navigationHighlightCellKey={props.navigationHighlightCellKey}
+        navigationHighlightIdentity={props.navigationHighlightIdentity}
+        navigationHighlightRange={props.navigationHighlightRange}
+        pendingCutCells={props.pendingCutCells}
+      />
     </div>
   );
 }
@@ -132,53 +156,58 @@ function RowHeader({ props, row, virtualRow }: {
   );
 }
 
-function SheetGridRowCell({ props, row, virtualColumn, virtualRow }: {
-  props: SheetGridRowsProps;
+type RowCellsProps = Pick<SheetGridRowsProps, 'activeCellKey' | 'calculatedColumnIds' | 'cellInteraction' | 'columns'
+  | 'editingCell' | 'historyFeedback' | 'navigationHighlightCellKey' | 'navigationHighlightIdentity'
+  | 'navigationHighlightRange' | 'onNativeFocusTarget' | 'pendingCutCells' | 'presentation' | 'registerCell'
+  | 'sheet' | 'virtualColumns'> & {
   row: GridAxisProjection['rows'][number];
-  virtualColumn: VirtualItem;
-  virtualRow: VirtualItem;
-}) {
-  const column = props.columns[virtualColumn.index];
-  if (!column) return null;
-  if (row.kind === 'creating' || column.kind === 'creating') {
-    return <CreatingCell column={column} virtualColumn={virtualColumn} virtualRow={virtualRow} />;
-  }
-  return <SavedCell
-    column={column}
-    props={props}
-    row={row}
-    virtualColumn={virtualColumn}
-    virtualRow={virtualRow}
-  />;
-}
+  height: number;
+  editorInteraction?: SheetGridCellEditorInteraction;
+  formulaResults: FormulaEvaluationSnapshot[string] | undefined;
+  fadeIn?: SheetGridRowsProps['selectionTransition'];
+  fadeOut?: SheetGridRowsProps['selectionTransition'];
+  focusKey?: string;
+  selectedColumns?: ReadonlySet<number>;
+  selectionTop: boolean;
+  selectionBottom: boolean;
+};
 
-function CreatingCell({ column, virtualColumn, virtualRow }: {
+const RowCells = memo(function RowCells(props: RowCellsProps) {
+  const { row, height } = props;
+  return props.virtualColumns.map((virtualColumn) => {
+    const column = props.columns[virtualColumn.index];
+    if (!column) return null;
+    return row.kind === 'creating' || column.kind === 'creating'
+      ? <CreatingCell key={axisKey(column)} column={column} virtualColumn={virtualColumn} height={height} />
+      : <SavedCell key={column.id} column={column} props={props} row={row} virtualColumn={virtualColumn} />;
+  });
+});
+
+function CreatingCell({ column, virtualColumn, height }: {
   column: GridAxisProjection['columns'][number];
   virtualColumn: VirtualItem;
-  virtualRow: VirtualItem;
+  height: number;
 }) {
   return <div
     aria-hidden="true"
     aria-label="Creating cell"
     aria-colindex={column.kind === 'saved' ? column.durableIndex + 2 : undefined}
     className="sheet-grid-cell sheet-grid-cell-creating"
-    key={column.kind === 'creating' ? column.operationId : column.id}
     role="cell"
-    style={cellStyle(virtualColumn, virtualRow)}
+    style={cellStyle(virtualColumn, height)}
   />;
 }
 
-function SavedCell({ column, props, row, virtualColumn, virtualRow }: {
+function SavedCell({ column, props, row, virtualColumn }: {
   column: Extract<GridAxisProjection['columns'][number], { kind: 'saved' }>;
-  props: SheetGridRowsProps;
+  props: RowCellsProps;
   row: Extract<GridAxisProjection['rows'][number], { kind: 'saved' }>;
   virtualColumn: VirtualItem;
-  virtualRow: VirtualItem;
 }) {
   const address = { columnIndex: column.durableIndex, rowIndex: row.durableIndex };
   const key = cellKey(address);
-  const rangeSelected = props.selectionPresentation.rows.has(address.rowIndex) && props.selectionPresentation.columns.has(address.columnIndex);
-  const historyFeedback = props.historyFeedbackCells?.get(key);
+  const rangeSelected = props.selectedColumns?.has(address.columnIndex) ?? false;
+  const history = historyCellPresentation(props.historyFeedback, props.sheet, address);
   const formatOverrides = props.presentation?.formatOverrides ?? EMPTY_FORMAT_OVERRIDES;
   const appearance = useMemo(() => resolveCellAppearance(formatOverrides, { rowId: row.id, columnId: column.id }),
     [formatOverrides, row.id, column.id]);
@@ -186,7 +215,7 @@ function SavedCell({ column, props, row, virtualColumn, virtualRow }: {
     [props.sheet.id, row.id, column.id]);
   const cells = props.sheet.cells;
   const raw = useMemo(() => cells[cellIdentityKey(target.cell)], [cells, target]);
-  const formulaResult = props.formulaResults[props.sheet.id]?.[key];
+  const formulaResult = props.formulaResults?.[key];
   const displayText = useMemo(() => getSheetCellDisplayText(raw, formulaResult, appearance.numberFormat),
     [raw, formulaResult, appearance.numberFormat]);
 
@@ -200,13 +229,15 @@ function SavedCell({ column, props, row, virtualColumn, virtualRow }: {
     hasRawContent={Boolean(raw)}
     editingCell={props.editingCell}
     editorInteraction={props.editorInteraction}
-    historyEdges={historyFeedback ? historySelectionEdges(address, props.historyFeedbackCells) : undefined}
-    historyFeedback={historyFeedback}
+    historyEdges={history?.edges}
+    historyIdentity={history?.identity}
+    historyTransition={history?.transition}
+    historyBeforeDisplay={history?.beforeDisplay}
     isActive={props.activeCellKey === key}
-    selectionFadeOut={cellKeyForTarget(props.sheet, props.selectionTransition?.from ?? null) === key ? props.selectionTransition?.id : undefined}
-    selectionFadeIn={cellKeyForTarget(props.sheet, props.selectionTransition?.to ?? null) === key ? props.selectionTransition?.id : undefined}
-    isEditing={cellKeyForTarget(props.sheet, props.editingCell?.target ?? null) === key}
-    isFocusTarget={props.focusIntent?.targetKey === key}
+    selectionFadeOut={props.fadeOut?.from.cell.columnId === column.id ? props.fadeOut.id : undefined}
+    selectionFadeIn={props.fadeIn?.to.cell.columnId === column.id ? props.fadeIn.id : undefined}
+    isEditing={props.editingCell?.target.cell.columnId === column.id}
+    isFocusTarget={props.focusKey === key}
     isNavigationTarget={props.navigationHighlightRange
       ? isAddressInRange(address, props.navigationHighlightRange)
       : props.navigationHighlightCellKey === key}
@@ -215,22 +246,22 @@ function SavedCell({ column, props, row, virtualColumn, virtualRow }: {
     navigationHighlightIdentity={props.navigationHighlightIdentity}
     onNativeFocusTarget={props.onNativeFocusTarget}
     registerCell={props.registerCell}
-    selectionEdges={rangeSelected ? selectionEdges(address, props.selectionPresentation) : undefined}
+    selectionEdges={rangeSelected ? selectionEdges(address.columnIndex, props) : undefined}
     sheetName={props.sheet.name}
     target={target}
-    style={cellStyle(virtualColumn, virtualRow, appearance)}
+    style={cellStyle(virtualColumn, props.height, appearance)}
     tabIndex={props.activeCellKey === key ? 0 : -1}
   />;
 }
 
-function cellStyle(virtualColumn: VirtualItem, virtualRow: VirtualItem, appearance?: ReturnType<typeof resolveCellAppearance>): CSSProperties {
+function cellStyle(virtualColumn: VirtualItem, height: number, appearance?: ReturnType<typeof resolveCellAppearance>): CSSProperties {
   return {
     backgroundColor: appearance?.fillColor === 'none' ? '#ffffff' : appearance?.fillColor,
     color: appearance?.textColor === 'automatic' ? undefined : appearance?.textColor,
     fontWeight: appearance?.fontWeight,
-    height: virtualRow.size,
+    height,
     left: virtualColumn.start,
-    lineHeight: `${virtualRow.size}px`,
+    lineHeight: `${height}px`,
     minWidth: virtualColumn.size,
     position: 'absolute',
     textAlign: appearance?.horizontalAlignment === 'general' ? undefined : appearance?.horizontalAlignment,
@@ -238,23 +269,11 @@ function cellStyle(virtualColumn: VirtualItem, virtualRow: VirtualItem, appearan
   };
 }
 
-function selectionEdges(address: { columnIndex: number; rowIndex: number }, selection: SheetGridRowsProps['selectionPresentation']) {
+function selectionEdges(columnIndex: number, props: RowCellsProps) {
   return [
-    !selection.rows.has(address.rowIndex - 1) ? 'sheet-grid-selection-top' : '',
-    !selection.rows.has(address.rowIndex + 1) ? 'sheet-grid-selection-bottom' : '',
-    !selection.columns.has(address.columnIndex - 1) ? 'sheet-grid-selection-left' : '',
-    !selection.columns.has(address.columnIndex + 1) ? 'sheet-grid-selection-right' : '',
-  ].filter(Boolean).join(' ');
-}
-
-function historySelectionEdges(address: { columnIndex: number; rowIndex: number }, cells?: ReadonlyMap<string, HistoryFeedback>) {
-  const hasNeighbor = (rowIndex: number, columnIndex: number) => rowIndex >= 0
-    && columnIndex >= 0
-    && cells?.has(cellKey({ rowIndex, columnIndex }));
-  return [
-    !hasNeighbor(address.rowIndex - 1, address.columnIndex) ? 'sheet-grid-history-top' : '',
-    !hasNeighbor(address.rowIndex + 1, address.columnIndex) ? 'sheet-grid-history-bottom' : '',
-    !hasNeighbor(address.rowIndex, address.columnIndex - 1) ? 'sheet-grid-history-left' : '',
-    !hasNeighbor(address.rowIndex, address.columnIndex + 1) ? 'sheet-grid-history-right' : '',
+    props.selectionTop ? 'sheet-grid-selection-top' : '',
+    props.selectionBottom ? 'sheet-grid-selection-bottom' : '',
+    !props.selectedColumns?.has(columnIndex - 1) ? 'sheet-grid-selection-left' : '',
+    !props.selectedColumns?.has(columnIndex + 1) ? 'sheet-grid-selection-right' : '',
   ].filter(Boolean).join(' ');
 }

@@ -1,8 +1,7 @@
 import type { Workbook } from '@workbook/core/model';
 import { cellIdentityFromKey } from '@workbook/core/cellIdentity';
 import type { FormulaCalculation } from '@calculation/formulaCalculation';
-import { appendModelEntry } from './modelRowAppend';
-import { settleSorting } from './settleSorting';
+import { appendAndSortModelEntry } from './modelRowAppend';
 
 export type LocalRecordDelta = {
   sheetId: string;
@@ -12,8 +11,7 @@ export type LocalRecordDelta = {
 };
 
 export function admitLocalRecord(before: Workbook, sheetId: string, modelId: string, rowId: string, values: Readonly<Record<string, string>>, calculator: FormulaCalculation) {
-  const candidate = appendModelEntry(before, sheetId, modelId, rowId, values);
-  const workbook = settleSorting(candidate, calculator, { kind: 'structure' }).workbook;
+  const { workbook } = appendAndSortModelEntry(before, sheetId, modelId, rowId, values, calculator);
   return { workbook, delta: captureLocalRecord(before, workbook, sheetId, rowId) };
 }
 

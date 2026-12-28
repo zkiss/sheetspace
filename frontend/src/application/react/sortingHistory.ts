@@ -13,6 +13,7 @@ export function createSortingHistory(options: {
   history: ContentHistory;
   calculation: FormulaCalculation;
   publish: () => void;
+  publishReplay: (before: Workbook, after: Workbook) => void;
   reportReplayFailure: (failure: 'stale-history' | 'history-save-failed' | undefined) => void;
 }) {
   function replay(transaction: ContentTransaction, direction: 'undo' | 'redo') {
@@ -30,8 +31,8 @@ export function createSortingHistory(options: {
       next.manifest.revision = current.manifest.revision;
       for (const [id, sheet] of Object.entries(next.documents)) sheet.revision = current.documents[id]?.revision ?? 0;
       return { ok: true, value: next, changed: true };
-    }, () => {
-      if (options.history.commitGuarded(direction, transaction.identity)) options.publish();
+    }, (beforeReplay, afterReplay) => {
+      if (options.history.commitGuarded(direction, transaction.identity)) options.publishReplay(beforeReplay, afterReplay);
     }, replay);
     void submission.completion.then((result) => {
       if (!result.ok) options.reportReplayFailure(result.reason === 'stale-history' ? 'stale-history' : 'history-save-failed');

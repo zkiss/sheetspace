@@ -67,12 +67,12 @@ export function WorkspaceToolbar({
     <div className="workspace-chrome">
       <header className="workspace-toolbar" aria-label="Workspace controls">
         <button className="workspace-new-sheet" onClick={onCreateSheet} type="button">New sheet</button>
-        <button className="workspace-new-sheet" data-workspace-navigation disabled={!canShowAllSheets} onClick={onShowAllSheets} type="button">Show all sheets</button>
-        <button aria-label="Back" className="workspace-new-sheet" data-workspace-navigation disabled={!canGoBack} onClick={onGoBack} title={titles.back} type="button">Back</button>
-        <button aria-label="Forward" className="workspace-new-sheet" data-workspace-navigation disabled={!canGoForward} onClick={onGoForward} title={titles.forward} type="button">Forward</button>
+        <button className="workspace-new-sheet" data-workspace-navigation data-navigation-intent disabled={!canShowAllSheets} onClick={onShowAllSheets} type="button">Show all sheets</button>
+        <button data-navigation-intent aria-label="Back" className="workspace-new-sheet" data-workspace-navigation disabled={!canGoBack} onClick={onGoBack} title={titles.back} type="button">Back</button>
+        <button data-navigation-intent aria-label="Forward" className="workspace-new-sheet" data-workspace-navigation disabled={!canGoForward} onClick={onGoForward} title={titles.forward} type="button">Forward</button>
         <button className="workspace-new-sheet" data-workspace-navigation id="data-models-button" onClick={() => onOpenDataModels?.()} type="button">Data models</button>
         <button className="workspace-new-sheet" data-workspace-navigation id="functions-button" onClick={onOpenFunctions} type="button">Functions</button>
-        <button aria-label="Command palette" className="workspace-new-sheet" data-workspace-navigation id="command-palette-button" onClick={onOpenCommandPalette} title={titles.commandPalette} type="button">Commands</button>
+        <button data-navigation-intent aria-label="Command palette" className="workspace-new-sheet" data-workspace-navigation id="command-palette-button" onClick={onOpenCommandPalette} title={titles.commandPalette} type="button">Commands</button>
         <button aria-pressed={referencesVisible} className="workspace-new-sheet" data-workspace-navigation onClick={onToggleReferences} type="button">{referencesVisible ? 'Hide references' : 'Show references'}</button>
         <div className="workspace-format-slot">{formatControls}</div>
         <div className="workspace-status">

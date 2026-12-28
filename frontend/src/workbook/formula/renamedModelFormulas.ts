@@ -1,3 +1,4 @@
+import { formatPublicColumnReference } from './publicReferenceFormatting';
 import type { Workbook } from '../core/model';
 import { namedColumns } from '../core/columnNames';
 import { columnIndexToLabel, columnLabelToIndex } from '../core/address';
@@ -39,9 +40,7 @@ export function projectRenamedModelFormulas(before: Workbook, after: Workbook, r
       if (index < 0) return undefined;
       const named = namedColumns(workbook, sheet);
       const own = named.find((item) => item.columnId === columnId);
-      if (own) return formatPropertyReferenceToken(own.name);
-      const label = columnIndexToLabel(index);
-      return (named.some((item) => item.name === label) ? '%' : '') + label;
+      return formatPublicColumnReference(index, own?.name, (label) => named.some((item) => item.name === label));
     };
     const resolve = (qualifier: string | undefined, name: string, escaped: boolean, positionalAllowed: boolean) => {
       if (!qualifier) {

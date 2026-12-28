@@ -10,15 +10,19 @@ import { useDisplayedWorkspaceViewport } from './useDisplayedWorkspaceViewport';
 import { navigationViewportMotion } from './navigationViewportMotion';
 import { drawWorkspaceGrid } from './workspaceGrid';
 import type { WorkspaceViewport } from './workspaceContracts';
-import { SheetFrameProjection, SheetFrameSize, WorkspacePosition } from '@workbook/core/model';
+import { SheetFrameProjection, WorkspacePosition } from '@workbook/core/model';
 import {
   addFiniteWorkspaceCoordinate,
   surfaceSize as measureSurfaceSize,
-  viewportForTarget, viewportForAllSheets,
+  viewportForAllSheets,
   type WorkspaceTargetRect,
   zoomScaleBy, zoomViewportAt,
 } from '@workspace/workspaceGeometry';
 
+import { fitViewportPlan, targetViewportPlan, type TargetOptions, type TargetPlan, type ViewportPlan } from './viewportPlanning';
+import { useWorkspaceSurfaceSize } from './useWorkspaceSurfaceSize';
+import { useReducedMotionChange } from './useReducedMotionChange';
+import { prepareViewportMotionRetarget, type PendingMotion } from './viewportMotionOwnership';
 export function useWorkspaceController({
   onBeforeUserMovement,
   onClearSelection,
@@ -40,8 +44,8 @@ export function useWorkspaceController({
   const { pendingSheetMenu, closeSheetMenu, openSheetMenu } = useSheetMenu(sheetMenusEnabled);
   const [navigationInterrupted, setNavigationInterrupted] = useState(false);
   const [navigationMotion, setNavigationMotion] = useState(false);
-  const [workspaceSurfaceSize, setWorkspaceSurfaceSize] = useState<SheetFrameSize | null>(null);
   const workspaceSurfaceRef = useRef<HTMLElement | null>(null);
+  const { workspaceSurfaceSize, liveSurfaceSize } = useWorkspaceSurfaceSize(workspaceSurfaceRef);
   const workspacePlaneRef = useRef<HTMLDivElement | null>(null);
   const previewGeneration = useRef(0), minimapSession = useRef<number | null>(null);
   const panPreview = useRef<WorkspaceViewport | null>(null);
@@ -60,7 +64,7 @@ export function useWorkspaceController({
   const navigationMayBeMoving = useRef(false);
   const activeViewportMotion = useRef<{ animation: Animation; motion: ReturnType<typeof navigationViewportMotion> }>(undefined);
   const viewportMovementIsUser = useRef(false);
-  const pendingViewportRestore = useRef<{ id: number; onSettled: () => void; onCancelled?: () => void; timeout?: number }>(undefined);
+  const pendingViewportRestore = useRef<PendingMotion>(undefined);
   const nextViewportRestoreId = useRef(0);
   const unmounted = useRef(false);
   useLayoutEffect(() => {
@@ -91,28 +95,19 @@ export function useWorkspaceController({
     paintPanViewport(zoomPreview.current ?? panPreview.current ?? viewport);
   }, [viewport, workspaceSurfaceSize]);
 
-  useLayoutEffect(() => {
-    const workspace = workspaceSurfaceRef.current;
-    if (!workspace) return;
+  useLayoutEffect(() => { replanViewportMotion(); });
+  useReducedMotionChange(settleReducedMotion);
 
-    const updateSurfaceSize = (observedSize?: SheetFrameSize) => {
-      const nextSize = observedSize ?? measureSurfaceSize(workspace);
-      setWorkspaceSurfaceSize((currentSize) => currentSize
-        && currentSize.width === nextSize.width
-        && currentSize.height === nextSize.height
-        ? currentSize
-        : nextSize);
-    };
-    updateSurfaceSize();
+  function settleReducedMotion() {
+    const pending = pendingViewportRestore.current;
+    if (!pending || !activeViewportMotion.current) return;
+    const planned = pending.plan?.();
+    if (pending.plan && !planned) { cancelPendingMotion(pending); return; }
+    const destination = planned && planned.key !== pending.planKey ? planned.viewport() : viewportRef.current;
+    if (planned) pending.planKey = planned.key;
+    animateViewport(destination, undefined, undefined, undefined, pending.userInitiated, pending);
+  }
 
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(([entry]) => updateSurfaceSize({
-      height: entry.contentRect.height,
-      width: entry.contentRect.width,
-    }));
-    observer.observe(workspace);
-    return () => observer.disconnect();
-  }, []);
   function interruptNavigation() {
     if (unmounted.current) return false;
     finishZoomPreview();
@@ -281,11 +276,13 @@ export function useWorkspaceController({
     const { width, height } = measureSurfaceSize(workspaceSurfaceRef.current);
     return { x: width / 2, y: height / 2 };
   }
-  function showAllSheets(frames: readonly SheetFrameProjection[], userInitiated = true) {
+  function showAllSheets(frames: readonly SheetFrameProjection[], userInitiated = true, liveFrames = () => frames) {
     if (unmounted.current) return;
     if (!userInitiated && (pendingViewportRestore.current || activeViewportMotion.current || zoomPreview.current || panPreview.current)) return;
-    if (userInitiated) { const surface = workspaceSurfaceRef.current ? measureSurfaceSize(workspaceSurfaceRef.current) : { width: 0, height: 0 };
-      animateViewport(viewportForAllSheets(frames, surface), undefined, undefined, undefined, true);
+    if (userInitiated) {
+      const plan = fitViewportPlan(liveFrames, liveSurfaceSize());
+      const initial = plan();
+      if (initial) animateViewport(initial.viewport(), undefined, undefined, undefined, true, undefined, plan, initial.key);
       return;
     }
     finishZoomPreview();
@@ -339,25 +336,28 @@ export function useWorkspaceController({
   function restoreViewport(nextViewport: WorkspaceViewport, onSettled: () => void = () => {}, onCancelled?: () => void, duration?: number) { return animateViewport(nextViewport, onSettled, onCancelled, duration); }
   function navigateToTarget(
     target: WorkspaceTargetRect,
-    options: { forceOversized?: boolean; minimumScale?: number; naturalScale?: number; preserveVisibleAxes?: boolean; onSettled?: () => void; onCancelled?: () => void } = {},
+    options: TargetOptions & { onSettled?: () => void; onCancelled?: () => void; resolveTarget?: () => TargetPlan | undefined } = {},
   ): () => void {
-    const workspace = workspaceSurfaceRef.current;
-    if (!workspace) {
+    if (!workspaceSurfaceRef.current) {
       options.onSettled?.();
       return () => {};
     }
-    const { height: surfaceHeight, width: surfaceWidth } = measureSurfaceSize(workspace);
-    const start = displayedWorkspaceViewport(workspacePlaneRef.current) ?? viewportRef.current;
-    const nextViewport = viewportForTarget({
-      currentViewport: start,
-      surfaceHeight,
-      surfaceWidth,
-      target,
-      ...options,
-    }).viewport;
-    return animateViewport(nextViewport, options.onSettled, options.onCancelled);
+    const plan = targetViewportPlan(target, options, liveSurfaceSize(), () => workspaceSurfaceRef.current !== null,
+      () => displayedWorkspaceViewport(workspacePlaneRef.current) ?? viewportRef.current);
+    const initial = plan();
+    if (!initial) { options.onCancelled?.(); return () => {}; }
+    return animateViewport(initial.viewport(), options.onSettled, options.onCancelled, undefined, false, undefined, plan, initial.key);
   }
-  function animateViewport(nextViewport: WorkspaceViewport, onSettled?: () => void, onCancelled?: () => void, duration?: number, userInitiated = false): () => void {
+  function replanViewportMotion() {
+    const pending = pendingViewportRestore.current;
+    if (!pending?.plan) return;
+    const planned = pending.plan();
+    if (!planned) { cancelPendingMotion(pending); return; }
+    if (planned.key === pending.planKey) return;
+    pending.planKey = planned.key;
+    animateViewport(planned.viewport(), undefined, undefined, undefined, pending.userInitiated, pending);
+  }
+  function animateViewport(nextViewport: WorkspaceViewport, onSettled?: () => void, onCancelled?: () => void, duration?: number, userInitiated = false, continuing?: PendingMotion, plan?: () => ViewportPlan | undefined, planKey?: string): () => void {
     if (unmounted.current) { onCancelled?.(); return () => {}; }
     finishZoomPreview();
     const active = activeViewportMotion.current;
@@ -369,11 +369,13 @@ export function useWorkspaceController({
     if (panFrame.current !== undefined) cancelAnimationFrame(panFrame.current);
     panFrame.current = undefined;
     panPreview.current = null;
-    cancelViewportRestore();
+    if (continuing) { if (continuing.timeout !== undefined) window.clearTimeout(continuing.timeout); } else cancelViewportRestore();
     if (unmounted.current || id !== nextViewportRestoreId.current || generation !== previewGeneration.current) {
       onCancelled?.(); return () => {};
     }
-    const pending = { id, onSettled: onSettled ?? (() => {}), onCancelled, timeout: undefined as number | undefined };
+    const pending: PendingMotion = continuing ?? { id, onSettled: onSettled ?? (() => {}), onCancelled, plan, planKey, userInitiated };
+    pending.id = id;
+    pending.timeout = undefined;
     pendingViewportRestore.current = pending;
     navigationMayBeMoving.current = true;
     viewportMovementIsUser.current = userInitiated;
@@ -400,7 +402,8 @@ export function useWorkspaceController({
       if (document.timeline.currentTime !== null) animation.startTime = document.timeline.currentTime;
       activeViewportMotion.current = { animation, motion };
       animation.onfinish = () => {
-        if (activeViewportMotion.current?.animation !== animation || pendingViewportRestore.current?.id !== id) return;
+        // A queued native finish event can reach the new handler of a reused animation.
+        if (animation.playState !== 'finished' || activeViewportMotion.current?.animation !== animation || pendingViewportRestore.current?.id !== id) return;
         sampleCreationMotion();
         invalidateCreationSequence();
         activeViewportMotion.current = undefined;
@@ -424,20 +427,26 @@ export function useWorkspaceController({
     }
     viewportRef.current = nextViewport;
     setViewport(nextViewport);
-    if (userInitiated) onBeforeUserMovement?.();
-    return () => {
-      if (pendingViewportRestore.current?.id !== id) return;
-      const displayed = displayedWorkspaceViewport(workspacePlaneRef.current) ?? viewportRef.current;
-      pendingViewportRestore.current = undefined;
-      if (pending.timeout !== undefined) window.clearTimeout(pending.timeout);
-      cancelViewportAnimation();
-      navigationMayBeMoving.current = false;
-      setNavigationMotion(false);
-      viewportRef.current = displayed;
-      paintPanViewport(displayed);
-      setViewport(displayed);
-      pending.onCancelled?.();
-    };
+    if (userInitiated && !continuing) onBeforeUserMovement?.();
+    return () => cancelPendingMotion(pending);
+  }
+  function prepareViewportRetarget() {
+    return prepareViewportMotionRetarget(pendingViewportRestore, activeViewportMotion,
+      () => commitFrozenViewport(displayedWorkspaceViewport(workspacePlaneRef.current) ?? viewportRef.current));
+  }
+  function cancelPendingMotion(pending: PendingMotion) {
+    if (pendingViewportRestore.current !== pending) return;
+    if (pending.retainForRetarget) { detachViewportRestore()?.(); return; }
+    const displayed = displayedWorkspaceViewport(workspacePlaneRef.current) ?? viewportRef.current;
+    pendingViewportRestore.current = undefined;
+    if (pending.timeout !== undefined) window.clearTimeout(pending.timeout);
+    cancelViewportAnimation();
+    navigationMayBeMoving.current = false;
+    setNavigationMotion(false);
+    viewportRef.current = displayed;
+    paintPanViewport(displayed);
+    setViewport(displayed);
+    pending.onCancelled?.();
   }
   function createSheetAtViewportCenter() {
     if (!commandsEnabled) return;
@@ -479,7 +488,7 @@ export function useWorkspaceController({
       if (!shouldRenderPanViewport || shouldRenderPanViewport(next)) setViewport(next);
     },
     endMinimapNavigation: () => { if (minimapSession.current === previewGeneration.current) finishPanPreview(true); else if (panSessionId.current === minimapSession.current) panSession.current = false; minimapSession.current = null; },
-    pendingSheetMenu, showAllSheets, restoreViewport, viewport, displayedViewport,
+    pendingSheetMenu, showAllSheets, restoreViewport, prepareViewportRetarget, viewport, displayedViewport,
     workspacePlaneRef, workspaceSurfaceRef, workspaceSurfaceSize,
     zoomWorkspace,
     zoomWorkspaceBy,

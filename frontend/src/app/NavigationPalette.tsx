@@ -90,7 +90,7 @@ export function NavigationPalette({ commands, onClose, rowPicker, panel }: {
     }
   }
   return <div className="dialog-backdrop navigation-palette-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <section aria-label="Command palette" aria-modal="true" className="navigation-palette" data-workspace-navigation onKeyDown={keyDown} role="dialog">
+    <section aria-label="Command palette" aria-modal="true" className="navigation-palette" data-workspace-navigation data-navigation-intent={panel ? undefined : ""} onKeyDown={keyDown} role="dialog">
       <div className="navigation-palette-search">
         {panel ? <strong>{panel.title}</strong> : <><span aria-hidden="true" className="navigation-palette-search-icon">⌕</span>
         <label className="navigation-palette-search-label" htmlFor="navigation-command-search">{rowPicker ? 'Row number' : 'Command search'}</label>

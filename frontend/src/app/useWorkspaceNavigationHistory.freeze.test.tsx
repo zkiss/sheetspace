@@ -10,7 +10,7 @@ it('samples before cancelling a history restore and rejects its delayed grid and
   vi.useFakeTimers();
   vi.stubGlobal('KeyframeEffect', class {});
   Object.defineProperty(document, 'timeline', { configurable: true, value: { currentTime: 1000 } });
-  const animation = { cancel: vi.fn(), currentTime: 40, effect: null, onfinish: null as (() => void) | null };
+  const animation = { cancel: vi.fn(), currentTime: 40, effect: null, playState: 'finished' as AnimationPlayState, onfinish: null as (() => void) | null };
   const selection = { anchor: { sheetId: 'sheet', rowIndex: 0, columnIndex: 0 }, extent: { sheetId: 'sheet', rowIndex: 0, columnIndex: 0 }, mode: 'cell' } as never;
   let controller: ReturnType<typeof useWorkspaceController>;
   let history: ReturnType<typeof useWorkspaceNavigationHistory>;

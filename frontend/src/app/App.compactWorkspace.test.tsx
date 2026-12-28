@@ -54,7 +54,7 @@ describe('compact workspace interactions', () => {
     expect(input).toHaveValue('Draft name');
   });
 
-  it('zooms from the portal editor and commits its draft before a middle-button canvas pan', async () => {
+  it('zooms from the portal editor and discards the edit when a middle-button canvas pan takes focus', async () => {
     render(<App initialWorkbook={workbookWithSheets([smallSheetDocument({ id: 'inputs', name: 'Inputs' })])} />);
     const cell = screen.getByRole('cell', { name: 'Inputs A1 empty cell' });
     activateCellEditor(cell);
@@ -68,7 +68,7 @@ describe('compact workspace interactions', () => {
     pointer(surface, 'pointermove', { button: 1, buttons: 4, clientX: 20 });
     pointer(surface, 'pointerup', { button: 1 });
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-    expect(cell).toHaveTextContent('Draft');
+    expect(cell).toHaveTextContent(/^$/);
     expect(cell).not.toHaveAttribute('data-active-cell');
   });
 

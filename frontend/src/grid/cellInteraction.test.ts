@@ -7,7 +7,6 @@ import {
   EMPTY_CELL_INTERACTION_STATE,
   sameTarget,
 } from '@grid/cellInteraction';
-import { formulaDraftKey } from './formulaDrafts';
 import { sheetDocument } from '@test-support/workbookFactories';
 
 const a1: CellTarget = {
@@ -276,25 +275,12 @@ describe('cell interaction lifecycle boundaries', () => {
     expect(traversed.focusRequest?.target).toEqual(other);
   });
 
-  it('retains an editing draft only while its target remains allowed', () => {
-    const editing = cellInteractionReducer(EMPTY_CELL_INTERACTION_STATE, {
-      type: 'start-edit', session: { target: a1, draft: 'draft', sessionId: 1 },
-    });
-    const retained = cellInteractionReducer(editing, {
-      type: 'prune-drafts', targetKeys: new Set([formulaDraftKey(a1)]),
-    });
-    expect(retained.editing).toEqual(editing.editing);
-    expect(retained.drafts).toEqual(editing.drafts);
-  });
-
-  it('normalizes a final editor snapshot without selection or scroll state', () => {
+  it('discards the active edit without requesting focus back', () => {
     const session = { target: a1, draft: 'draft', sessionId: 1 };
     const editing = cellInteractionReducer(EMPTY_CELL_INTERACTION_STATE, { type: 'start-edit', session });
-    const suspended = cellInteractionReducer(editing, { type: 'suspend', session });
-    expect(suspended.editing).toBeNull();
-    expect(suspended.drafts[formulaDraftKey(a1)]).toEqual({
-      ...session, selection: { start: 5, end: 5 }, scrollTop: 0,
-    });
+    const discarded = cellInteractionReducer(editing, { type: 'discard', session });
+    expect(discarded.editing).toBeNull();
+    expect(discarded.focusRequest).toBeNull();
   });
   it('keeps an existing range while clearing its active cell and creates one for another cell', () => {
     const ranged = cellInteractionReducer(
@@ -336,101 +322,23 @@ describe('cell interaction lifecycle boundaries', () => {
     expect(cellInteractionReducer(replacement, { type: 'cancel-focus', requestId: 2 }).focusRequest).toBeNull();
   });
 
-  it('keeps independent target-keyed drafts and restores their view state after navigation', () => {
-    const otherSheetA1 = { ...a1, sheetId: 'sheet-outputs' };
-    const first = cellInteractionReducer(EMPTY_CELL_INTERACTION_STATE, {
-      type: 'start-edit', session: { target: a1, draft: 'first', sessionId: 1 },
-    });
-    const viewed = cellInteractionReducer(first, {
-      type: 'update-editor-state', session: first.editing!, selection: { start: 1, end: 4 }, scrollTop: 12,
-    });
-    const suspended = cellInteractionReducer(viewed, { type: 'navigate', target: b1 });
-    const second = cellInteractionReducer(suspended, {
-      type: 'start-edit', session: { target: otherSheetA1, draft: 'second', sessionId: 2 },
-    });
-    const switched = cellInteractionReducer(second, { type: 'navigate', target: a1 });
-    const restored = cellInteractionReducer(switched, {
-      type: 'start-edit', session: { target: a1, draft: 'stored value must not replace the draft', sessionId: 3 },
-    });
-
-    expect(restored.editing).toEqual({ target: a1, draft: 'first', sessionId: 3, selection: { start: 1, end: 4 }, scrollTop: 12 });
-    expect(restored.drafts[formulaDraftKey(otherSheetA1)]?.draft).toBe('second');
-
-    const committed = cellInteractionReducer(restored, { type: 'commit', session: restored.editing! });
-    expect(committed.drafts[formulaDraftKey(a1)]).toBeUndefined();
-    expect(committed.drafts[formulaDraftKey(otherSheetA1)]?.draft).toBe('second');
-  });
-
-  it('accepts a final live snapshot after navigation suspended its generation', () => {
-    const session = { target: a1, draft: 'unfinished\ntext', sessionId: 7 };
-    const editing = cellInteractionReducer(EMPTY_CELL_INTERACTION_STATE, { type: 'start-edit', session });
-    const navigated = cellInteractionReducer(editing, { type: 'navigate', target: b1 });
-    const captured = cellInteractionReducer(navigated, {
-      type: 'suspend',
-      session: { ...session, selection: { start: 3, end: 8 }, scrollTop: 19 },
-    });
-
-    expect(captured.selection).toEqual(b1);
-    expect(captured.editing).toBeNull();
-    expect(captured.drafts[formulaDraftKey(a1)]).toEqual({
-      ...session, selection: { start: 3, end: 8 }, scrollTop: 19,
-    });
-
-    const resumed = cellInteractionReducer(captured, {
-      type: 'start-edit', session: { target: a1, draft: 'ignored', sessionId: 8 },
-    });
-    expect(resumed.editing).toEqual({
-      target: a1, draft: 'unfinished\ntext', sessionId: 8, selection: { start: 3, end: 8 }, scrollTop: 19,
-    });
-    expect(cellInteractionReducer(resumed, {
-      type: 'suspend', session: { ...session, draft: 'stale' },
-    })).toBe(resumed);
-  });
-
   it('rejects every older same-target generation callback after a replacement starts', () => {
     const older = { target: a1, draft: 'older', sessionId: 1 };
     const first = cellInteractionReducer(EMPTY_CELL_INTERACTION_STATE, { type: 'start-edit', session: older });
     const newer = cellInteractionReducer(first, {
-      type: 'start-edit', session: { target: a1, draft: 'newer', sessionId: 2 }, replaceSuspendedDraft: true,
+      type: 'start-edit', session: { target: a1, draft: 'newer', sessionId: 2 },
     });
 
     for (const action of [
       { type: 'update-draft', session: older, draft: 'stale value' },
       { type: 'update-editor-state', session: older, selection: { start: 0, end: 1 }, scrollTop: 8 },
-      { type: 'suspend', session: older },
+      { type: 'discard', session: older },
       { type: 'cancel', session: older },
       { type: 'commit', session: older },
     ] as const) {
       expect(cellInteractionReducer(newer, action)).toBe(newer);
     }
     expect(newer.editing).toEqual({ target: a1, draft: 'newer', sessionId: 2 });
-  });
-
-  it('replaces a suspended draft when direct typing starts a new edit', () => {
-    const suspended = cellInteractionReducer(
-      cellInteractionReducer(EMPTY_CELL_INTERACTION_STATE, {
-        type: 'start-edit', session: { target: a1, draft: 'suspended draft', sessionId: 1 },
-      }),
-      { type: 'navigate', target: b1 },
-    );
-
-    const typed = cellInteractionReducer(suspended, {
-      type: 'start-edit',
-      session: { target: a1, draft: 'x', sessionId: 2 },
-      replaceSuspendedDraft: true,
-    });
-
-    expect(typed.editing).toEqual({ target: a1, draft: 'x', sessionId: 2 });
-    expect(typed.drafts[formulaDraftKey(a1)]).toEqual({ target: a1, draft: 'x', sessionId: 2 });
-  });
-
-  it('prunes drafts for removed or protected targets without writing another target', () => {
-    const editing = cellInteractionReducer(EMPTY_CELL_INTERACTION_STATE, {
-      type: 'start-edit', session: { target: a1, draft: 'draft', sessionId: 1 },
-    });
-    const pruned = cellInteractionReducer(editing, { type: 'prune-drafts', targetKeys: new Set() });
-    expect(pruned.editing).toBeNull();
-    expect(pruned.drafts).toEqual({});
   });
 
   it('prunes all state associated with removed sheets while retaining surviving state', () => {

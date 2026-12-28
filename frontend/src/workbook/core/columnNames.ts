@@ -1,6 +1,6 @@
 import type { SheetDocument, Workbook } from './model';
 
-export function namedColumns(workbook: Workbook, sheet: SheetDocument): { id: string; columnId: string; name: string }[] {
+export function namedColumns(workbook: Pick<Workbook, 'dataModels'>, sheet: SheetDocument): { id: string; columnId: string; name: string }[] {
   const model = sheet.modelId ? workbook.dataModels?.[sheet.modelId] : undefined;
   const properties = (model?.columns ?? []).flatMap((property) => {
     const columnId = sheet.modelColumnBindings?.[property.id];

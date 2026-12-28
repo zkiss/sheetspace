@@ -27,7 +27,7 @@ it.each(['declined', 'save-rejected', 'selection-changed'] as const)('does not h
 
   expect(props.onColumnDeleted).not.toHaveBeenCalled();
   expect(props.onFeedback).toHaveBeenCalledWith(outcome === 'declined'
-    ? expect.stringContaining('pending-model-transition') : 'The command could not be saved.');
+    ? 'Wait for the pending workbook change to finish, then try again. Your change was not applied.' : 'The command could not be saved.');
   if (outcome === 'save-rejected') {
     expect(restore).toHaveBeenCalledWith(original);
     expect(props.closePalette).toHaveBeenLastCalledWith();
@@ -112,6 +112,10 @@ it.each(['row', 'column'] as const)('refuses model %s batches without bypassing 
   const target = { kind: axis, axisId: ids[0]! };
   const batch = hook.result.current.axisMenuDeletion(document, { ...target, deleteIds: ids });
   expect(batch.unavailable).toMatch(/at a time on model sheets/);
+  const palette = hook.result.current.commands.find(({ id }) => id === `delete-${axis}`)!;
+  expect(palette.unavailable).toBe(batch.unavailable);
+  act(() => palette.run());
+
   act(() => batch.run());
   expect(deleteAxes).not.toHaveBeenCalled();
   expect(commands.deleteRow).not.toHaveBeenCalled();
@@ -149,4 +153,26 @@ it('does not apply an open batch menu after the queued selection changes', () =>
   act(() => menu.run());
   expect(props.onFeedback).toHaveBeenCalledWith('Selection changed. Reopen the menu.');
   expect(deleteAxes).not.toHaveBeenCalled();
+});
+
+it.each(['row', 'column'] as const)('uses the same selected %s batch for palette and header deletion', async (axis) => {
+  const { hook, props, sheet, cell } = setup(2);
+  const document = { ...sheet, content: { ...sheet.content, rows: [...sheet.content.rows, 'second-row'] } };
+  const mode = axis === 'row' ? 'rows' : 'columns';
+  const ids = document.content[mode];
+  const extent = { ...cell, cell: { rowId: document.content.rows[1]!, columnId: document.content.columns[1]! } };
+  props.selection = { mode, anchor: cell, extent, members: ids };
+  props.sheet = document;
+  props.workbook = { ...props.workbook, documents: { [document.id]: document } };
+  const deleteAxes = vi.fn().mockReturnValue({ result: { ok: true }, completion: Promise.resolve({ ok: true }) });
+  props.commands = { ...props.commands, deleteAxes };
+  hook.rerender();
+
+  const palette = hook.result.current.commands.find(({ id }) => id === `delete-${axis}`)!;
+  const menu = hook.result.current.axisMenuDeletion(document, { kind: axis, axisId: ids[0]!, deleteIds: ids });
+  expect(palette.label).toBe(menu.label);
+  expect(palette.unavailable).toBeUndefined();
+  await act(async () => palette.run());
+  await act(async () => menu.run());
+  expect(deleteAxes.mock.calls).toEqual([[sheet.id, axis, ids, undefined], [sheet.id, axis, ids, undefined]]);
 });

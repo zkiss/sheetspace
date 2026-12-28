@@ -7,13 +7,13 @@ import { useWorkspaceController } from './useWorkspaceController';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (document as unknown as { timeline?: unknown }).timeline; });
 
-it('retargets the same animation at the sampled clock and ignores its stale finish callback', () => {
+it('retargets the same animation at the sampled clock and ignores a queued predecessor finish event', () => {
   const setKeyframes = vi.fn();
   const updateTiming = vi.fn();
   class Effect { setKeyframes = setKeyframes; updateTiming = updateTiming; }
   vi.stubGlobal('KeyframeEffect', Effect);
   Object.defineProperty(document, 'timeline', { configurable: true, value: { currentTime: 1234 } });
-  const animation = { effect: new Effect(), currentTime: 80, startTime: 0, onfinish: null as (() => void) | null, cancel: vi.fn() };
+  const animation = { effect: new Effect(), currentTime: 80, startTime: 0, playState: 'idle' as AnimationPlayState, onfinish: null as (() => void) | null, cancel: vi.fn() };
   const animate = vi.fn(() => animation);
   let controller: ReturnType<typeof useWorkspaceController>;
   function Harness() {
@@ -52,9 +52,17 @@ it('retargets the same animation at the sampled clock and ignores its stale fini
   expect(createMotion.mock.calls[1][1]).toEqual({ x: -600, y: -200, scale: 1.2 });
   expect(createMotion.mock.calls[1][2]).toEqual(incoming.velocity);
   expect(createMotion.mock.calls[1][3]).toEqual(incoming.acceleration);
+  animation.playState = 'finished';
   act(() => staleFinish());
   expect(animation.cancel).not.toHaveBeenCalled();
   expect(secondSettled).not.toHaveBeenCalled();
+  // The queued native finish event uses the current event handler, not the predecessor's closure.
+  animation.playState = 'running';
+  act(() => animation.onfinish!());
+  expect(animation.cancel).not.toHaveBeenCalled();
+  expect(secondSettled).not.toHaveBeenCalled();
+  expect(controller!.navigationMotion).toBe(true);
+  animation.playState = 'finished';
   act(() => animation.onfinish!());
   expect(animation.cancel).toHaveBeenCalledOnce();
   expect(firstSettled).not.toHaveBeenCalled();
@@ -65,7 +73,7 @@ it('retargets the same animation at the sampled clock and ignores its stale fini
 it('cancels the active animation and its settlement when a pan interrupts navigation', () => {
   vi.stubGlobal('KeyframeEffect', class {});
   Object.defineProperty(document, 'timeline', { configurable: true, value: { currentTime: 1000 } });
-  const animation = { cancel: vi.fn(), currentTime: 40, effect: null, onfinish: null as (() => void) | null };
+  const animation = { cancel: vi.fn(), currentTime: 40, effect: null, playState: 'finished' as AnimationPlayState, onfinish: null as (() => void) | null };
   let controller: ReturnType<typeof useWorkspaceController>;
   function Harness() {
     controller = useWorkspaceController({ onCreateSheet: vi.fn(), onClearSelection: vi.fn() });
@@ -99,7 +107,7 @@ it('cancels the active animation and its settlement when a pan interrupts naviga
 it('starts a fresh creation sequence after navigation continues and settles', () => {
   vi.stubGlobal('KeyframeEffect', class {});
   Object.defineProperty(document, 'timeline', { configurable: true, value: { currentTime: 1000 } });
-  const animation = { cancel: vi.fn(), currentTime: 40, effect: null, onfinish: null as (() => void) | null };
+  const animation = { cancel: vi.fn(), currentTime: 40, effect: null, playState: 'finished' as AnimationPlayState, onfinish: null as (() => void) | null };
   const onCreateSheet = vi.fn();
   let controller: ReturnType<typeof useWorkspaceController>;
   function Harness() {
@@ -135,7 +143,7 @@ it('starts a fresh creation sequence after navigation continues and settles', ()
 it.each([false, true])('preserves a creation sequence on interruption only when navigation has not moved (moved: %s)', (moved) => {
   vi.stubGlobal('KeyframeEffect', class {});
   Object.defineProperty(document, 'timeline', { configurable: true, value: { currentTime: 1000 } });
-  const animation = { cancel: vi.fn(), currentTime: 40, effect: null, onfinish: null as (() => void) | null };
+  const animation = { cancel: vi.fn(), currentTime: 40, effect: null, playState: 'finished' as AnimationPlayState, onfinish: null as (() => void) | null };
   const onCreateSheet = vi.fn();
   let controller: ReturnType<typeof useWorkspaceController>;
   function Harness() {
@@ -172,7 +180,7 @@ it.each([false, true])('preserves a creation sequence on interruption only when 
 it('freezes the displayed animation before cancelling it and rejects stale completion', () => {
   vi.stubGlobal('KeyframeEffect', class {});
   Object.defineProperty(document, 'timeline', { configurable: true, value: { currentTime: 1000 } });
-  const animation = { cancel: vi.fn(), currentTime: 40, effect: null, onfinish: null as (() => void) | null };
+  const animation = { cancel: vi.fn(), currentTime: 40, effect: null, playState: 'finished' as AnimationPlayState, onfinish: null as (() => void) | null };
   let controller: ReturnType<typeof useWorkspaceController>;
   function Harness() {
     controller = useWorkspaceController({ onCreateSheet: vi.fn(), onClearSelection: vi.fn() });
@@ -208,7 +216,7 @@ it.each([false, true])('fits explicit views using navigation motion, respecting 
   vi.stubGlobal('matchMedia', () => ({ matches: reduced }));
   vi.stubGlobal('KeyframeEffect', class {});
   Object.defineProperty(document, 'timeline', { configurable: true, value: { currentTime: 1000 } });
-  const animation = { cancel: vi.fn(), currentTime: 0, effect: null, onfinish: null as (() => void) | null };
+  const animation = { cancel: vi.fn(), currentTime: 0, effect: null, playState: 'finished' as AnimationPlayState, onfinish: null as (() => void) | null };
   const animate = vi.fn(() => animation);
   const beforeMovement = vi.fn();
   let controller!: ReturnType<typeof useWorkspaceController>;

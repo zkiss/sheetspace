@@ -72,3 +72,28 @@ describe('mixed history feedback', () => {
     expect(result.current.extractionFailure).toBeUndefined();
   });
 });
+
+it('keeps a formatting transaction in place when replay is blocked or its target is invalid', () => {
+  const sheet = sheetDocument({ id: 's', name: 'Source', rowCount: 1, columnCount: 1 });
+  const history = new ContentHistory();
+  const before = [{ scope: 'row' as const, targetId: 'deleted', properties: { fontWeight: null } }];
+  const after = [{ scope: 'row' as const, targetId: 'deleted', properties: { fontWeight: 'bold' as const } }];
+  history.recordFormatting({ sheetId: 's', before, after });
+  const enqueue = vi.fn();
+  const setMutationFailure = vi.fn();
+  const locks = { current: new Set(['s']) };
+  const { result } = renderHook(() => useMixedHistory({
+    current: { current: workbookWithSheets([sheet]) }, history, requireAuthority: false,
+    setWorkbook: vi.fn(), enqueue, hasPending: () => false, admissionLocks: locks, setMutationFailure,
+    setContentHistoryFeedback: vi.fn(), setCellFeedback: vi.fn(), publishHistory: vi.fn(),
+    formulaResults: {} as FormulaEvaluationSnapshot, applyResult: vi.fn(), replayRecord: vi.fn(), replaySemantic: vi.fn(),
+    submit: () => { throw new Error('unexpected submission'); },
+  }));
+  act(() => result.current.replay('undo'));
+  expect(setMutationFailure).toHaveBeenCalledWith('pending-model-transition');
+  locks.current.clear();
+  act(() => result.current.replay('undo'));
+  expect(history.peekUndo()?.formatting?.before).toEqual(before);
+  expect(history.canRedo).toBe(false);
+  expect(enqueue).not.toHaveBeenCalled();
+});

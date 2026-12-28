@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import type { FormulaEvaluationSnapshot } from '@calculation/formulaValue';
-import { replayCellPersistenceWrites, type AppliedWorkbookOperation, type WorkbookOperationResult } from '@application/core/userActions';
+import { applyWorkbookOperation, replayCellPersistenceWrites, type AppliedWorkbookOperation, type WorkbookOperationResult } from '@application/core/userActions';
 import { createAxisReorder } from './axisReorder';
 import { useExtractionReplay } from './useExtractionReplay';
-import { contentHistoryAffectedSnapshot, contentHistorySnapshot } from './workbookControllerTypes';
+import { cellHistoryFeedback, scopedHistoryFeedback } from './cellHistoryFeedback';
 import type { WorkbookController } from './workbookControllerTypes';
 
 type AxisOptions = Parameters<typeof createAxisReorder>[0];
@@ -33,6 +33,12 @@ export function useMixedHistory(options: Omit<AxisOptions, 'setReplayFailure' | 
     options.setCellFeedback(undefined);
   }
   const axis = createAxisReorder({ ...options, setReplayFailure: setOrderFailure, clearOtherFailures: extraction.clearFailure });
+  function completeReplay(direction: 'undo' | 'redo', identity: number, feedback: WorkbookController['contentHistoryFeedback']) {
+    if (!options.history.commitGuarded(direction, identity)) return;
+    clearFailures();
+    options.setCellFeedback(feedback);
+    options.publishHistory();
+  }
   function replay(direction: 'undo' | 'redo') {
     const transaction = direction === 'undo' ? options.history.peekUndo() : options.history.peekRedo();
     if (!transaction) return;
@@ -42,24 +48,33 @@ export function useMixedHistory(options: Omit<AxisOptions, 'setReplayFailure' | 
     if (transaction.kind === 'extraction') return extraction.replay(transaction, direction);
     if (transaction.kind === 'axis-order' && transaction.order) return axis.replay(transaction.order, direction);
     if (options.hasPending()) return;
-    if (transaction.writes.some((write) => options.admissionLocks.current.has(write.sheetId))) {
+    const formatSheetId = transaction.formatting?.sheetId;
+    if ((formatSheetId && options.admissionLocks.current.has(formatSheetId))
+      || transaction.writes.some((write) => options.admissionLocks.current.has(write.sheetId))) {
       options.setMutationFailure('pending-model-transition');
       return;
     }
     const source = options.current.current;
+    if (transaction.kind === 'formatting' && transaction.formatting) {
+      const { sheetId, before, after } = transaction.formatting;
+      const operationId = crypto.randomUUID();
+      const result = applyWorkbookOperation(source, { kind: 'write-number-formats', operationId, sheetId, writes: direction === 'undo' ? before : after });
+      if (!result.ok) return;
+      let feedback: WorkbookController['contentHistoryFeedback'];
+      if (result.value.changed && result.value.persistence?.kind === 'write-number-formats') {
+        options.applyResult(result);
+        options.enqueue(operationId, result.value.persistence);
+        feedback = scopedHistoryFeedback(operationId, source.documents[sheetId]!, result.value.persistence.writes);
+      }
+      options.setMutationFailure(undefined);
+      completeReplay(direction, transaction.identity, feedback);
+      return;
+    }
     const applied = options.applyResult(replayCellPersistenceWrites(source, transaction.writes, direction === 'undo' ? 'after' : 'before'));
     if (!applied?.changed || applied.persistence?.kind !== 'write-cells') return;
     const operationId = crypto.randomUUID();
     options.enqueue(operationId, applied.persistence);
-    if (direction === 'undo') options.history.commitUndo(); else options.history.commitRedo();
-    clearFailures();
-    options.setCellFeedback(Object.freeze({
-      identity: operationId,
-      affected: contentHistoryAffectedSnapshot(applied.affected),
-      before: contentHistorySnapshot(applied.persistence.writes, 'beforeRaw', source, options.formulaResults),
-      after: contentHistorySnapshot(applied.persistence.writes, 'afterRaw'),
-    }));
-    options.publishHistory();
+    completeReplay(direction, transaction.identity, cellHistoryFeedback(operationId, applied.persistence.writes, applied.affected, source, options.formulaResults));
   }
   return { replay, reorder: axis.reorder, clearFeedback, orderFailure, extractionFailure: extraction.failure };
 }

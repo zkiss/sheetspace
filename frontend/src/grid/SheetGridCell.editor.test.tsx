@@ -11,7 +11,7 @@ function setup(draft = 'Draft') {
   document.body.append(element);
   const anchor = { current: element };
   const measure = vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(testRect({ left: 40, top: 60, width: 90, height: 26 }));
-  const interaction = { commit: vi.fn(), commitAndNavigate: vi.fn(), FormulaEditor: FormulaEditorPanel, cancel: vi.fn(), suspend: vi.fn(), updateValue: vi.fn() };
+  const interaction = { commit: vi.fn(), commitAndNavigate: vi.fn(), FormulaEditor: FormulaEditorPanel, cancel: vi.fn(), leave: vi.fn(), updateValue: vi.fn() };
   const editingCell = { target: { sheetId: 'inputs', cell: { rowId: 'r1', columnId: 'c1' } }, draft, sessionId: 1 };
   const component = (value: string) => <SheetGridCellEditor anchor={anchor} editingCell={{ ...editingCell, draft: value }} cellKey="A1" sheetName="Inputs" interaction={interaction} />;
   const view = render(component(draft));
@@ -117,10 +117,11 @@ describe('portal cell editor', () => {
     expect(editor).toHaveFocus();
     expect(editor).toHaveValue('Draft');
     expect([editor.selectionStart, editor.selectionEnd]).toEqual([2, 4]);
-    for (const action of [interaction.commit, interaction.commitAndNavigate, interaction.cancel, interaction.suspend, interaction.updateValue]) expect(action).not.toHaveBeenCalled();
+    for (const action of [interaction.commit, interaction.commitAndNavigate, interaction.cancel, interaction.leave, interaction.updateValue]) expect(action).not.toHaveBeenCalled();
     fireEvent.keyDown(editor, { key });
     fireEvent.blur(editor);
     expect(interaction.commit).not.toHaveBeenCalled();
+    expect(interaction.leave).not.toHaveBeenCalled();
     if (key === 'Escape') {
       expect(interaction.cancel).toHaveBeenCalledOnce();
       expect(interaction.commitAndNavigate).not.toHaveBeenCalled();
@@ -130,47 +131,14 @@ describe('portal cell editor', () => {
     }
   });
 
-  it('commits the live value only once on ordinary external blur', () => {
+  it('discards the edit only once on ordinary external blur', () => {
     const { editor, interaction, editingCell } = setup();
     editor.value = 'Updated';
     act(() => editor.blur());
     fireEvent.blur(editor);
-    expect(interaction.commit).toHaveBeenCalledOnce();
-    expect(interaction.commit).toHaveBeenCalledWith({
-      ...editingCell, draft: 'Updated', selection: { start: 7, end: 7 }, scrollTop: 0,
-    });
-  });
-
-  it('suspends rather than commits when focus transfers to a marked target without a workspace role', () => {
-    const { editor, interaction, editingCell } = setup();
-    const destination = document.createElement('button');
-    destination.setAttribute('data-workspace-navigation', '');
-    document.body.append(destination);
-
-    fireEvent.blur(editor, { relatedTarget: destination });
-
-    expect(interaction.suspend).toHaveBeenCalledWith({
-      ...editingCell, selection: { start: 5, end: 5 }, scrollTop: 0,
-    });
+    expect(interaction.leave).toHaveBeenCalledOnce();
+    expect(interaction.leave).toHaveBeenCalledWith(expect.objectContaining({ sessionId: editingCell.sessionId }));
     expect(interaction.commit).not.toHaveBeenCalled();
-    destination.remove();
-  });
-
-  it('suspends the live selection and scroll position for restoration after navigation', () => {
-    const { editor, interaction, editingCell } = setup('first\nsecond\nthird');
-    editor.setSelectionRange(2, 9);
-    editor.scrollTop = 18;
-    const destination = document.createElement('button');
-    destination.setAttribute('role', 'cell');
-    destination.setAttribute('data-workspace-navigation', '');
-    document.body.append(destination);
-
-    fireEvent.blur(editor, { relatedTarget: destination });
-
-    expect(interaction.suspend).toHaveBeenCalledWith({
-      ...editingCell, selection: { start: 2, end: 9 }, scrollTop: 18,
-    });
-    destination.remove();
   });
 });
 

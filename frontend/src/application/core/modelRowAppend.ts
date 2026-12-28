@@ -1,3 +1,6 @@
+import type { FormulaCalculation } from '@calculation/formulaCalculation';
+import { sheetsInOrder } from '@workbook/read/queries';
+import { settleSorting } from './settleSorting';
 import type { RowId, SheetId, Workbook } from '@workbook/core/model';
 import { cellIdentityKey } from '@workbook/core/cellIdentity';
 import { instantiateModelFormula } from '@workbook/formula/modelTemplate';
@@ -44,4 +47,11 @@ export function appendModelEntry(workbook: Workbook, sheetId: SheetId, modelId: 
   }
   const nextSheet = { ...sheet, content: { ...sheet.content, rows: [...sheet.content.rows, rowId], cells } };
   return materializeAppendedModelRow({ ...workbook, documents: { ...workbook.documents, [sheetId]: nextSheet } }, sheetId, rowId);
+}
+
+export function appendAndSortModelEntry(workbook: Workbook, sheetId: SheetId, modelId: string, rowId: RowId, values: Readonly<Record<string, string>>, calculation: FormulaCalculation) {
+  const candidate = appendModelEntry(workbook, sheetId, modelId, rowId, values);
+  return sheetsInOrder(candidate).some((sheet) => sheet.sorting?.length)
+    ? settleSorting(candidate, calculation, { kind: 'structure' })
+    : { workbook: candidate, orders: [] };
 }

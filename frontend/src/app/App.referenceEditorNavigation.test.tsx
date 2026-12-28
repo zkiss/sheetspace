@@ -92,7 +92,7 @@ it('does not retain the offscreen source for a reduced-motion selection transiti
   expect(screen.queryByRole('article', { name: 'Sheet Outputs' })).not.toBeInTheDocument();
 });
 
-it('interrupts an F4 reference jump with Back and restores the source draft', async () => {
+it('interrupts an F4 reference jump with Back and reopens the saved formula', async () => {
   vi.useFakeTimers();
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })));
   const inputs = sheetDocument({ id: 'inputs', name: 'Inputs', position: { x: 4000, y: 3000 } });
@@ -114,10 +114,10 @@ it('interrupts an F4 reference jump with Back and restores the source draft', as
   act(() => { vi.advanceTimersByTime(2000); });
   expect(screen.getByRole('cell', { name: 'Outputs A1 cell' })).toHaveAttribute('data-active-cell', 'true');
   fireEvent.keyDown(screen.getByRole('cell', { name: 'Outputs A1 cell' }), { key: 'F2' });
-  expect(screen.getByRole('textbox', { name: 'Outputs A1 editor' })).toHaveValue('=@Inputs!B[2]+1');
+  expect(screen.getByRole('textbox', { name: 'Outputs A1 editor' })).toHaveValue('=@Inputs!B[2]');
 });
 
-it('follows a modifier-clicked editor reference and restores its suspended draft', () => {
+it('follows a modifier-clicked editor reference without saving or restoring the edit', () => {
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })));
   const inputs = sheetDocument({ id: 'inputs', name: 'Inputs', position: { x: 400, y: 20 } });
   const outputs = sheetDocument({ id: 'outputs', name: 'Outputs' });
@@ -144,7 +144,7 @@ it('follows a modifier-clicked editor reference and restores its suspended draft
   expect(screen.getByRole('cell', { name: 'Inputs B2 empty cell' })).toHaveFocus();
   fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   fireEvent.keyDown(screen.getByRole('cell', { name: 'Outputs A1 cell' }), { key: 'F2' });
-  expect(screen.getByRole('textbox', { name: 'Outputs A1 editor' })).toHaveValue('=@Inputs!B[2]+1');
+  expect(screen.getByRole('textbox', { name: 'Outputs A1 editor' })).toHaveValue('=@Inputs!B[2]');
 });
 
 it('clears the jump highlight when Back interrupts a modifier-click navigation', () => {
@@ -173,5 +173,5 @@ it('clears the jump highlight when Back interrupts a modifier-click navigation',
   const restored = screen.getByRole('cell', { name: 'Outputs A1 cell' });
   expect(restored).toHaveAttribute('data-active-cell', 'true');
   fireEvent.keyDown(restored, { key: 'F2' });
-  expect(screen.getByRole('textbox', { name: 'Outputs A1 editor' })).toHaveValue('=@Inputs!B[2]+1');
+  expect(screen.getByRole('textbox', { name: 'Outputs A1 editor' })).toHaveValue('=@Inputs!B[2]');
 });

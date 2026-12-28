@@ -169,7 +169,7 @@ describe('SheetGridCell', () => {
       draft: 'Draft',
     };
     const props = renderCell({ editingCell, isEditing: true });
-    const editor = screen.getByRole('textbox', { name: 'Inputs A1 editor' });
+    const editor = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Inputs A1 editor' });
     expect(editor).toHaveFocus();
     expect(screen.getByRole('cell')).not.toContainElement(editor);
     fireEvent.doubleClick(editor);
@@ -178,9 +178,7 @@ describe('SheetGridCell', () => {
     fireEvent.change(editor, { target: { value: 'Updated' } });
     expect(props.editorInteraction.updateValue).toHaveBeenCalledWith('Updated', editingCell);
 
-    fireEvent.blur(editor, { target: { value: 'Updated' } });
-    expect(props.editorInteraction.commit).toHaveBeenCalledWith(expect.objectContaining({ ...editingCell, draft: 'Updated' }));
-
+    editor.value = 'Updated';
     fireEvent.keyDown(editor, { key: 'Enter' });
     expect(props.editorInteraction.commitAndNavigate).toHaveBeenCalledWith(
       expect.objectContaining({ ...editingCell, draft: 'Updated', selection: { start: 7, end: 7 }, scrollTop: 0 }),

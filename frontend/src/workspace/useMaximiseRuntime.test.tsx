@@ -42,18 +42,31 @@ it('invalidates an extraction restore lease when a foreign zoom takes ownership'
   expect(await lease.completion).toBe('cancelled');
 });
 
-it('invalidates an extraction lease if the workspace is resized during restore', async () => {
-  vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1));
+it('retargets an owned extraction restore on workspace resize without cancelling its lease', async () => {
+  let callback: FrameRequestCallback = () => {};
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { callback = cb; return 1; });
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
-  const handoff = { freezeDisplayedViewport: () => displayed, commitFrozenViewport: vi.fn() };
+  const steps: string[] = [];
+  const handoff = {
+    freezeDisplayedViewport: () => displayed,
+    commitFrozenViewport: vi.fn(),
+    restoreViewport: vi.fn((_viewport: typeof displayed, _settled?: () => void, cancelled?: () => void) => {
+      const owner = steps.length + 1;
+      steps.push('start ' + owner);
+      return () => { steps.push('cancel ' + owner); cancelled?.(); };
+    }),
+  };
   const { result, rerender } = renderHook(({ dimensions }) => useMaximiseRuntime(handoff, dimensions, false, () => true), { initialProps: { dimensions: size } });
   act(() => result.current.enter('source', saved));
   let lease!: ReturnType<typeof result.current.ownedCanvasRestore>;
   act(() => { lease = result.current.ownedCanvasRestore(); });
-  rerender({ dimensions: { width: 900, height: 700 } });
-  expect(lease.owned()).toBe(false);
-  act(() => result.current.cancel());
-  expect(await lease.completion).toBe('cancelled');
+  const resized = { width: 900, height: 700 };
+  rerender({ dimensions: resized });
+  expect(steps).toEqual(['start 1', 'start 2', 'cancel 1']);
+  expect(lease.owned()).toBe(true);
+  act(() => callback(performance.now() + 1000));
+  expect(await lease.completion).toBe('settled');
+  expect(handoff.commitFrozenViewport).toHaveBeenCalledWith(restoredViewport(saved, resized));
 });
 
 it('adopts without activating and rejects stale claims after a successor takes presentation ownership', () => {
@@ -448,4 +461,46 @@ it('replaces an active sheet and cancels its pending operation', async () => {
   expect(await first).toBe('cancelled');
   expect(result.current.state.sheetId).toBe('second');
   expect(handoff.freezeDisplayedViewport).toHaveBeenCalledTimes(2);
+});
+
+it('rejects pinch admission outside a zoomable presentation and retires a previous gesture when wheel zoom begins', () => {
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  const handoff = { freezeDisplayedViewport: () => displayed, commitFrozenViewport: vi.fn() };
+  const { result } = renderHook(() => useMaximiseRuntime(handoff, size, false, () => true));
+  expect(result.current.startZoomGesture()).toBeUndefined();
+  act(() => result.current.enter('source', saved));
+  let pinch!: NonNullable<ReturnType<typeof result.current.startZoomGesture>>;
+  act(() => { pinch = result.current.startZoomGesture()!; pinch(1.5); pinch(2); });
+  expect(result.current.state.zoom).toBe(3);
+  act(() => { result.current.zoom(.5); pinch(2); });
+  expect(result.current.state.zoom).toBe(1.5);
+  act(() => { result.current.toggle(); });
+  expect(result.current.startZoomGesture()).toBeUndefined();
+  act(() => pinch(2));
+  expect(result.current.state.zoom).toBe(1.5);
+});
+
+it('owns immediate canvas extraction settlement without moving the viewport', async () => {
+  const handoff = { freezeDisplayedViewport: vi.fn(() => displayed), commitFrozenViewport: vi.fn() };
+  const { result } = renderHook(() => useMaximiseRuntime(handoff, size, true, () => true));
+  const lease = result.current.ownedCanvasRestore();
+  expect(await lease.completion).toBe('settled');
+  expect(lease.owned()).toBe(true);
+  lease.cancel();
+  expect(lease.owned()).toBe(false);
+  expect(handoff.freezeDisplayedViewport).not.toHaveBeenCalled();
+  expect(handoff.commitFrozenViewport).not.toHaveBeenCalled();
+});
+
+it('declines extraction settlement if the viewport handoff synchronously admits another presentation', async () => {
+  const handoff = { freezeDisplayedViewport: () => displayed, commitFrozenViewport: vi.fn() };
+  const { result } = renderHook(() => useMaximiseRuntime(handoff, size, true, () => true));
+  act(() => result.current.enter('source', saved));
+  handoff.commitFrozenViewport.mockImplementationOnce(() => result.current.enter('successor', saved));
+  let lease!: ReturnType<typeof result.current.ownedCanvasRestore>;
+  act(() => { lease = result.current.ownedCanvasRestore(); });
+  expect(await lease.completion).toBe('cancelled');
+  act(() => lease.cancel());
+  expect(result.current.state.sheetId).toBe('successor');
 });

@@ -43,7 +43,7 @@ export type SheetGridCellEditorInteraction = {
   FormulaEditor: ComponentType<CellFormulaEditorProps>;
   cancel: (session?: CellEditSession) => void;
   commit: (session?: CellEditSession, restoreFocus?: boolean) => CellWriteResult | void;
-  suspend?: (session: CellEditSession) => void;
+  leave?: (session: CellEditSession) => void;
   commitAndNavigate: (session: CellEditSession, request: Pick<CellNavigationRequest, 'key' | 'shift'>) => CellWriteResult | void;
   updateValue: (value: string, session?: CellEditSession) => void;
   updateView?: (selection: { start: number; end: number }, scrollTop: number, session?: CellEditSession) => void;
@@ -69,13 +69,12 @@ export function SheetGridCellEditor({ anchor, cellKey, editingCell, interaction,
     const previous = editorRef.current;
     editorRef.current = editor;
     if (editor || !previous || hasFinishedEditing.current) return;
-    // Removing the editor need not emit blur. Capture the draft now, but let
-    // React Strict Mode reattach the ref before treating the editor as closed.
+    // Removing the editor need not emit blur. Let React Strict Mode reattach
+    // the ref before treating its removal as a close.
     const { editingCell: session, interaction: latestInteraction } = latest.current;
-    const snapshot = { ...session, draft: previous.value,
-      selection: { start: previous.selectionStart, end: previous.selectionEnd }, scrollTop: previous.scrollTop };
+    const closingSession = { ...session, draft: previous.value };
     queueMicrotask(() => {
-      if (!editorRef.current && !hasFinishedEditing.current) latestInteraction.suspend?.(snapshot);
+      if (!editorRef.current && !hasFinishedEditing.current) latestInteraction.leave?.(closingSession);
     });
   }, []);
   const anchorElement = anchor.current;
@@ -154,7 +153,7 @@ export function SheetGridCellEditor({ anchor, cellKey, editingCell, interaction,
     onReferenceModifierHover={interaction.formulaContext?.onReferenceModifierHover}
     onReferenceNavigate={interaction.formulaContext?.onReferenceNavigate ? (reference) => {
       hasFinishedEditing.current = true;
-      interaction.suspend?.(currentSession());
+      interaction.leave?.(currentSession());
       interaction.formulaContext?.onReferenceNavigate?.(reference);
     } : undefined}
     onToggleMode={() => setMode((current) => current === 'light' ? 'heavy' : 'light')}
@@ -163,22 +162,12 @@ export function SheetGridCellEditor({ anchor, cellKey, editingCell, interaction,
     onApply={() => { const result = interaction.commit(currentSession(), true); hasFinishedEditing.current = !result || result.ok; }}
     onCancel={() => { hasFinishedEditing.current = true; interaction.cancel(currentSession()); }}
     onCommitAndNavigate={(request) => { const result = interaction.commitAndNavigate(currentSession(), request); hasFinishedEditing.current = !result || result.ok; }}
-    onFocusLeave={(_, destination) => {
+    onFocusLeave={() => {
       if (hasFinishedEditing.current) return;
-      if (isWorkspaceTransfer(destination)) {
-        hasFinishedEditing.current = true;
-        interaction.suspend?.(currentSession());
-      } else {
-        const result = interaction.commit(currentSession());
-        hasFinishedEditing.current = !result || result.ok;
-      }
+      hasFinishedEditing.current = true;
+      interaction.leave?.(currentSession());
     }}
   />, document.body);
-}
-
-function isWorkspaceTransfer(destination: EventTarget | null) {
-  if (!(destination instanceof Element)) return false;
-  return Boolean(destination.closest('[data-workspace-navigation]'));
 }
 
 function placeEditor(panel: HTMLElement, editor: HTMLTextAreaElement, rect: DOMRect, mode: 'light' | 'heavy') {

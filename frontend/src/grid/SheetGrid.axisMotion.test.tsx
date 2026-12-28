@@ -94,6 +94,48 @@ describe('live identity-based grid travel', () => {
     expect(animation.effects.length).toBeGreaterThan(first.length + second.length);
   });
 
+  it('does not jump when a move is reversed before its first animation frame', () => {
+    const { sheet, move, body } = setup();
+    const [a, b, c] = sheet.rows;
+    move([b, a, c], sheet.columns, { axisShift: { axis: 'row', ids: [a] } });
+    const first = [...animation.effects];
+    first.forEach((effect) => Object.assign(effect, { pending: true, effect: { getComputedTiming: () => ({ progress: 0 }) } }));
+    move(sheet.rows);
+    expect(animation.effects).toHaveLength(first.length);
+    expect(first.every(({ cancel }) => cancel.mock.calls.length > 0)).toBe(true);
+    expect(body.querySelector('[data-axis-motion-front]')).toBeNull();
+    expect(screen.getAllByRole('rowheader')[0].closest('[data-motion-row]')).toHaveAttribute('data-motion-row', a);
+  });
+
+  it('restarts from eased displayed positions and carries unfinished rows through a column move', () => {
+    const { sheet, move, body } = setup();
+    const [a, b, c] = sheet.rows;
+    const [x, y, z] = sheet.columns;
+    const rowShift = { axis: 'row' as const, ids: [a] };
+    move([b, a, c], sheet.columns, { axisShift: rowShift });
+    const first = [...animation.effects];
+    first.forEach((effect) => Object.assign(effect, { effect: { getComputedTiming: () => ({ progress: 0.5 }) } }));
+    move([b, a, c], [y, x, z], { axisShift: { axis: 'column', ids: [x] } });
+    const second = animation.effects.slice(first.length);
+    const delta = (effects: typeof second, axis: 'motionRow' | 'motionColumn', id: string) =>
+      parseFloat(String(effects.find(({ element }) => (element as HTMLElement).dataset[axis] === id)!.frames[0].transform).slice(11));
+    expect(delta(second, 'motionRow', a)).toBeCloseTo(-13.2);
+    expect(delta(second, 'motionRow', b)).toBeCloseTo(13.2);
+    expect(delta(second, 'motionColumn', x)).toBeCloseTo(-76);
+    expect(body.querySelector(`[data-motion-row="${a}"][data-axis-motion-front]`)).not.toBeNull();
+    expect(body.querySelector(`[data-motion-column="${x}"][data-axis-motion-front]`)).not.toBeNull();
+    second.forEach((effect) => Object.assign(effect, { effect: { getComputedTiming: () => ({ progress: 0.5 }) } }));
+    move(sheet.rows, [y, x, z], { axisShift: { axis: 'row', ids: [b] } });
+    const third = animation.effects.slice(first.length + second.length);
+    expect(delta(third, 'motionRow', a)).toBeCloseTo(19.8);
+    expect(delta(third, 'motionRow', b)).toBeCloseTo(-19.8);
+    expect(delta(third, 'motionColumn', x)).toBeCloseTo(-38);
+    expect(body.querySelector(`[data-motion-row="${a}"][data-axis-motion-front]`)).toBeNull();
+    expect(body.querySelector(`[data-motion-row="${b}"][data-axis-motion-front]`)).not.toBeNull();
+    act(() => third.forEach((effect) => effect.onfinish?.()));
+    expect(body.querySelector('[data-axis-motion-front]')).toBeNull();
+  });
+
   it.each(['scroll', 'viewport', 'size', 'owner', 'sheet', 'disabled', 'unmount', 'reduced'] as const)('cancels travel on %s without changing committed data', (reason) => {
     const { sheet, move, update, body, geometry, unmount } = setup();
     move([...sheet.rows].reverse(), [...sheet.columns].reverse());

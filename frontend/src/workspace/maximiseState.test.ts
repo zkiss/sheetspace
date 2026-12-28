@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canvasPresentation, restoredViewport } from './maximiseGeometry';
+import { presentationMotion } from './presentationMotion';
 import { cancelMaximise, completeMaximise, enterMaximise, initialMaximiseState, MAXIMISE_TRANSITION_MS, resizeMaximise, sampleMaximise, toggleMaximise, unavailableMaximiseSheet, zoomMaximise } from './maximiseState';
 
 const frame = { position: { x: 100, y: -50 }, size: { width: 400, height: 300 }, visualScale: 2 };
@@ -59,6 +60,42 @@ describe('maximise transition ownership', () => {
     expect(sampleMaximise(retargeted, 600 + MAXIMISE_TRANSITION_MS)).toEqual(canvasPresentation(frame, restoredViewport(frame, size)));
   });
 
+  it('continues position, speed and acceleration when steering a resize', () => {
+    const entering = enter();
+    const now = 120;
+    const incoming = entering.motion!.sample(now);
+    const resized = resizeMaximise(entering, { width: 800, height: 600 }, now);
+    const first = resized.motion!.sample(now);
+    expect(first).toEqual(incoming);
+    const settled = resized.motion!.sample(now + MAXIMISE_TRANSITION_MS);
+    expect(settled.presentation.frame.width).toBe(800);
+    expect(settled.velocity.frame.width).toBe(0);
+    expect(settled.acceleration.frame.width).toBe(0);
+  });
+
+  it('keeps reversed geometry physically valid when incoming momentum crosses a presentation boundary', () => {
+    const source = canvasPresentation(frame, viewport);
+    const velocity = {
+      frame: { left: 0, top: 0, width: -20, height: 0 },
+      body: { left: 0, top: 0, width: -20, height: 0 },
+      tableScale: -.1, chrome: .1,
+    };
+    const acceleration = {
+      frame: { left: 0, top: 0, width: 0, height: 0 },
+      body: { left: 0, top: 0, width: 0, height: 0 },
+      tableScale: 0, chrome: 0,
+    };
+    const motion = presentationMotion(source, source, 0, 475, { presentation: source, velocity, acceleration });
+    const bounded = motion.sample(100);
+    expect(bounded.presentation.frame.width).toBe(0);
+    expect(bounded.presentation.body.width).toBe(0);
+    expect(bounded.presentation.tableScale).toBe(.01);
+    expect(bounded.presentation.chrome).toBe(1);
+    expect(bounded.velocity.frame.width).toBe(0);
+    expect(bounded.velocity.tableScale).toBe(0);
+    expect(motion.sample(475).presentation).toEqual(source);
+  });
+
   it('cancels and invalidates pending callbacks when the sheet disappears', () => {
     const state = enter();
     expect(unavailableMaximiseSheet(state, 'other')).toBe(state);
@@ -71,6 +108,7 @@ describe('maximise transition ownership', () => {
 
   it('rejects invalid sizes and repeated entry and settles reduced motion immediately', () => {
     const initial = initialMaximiseState();
+    expect(toggleMaximise(initial, 0)).toBe(initial);
     expect(enterMaximise(initial, 'a', frame, { width: 0, height: 1 }, source, 0)).toBe(initial);
     const stable = enterMaximise(initial, 'a', frame, size, source, 0, true);
     expect(stable.mode).toBe('maximised');

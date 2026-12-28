@@ -3,11 +3,6 @@ package com.sheetspace
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import org.graalvm.polyglot.Context
-import org.graalvm.polyglot.Engine
-import org.graalvm.polyglot.HostAccess
-import org.graalvm.polyglot.Source
-import org.graalvm.polyglot.io.IOAccess
 
 interface FunctionAdmission {
     fun set(workbook: WorkbookState, declaration: CustomFunction, previousName: String?): List<CustomFunction>?
@@ -18,16 +13,8 @@ interface FunctionAdmission {
 private data class FunctionAdmissionResult(val functions: List<CustomFunction>? = null, val error: String? = null)
 
 internal object SharedFunctionAdmission : FunctionAdmission {
-    private val engine = Engine.newBuilder().option("engine.WarnInterpreterOnly", "false").build()
-    private val source = Source.newBuilder("js", requireNotNull(javaClass.getResource("/calculation/record-admission.js")).readText(), "record-admission.js").build()
-
     private fun execute(workbook: WorkbookState, method: String, vararg args: Any?): String =
-        Context.newBuilder("js").engine(engine).allowHostAccess(HostAccess.NONE).allowHostClassLookup { false }.allowIO(IOAccess.NONE).build().use { context ->
-            context.eval(source)
-            context.getBindings("js").getMember("RecordAdmission").getMember(method).execute(
-                Json.encodeToString(WorkbookReadTransportAdapter.bundle(workbook)), *args,
-            ).asString()
-        }
+        SharedCalculationRuntime.executeString(workbook, method, *args)
 
     override fun set(workbook: WorkbookState, declaration: CustomFunction, previousName: String?): List<CustomFunction>? =
         Json.decodeFromString<FunctionAdmissionResult>(execute(workbook, "admitFunction", Json.encodeToString(declaration), previousName)).functions

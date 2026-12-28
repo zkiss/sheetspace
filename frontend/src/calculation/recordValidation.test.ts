@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import type { ModelColumnType, Workbook } from '@workbook/core/model';
 import { prepareUserFormula } from '@workbook/formula/formulaPreparation';
@@ -6,6 +6,7 @@ import { cellIdentityKey } from '@workbook/core/cellIdentity';
 import { calculationProjection } from '@workbook/read/calculationProjection';
 import { FormulaEvaluator } from './formulaEvaluator';
 import { validRecordValue, validRecordValues } from './recordValidation';
+import * as dependencies from './formulaDependencies';
 
 function records(type: ModelColumnType = 'int'): Workbook {
   const sheet = sheetDocument({ id: 'records', name: 'Records', rowCount: 3, columnCount: 2,
@@ -171,4 +172,21 @@ it('admits only matching temporal kinds including formula references', () => {
   expect(validRecordValue(workbook, 'records', prepareUserFormula('=@Value[1]', workbook, 'records'), 'datetime')).toBe(false);
   expect(validRecordValue(workbook, 'records', '@datetime:2026-02-28 12:00:01.123456789', 'datetime')).toBe(true);
   for (const raw of ['@date:2026-02-30', '"2026-02-28"', '@datetime:2026-02-28 12:00', '4']) expect(valid(raw, 'date', workbook)).toBe(false);
+});
+
+it('does not build a dependency graph for literals and shares one graph for submitted formulas', () => {
+  const workbook = records();
+  const sheet = workbook.documents.records;
+  sheet.modelColumnBindings = { ...sheet.modelColumnBindings, other: sheet.content.columns[1] };
+  workbook.dataModels = { model: { ...workbook.dataModels!.model, columns: [
+    ...workbook.dataModels!.model.columns, { id: 'other', name: 'Other', kind: 'manual', type: 'int' },
+  ] } };
+  const graph = vi.spyOn(dependencies, 'buildFormulaDependencyGraph');
+  try {
+    expect(validRecordValues(workbook, sheet.id, { value: '1', other: '2' })).toBe(true);
+    expect(graph).not.toHaveBeenCalled();
+    const reference = prepareUserFormula('=@Value[1]', workbook, sheet.id);
+    expect(validRecordValues(workbook, sheet.id, { value: reference, other: reference })).toBe(true);
+    expect(graph).toHaveBeenCalledOnce();
+  } finally { graph.mockRestore(); }
 });

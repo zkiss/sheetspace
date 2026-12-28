@@ -53,6 +53,17 @@ describe('axis motion planning', () => {
     expect(planAxisMotion(before, after, 200000, 100)).toEqual([]);
   });
 
+  it('replans from displayed offsets, preserving a moving identity outside both logical endpoints', () => {
+    const sizes = { A: 10, B: 10, C: 10, D: 10 };
+    const before = snapshot(['B', 'C', 'D', 'A'], sizes);
+    const after = snapshot(['C', 'B', 'D', 'A'], sizes);
+    const offsets = new Map([['A', -25], ['B', 5]]);
+    expect(planAxisMotion(before, after, 0, 10, offsets).map(({ id, delta }) => [id, delta])).toEqual([
+      ['C', 10], ['B', -5], ['A', -25],
+    ]);
+    expect(planAxisMotion(before, before, 0, 10, offsets).find(({ id }) => id === 'A')?.delta).toBe(-25);
+  });
+
   it('rejects insertion, duplicate identities and changes to creating-slot topology', () => {
     const before = snapshot(['A', 'B'], { A: 10, B: 20 });
     expect(planAxisMotion(before, before.slice(1), 0, 100)).toEqual([]);

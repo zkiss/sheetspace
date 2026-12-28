@@ -124,7 +124,7 @@ export function ModelEntryRow({ model, session, commands, style, columnWidths, e
           ...editorInteraction,
           updateValue: (raw) => { commands.change(column.id, raw); setEditing((current) => current && { ...current, session: { ...current.session, draft: raw } }); },
           updateView: undefined,
-          suspend: (current) => finishEditing(column.id, current.draft, false),
+           leave: (current) => finishEditing(column.id, current.draft, false),
           cancel: () => finishEditing(column.id, editing.initial, true),
           commit: (current, restore) => finishEditing(column.id, current?.draft ?? field?.raw ?? '', Boolean(restore)),
           commitAndNavigate: (current, request) => {

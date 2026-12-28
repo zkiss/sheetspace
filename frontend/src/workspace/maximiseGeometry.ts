@@ -36,11 +36,3 @@ export function restoredViewport(frame: SavedFrame, size: SheetFrameSize): Works
     scale,
   };
 }
-
-export function interpolatePresentation(from: SheetPresentation, to: SheetPresentation, progress: number): SheetPresentation {
-  const p = Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
-  const t = p * p * (3 - 2 * p);
-  const mix = (a: number, b: number) => a + (b - a) * t;
-  const bounds = (a: Bounds, b: Bounds): Bounds => ({ left: mix(a.left, b.left), top: mix(a.top, b.top), width: mix(a.width, b.width), height: mix(a.height, b.height) });
-  return { frame: bounds(from.frame, to.frame), body: bounds(from.body, to.body), tableScale: mix(from.tableScale, to.tableScale), chrome: mix(from.chrome, to.chrome) };
-}

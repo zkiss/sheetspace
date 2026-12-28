@@ -10,7 +10,7 @@ vi.mock('@application/react/useWorkbookController', async (importOriginal) => {
 });
 
 it.each([
-  ['pending-model-transition', 'data model change'],
+  ['pending-model-transition', 'pending workbook change'],
   ['pending-axis-creation', 'row or column creation'],
   ['pending-sheet-creation', 'sheet creation'],
   ['blocked-persistence-prerequisite', 'earlier failed saves'],

@@ -1,14 +1,13 @@
 import { Fragment } from 'react';
 import { NUMBER_FORMAT_PRECISION_LIMITS } from '@workbook/core/numberFormat';
-import type { CellAppearance, FormatWrite, NumberFormat } from '@workbook/core/model';
+import type { FormatWrite } from '@workbook/core/model';
 import type { FormattingSelection } from '@workbook/read/formattingSelection';
-import { materializeFormattingWrites } from '@workbook/read/formattingWrites';
 import { colourControlReadout } from './colourControlReadout';
 import type { AppearancePropertyControlState } from './appearanceControlState';
 import { FormatIcon } from './FormatIcon';
 import { ColourPicker } from './ColourPicker';
 import type { FormattingSelectionProjection } from './useFormattingSelection';
-import { formattingActionWrites, numberFormatWithPrecision, type FormattingAction } from './formattingActions';
+import { FORMAT_RESET_LABELS, formattingActionWrites, formattingResetUnavailable, type FormattingAction } from './formattingActions';
 import {
   appearanceControlState,
   emptyAppearanceControlState,
@@ -26,14 +25,12 @@ export function NumberFormatControls({
   onWrite,
   projection,
   selection,
-  idPrefix = '',
 }: {
   disabled?: boolean;
   onWrite: (writes: readonly FormatWrite[]) => void;
   /** Workspace owns and supplies the current shared formatting projection. */
   projection: FormattingSelectionProjection;
   selection: FormattingSelection | null;
-  idPrefix?: string;
 }) {
   const current = projection;
   const state = current.summary ? formatControlState(current.summary) : { format: null, hasLocalOverrides: false };
@@ -43,11 +40,8 @@ export function NumberFormatControls({
   // Modal sheet dialogs retire palette drafts/listeners without restoring
   // background focus. Reuse the pickers' disabled cancellation path.
   const disabled = interactionDisabled || selectionDisabled;
-  const write = (format: NumberFormat | null) => onWrite(current.descriptor.valid
-    ? materializeFormattingWrites(current.descriptor, 'numberFormat', format) : []);
-  const writeAppearance = <Property extends keyof CellAppearance,>(property: Property, value: NonNullable<CellAppearance[Property]> | null) =>
-    onWrite(current.descriptor.valid ? materializeFormattingWrites(current.descriptor, property, value) : []);
-  const act = (action: FormattingAction) => onWrite(formattingActionWrites(current, action));
+  const act = (action: FormattingAction) => { const writes = formattingActionWrites(current, action); if (writes.length) onWrite(writes); };
+  const resetDisabled = (property: keyof typeof FORMAT_RESET_LABELS) => disabled || Boolean(formattingResetUnavailable(current.descriptor.valid, current.summary?.[property].hasLocalOverrides));
   const selectedKind = state.format?.kind ?? 'mixed';
   const precision = state.format?.kind === 'general' || !state.format ? '' : String(state.format.precision);
   return (
@@ -66,39 +60,38 @@ export function NumberFormatControls({
             type="number"
             value={precision}
             onChange={(event) => {
-              const next = numberFormatWithPrecision(state.format, event.target.valueAsNumber);
-              if (next) write(next);
+              act({ type: 'precision', value: event.target.valueAsNumber });
             }}
           />
         </label>
-        <button aria-label="Inherit number format" disabled={disabled || !state.hasLocalOverrides} onClick={() => write(null)} title="Inherit number format" type="button"><FormatIcon kind="reset" /></button>
+        <button aria-label={FORMAT_RESET_LABELS.numberFormat} disabled={resetDisabled('numberFormat')} onClick={() => act({ type: 'reset', property: 'numberFormat' })} title={FORMAT_RESET_LABELS.numberFormat} type="button"><FormatIcon kind="reset" /></button>
       </div>
       <div className="format-control-group" role="group" aria-label="Bold formatting">
-        <button type="button" aria-label={appearanceStateLabel('Bold', appearance.fontWeight)} aria-describedby={`${idPrefix}bold-state`} aria-pressed={appearance.fontWeight.value === 'bold'} data-local-override-state={appearance.fontWeight.localOverrideState} data-mixed={appearance.fontWeight.value === null || appearance.fontWeight.localOverrideState === 'mixed' || undefined} disabled={disabled} onClick={() => act({ type: 'bold' })}>B</button>
-        <output id={`${idPrefix}bold-state`}>{appearanceStateLabel('Bold', appearance.fontWeight)}</output>
-        <button aria-label="Inherit bold setting" disabled={disabled || !appearance.fontWeight.hasLocalOverrides} onClick={() => writeAppearance('fontWeight', null)} title="Inherit bold setting" type="button"><FormatIcon kind="reset" /></button>
+        <button type="button" aria-label={appearanceStateLabel('Bold', appearance.fontWeight)} aria-describedby="bold-state" aria-pressed={appearance.fontWeight.value === 'bold'} data-local-override-state={appearance.fontWeight.localOverrideState} data-mixed={appearance.fontWeight.value === null || appearance.fontWeight.localOverrideState === 'mixed' || undefined} disabled={disabled} onClick={() => act({ type: 'bold' })}>B</button>
+        <output id="bold-state">{appearanceStateLabel('Bold', appearance.fontWeight)}</output>
+        <button aria-label={FORMAT_RESET_LABELS.fontWeight} disabled={resetDisabled('fontWeight')} onClick={() => act({ type: 'reset', property: 'fontWeight' })} title={FORMAT_RESET_LABELS.fontWeight} type="button"><FormatIcon kind="reset" /></button>
       </div>
-      <div className="format-control-group" role="group" aria-describedby={`${idPrefix}horizontal-alignment-state`} aria-label="Horizontal alignment" data-local-override-state={appearance.horizontalAlignment.localOverrideState} data-mixed={appearance.horizontalAlignment.value === null || appearance.horizontalAlignment.localOverrideState === 'mixed' || undefined}>
+      <div className="format-control-group" role="group" aria-describedby="horizontal-alignment-state" aria-label="Horizontal alignment" data-local-override-state={appearance.horizontalAlignment.localOverrideState} data-mixed={appearance.horizontalAlignment.value === null || appearance.horizontalAlignment.localOverrideState === 'mixed' || undefined}>
         <button aria-label="Align left" aria-pressed={appearance.horizontalAlignment.value === 'left'} disabled={disabled} onClick={() => act({ type: 'alignment', value: 'left' })} title="Align left" type="button"><FormatIcon kind="align-left" /></button>
         <button aria-label="Align center" aria-pressed={appearance.horizontalAlignment.value === 'center'} disabled={disabled} onClick={() => act({ type: 'alignment', value: 'center' })} title="Align center" type="button"><FormatIcon kind="align-center" /></button>
         <button aria-label="Align right" aria-pressed={appearance.horizontalAlignment.value === 'right'} disabled={disabled} onClick={() => act({ type: 'alignment', value: 'right' })} title="Align right" type="button"><FormatIcon kind="align-right" /></button>
         <button aria-label="Automatic alignment" aria-pressed={appearance.horizontalAlignment.value === 'general'} disabled={disabled} onClick={() => act({ type: 'alignment', value: 'general' })} title="Automatic alignment" type="button">A</button>
-        <output id={`${idPrefix}horizontal-alignment-state`}>{appearanceStateLabel('Horizontal alignment', appearance.horizontalAlignment)}</output>
-        <button aria-label="Inherit horizontal alignment" disabled={disabled || !appearance.horizontalAlignment.hasLocalOverrides} onClick={() => writeAppearance('horizontalAlignment', null)} title="Inherit horizontal alignment" type="button"><FormatIcon kind="reset" /></button>
+        <output id="horizontal-alignment-state">{appearanceStateLabel('Horizontal alignment', appearance.horizontalAlignment)}</output>
+        <button aria-label={FORMAT_RESET_LABELS.horizontalAlignment} disabled={resetDisabled('horizontalAlignment')} onClick={() => act({ type: 'reset', property: 'horizontalAlignment' })} title={FORMAT_RESET_LABELS.horizontalAlignment} type="button"><FormatIcon kind="reset" /></button>
       </div>
       <div className="format-control-group" role="group" aria-label="Colours">
         {(['textColor', 'fillColor'] as const).map((property) => {
           const label = property === 'textColor' ? 'Text colour' : 'Fill colour';
-          const descriptionId = `${idPrefix}${property === 'textColor' ? 'text-colour-state' : 'fill-colour-state'}`;
+          const descriptionId = property === 'textColor' ? 'text-colour-state' : 'fill-colour-state';
           const colourState = appearance[property];
           const readout = colourControlReadout(colourState, selection?.mode ?? 'cells', property === 'textColor' ? '#1f2933' : '#ffffff');
           return <Fragment key={property}>
             <ColourPicker ariaLabel={label} purpose={property === 'textColor' ? 'text' : 'fill'} descriptionId={descriptionId} colour={readout.colour}
               status={readout.status} localOverrideState={colourState.localOverrideState}
               customColours={customColours} defaultOptionLabel="No colour" disabled={disabled}
-              onApply={(colour) => writeAppearance(property, colour)}
-              onApplyInherited={() => writeAppearance(property, null)}
-              onApplyDefault={() => property === 'textColor' ? writeAppearance(property, 'automatic') : writeAppearance(property, 'none')} />
+              onApply={(colour) => act({ type: 'colour', property, value: colour })}
+              onReset={() => act({ type: 'reset', property })}
+              onApplyDefault={() => act({ type: 'colour', property, value: 'default' })} />
             <output id={descriptionId}>{appearanceStateLabel(label, colourState, readout.scopeDescription)}</output>
           </Fragment>;
         })}

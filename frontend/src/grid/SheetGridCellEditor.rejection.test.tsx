@@ -162,10 +162,10 @@ it('keeps picker keyboard actions from committing a datetime draft', () => {
   expect(updateCellContent).toHaveBeenCalledWith('inputs', 'A1', '2024-02-29 13:30');
 });
 
-it('survives Strict Mode ref replay and suspends the live draft on real removal', async () => {
+it('survives Strict Mode ref replay and discards the edit on real removal', async () => {
   const sheet = sheetDocument({ id: 'inputs', name: 'Inputs', cells: { A1: 'saved' } });
   const workbook = workbookWithSheets([sheet]);
-  const suspend = vi.fn();
+  const discard = vi.fn();
   const commands = { updateCellContent: vi.fn(), writeCells: vi.fn() };
   function Harness() {
     const anchor = useRef<HTMLButtonElement>(null);
@@ -176,7 +176,7 @@ it('survives Strict Mode ref replay and suspends the live draft on real removal'
       {visible && editing.editingCell && <SheetGridCellEditor anchor={anchor} cellKey="A1" sheetName="Inputs" editingCell={editing.editingCell} interaction={{
         FormulaEditor: FormulaEditorPanel, cancel: editing.cancelActiveEdit, commit: editing.commitActiveEdit,
         commitAndNavigate: editing.commitEditAndNavigate, updateValue: editing.updateEditingCellValue,
-        suspend: (session) => { suspend(session); editing.suspendActiveEdit(session); },
+        leave: (session) => { discard(session); editing.discardActiveEdit(session); },
       }} />}</>;
   }
   render(<StrictMode><Harness /></StrictMode>);
@@ -184,19 +184,11 @@ it('survives Strict Mode ref replay and suspends the live draft on real removal'
   await act(async () => { await Promise.resolve(); });
   const editor = screen.getByRole('textbox');
   expect(editor).toHaveFocus();
-  expect(suspend).not.toHaveBeenCalled();
+  expect(discard).not.toHaveBeenCalled();
   fireEvent.change(editor, { target: { value: 'unsaved draft' } });
-  (editor as HTMLTextAreaElement).setSelectionRange(2, 6);
   fireEvent.click(screen.getByText('Remove editor'));
   await act(async () => { await Promise.resolve(); });
-  expect(suspend).toHaveBeenCalledOnce();
-  expect(suspend.mock.calls[0][0]).toMatchObject({ draft: 'unsaved draft', selection: { start: 2, end: 6 } });
-  fireEvent.click(screen.getByText('Edit'));
-  expect(screen.getByRole('textbox')).toHaveValue('unsaved draft');
-  expect(screen.getByRole('textbox')).toHaveFocus();
-  expect(screen.getByRole('textbox')).toHaveProperty('selectionStart', 2);
-  expect(screen.getByRole('textbox')).toHaveProperty('selectionEnd', 6);
-  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+  expect(discard).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByText('Edit'));
   expect(screen.getByRole('textbox')).toHaveValue('saved');
   expect(commands.updateCellContent).not.toHaveBeenCalled();

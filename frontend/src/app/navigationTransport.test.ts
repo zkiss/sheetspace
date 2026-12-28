@@ -241,3 +241,35 @@ it('disposes a canvas motion that cancels before its handle is returned', () => 
   expect(dispose).toHaveBeenCalledOnce();
   expect(transport.activeDestination()).toBeUndefined();
 });
+
+it('retires a presentation claim whose callback admits a successor before returning', () => {
+  const { transport, runtime, callbacks } = setup('maximised');
+  const retire = vi.fn();
+  const successor = { onSettled: vi.fn(), onFailure: vi.fn() };
+  const original = runtime.claimPresentation;
+  runtime.claimPresentation = () => {
+    runtime.claimPresentation = original;
+    transport.restore('source', viewport, successor);
+    return retire;
+  };
+  transport.target('obsolete', rect, {}, callbacks);
+  expect(retire).toHaveBeenCalledOnce();
+  expect(callbacks.onSettled).not.toHaveBeenCalled();
+  expect(callbacks.onFailure).not.toHaveBeenCalled();
+  expect(transport.activeDestination()).toBe('source');
+});
+
+it('cancels the staged run when a new destination is synchronously admitted during restoration', async () => {
+  const { transport, runtime, controller, callbacks } = setup('maximised');
+  const successor = { onSettled: vi.fn(), onFailure: vi.fn() };
+  runtime.ensureCanvas.mockImplementationOnce(async () => {
+    transport.restore('source', viewport, successor);
+    return 'settled';
+  });
+  transport.target('obsolete', rect, {}, callbacks);
+  await flush();
+  expect(controller.navigateToTarget).not.toHaveBeenCalled();
+  expect(callbacks.onSettled).not.toHaveBeenCalled();
+  expect(callbacks.onFailure).not.toHaveBeenCalled();
+  expect(successor.onSettled).toHaveBeenCalledOnce();
+});

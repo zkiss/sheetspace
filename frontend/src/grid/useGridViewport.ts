@@ -1,9 +1,14 @@
-import { useCallback, useEffect, useState, type RefObject } from 'react';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { useCallback, useEffect, useMemo, useState, type RefObject } from 'react';
+import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 import { GRID_COLUMN_HEADER_HEIGHT, GRID_ROW_HEADER_WIDTH } from './gridGeometry';
 import { isNativeEditorTarget } from './gridScrollInput';
 import type { GridAxisMetrics } from './gridAxisMetrics';
 import type { SheetGridProps } from './SheetGridProps';
+import { projectVirtualWindow } from './sheetGridProjection';
+
+export function useVirtualAxisWindow(items: readonly VirtualItem[], metrics: GridAxisMetrics, paddingStart: number) {
+  return useMemo(() => projectVirtualWindow(items, metrics, paddingStart), [items, metrics, paddingStart]);
+}
 
 export function useGridViewport({ scrollContainerRef, onScrollContainerAvailable, onReferenceViewport, onUserViewportMovement, sheetId, rowMetrics, columnMetrics }: {
   scrollContainerRef: RefObject<HTMLElement | null>; onScrollContainerAvailable: SheetGridProps['onScrollContainerAvailable'];

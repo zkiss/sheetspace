@@ -207,7 +207,7 @@ it('hands painted target cells through the real maximised restore to ordinary ca
   expect(target).not.toHaveClass('sheet-frame-extraction-handoff');
 });
 
-it.each(['complete', 'frame-waiting', 'frame-fade', 'frame-restore', 'frame-change', 'undo-restore', 'undo-settle', 'takeover', 'reject-restore', 'reject-settle'] as const)('handles %s during animated extraction transport', async (scenario) => {
+it.each(['complete', 'frame-waiting', 'frame-fade', 'frame-restore', 'surface-restore', 'surface-waiting', 'reduce-settle', 'frame-change', 'undo-restore', 'undo-settle', 'takeover', 'reject-restore', 'reject-settle'] as const)('handles %s during animated extraction transport', async (scenario) => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   let now = 1_000;
   vi.spyOn(performance, 'now').mockImplementation(() => now);
@@ -227,14 +227,16 @@ it.each(['complete', 'frame-waiting', 'frame-fade', 'frame-restore', 'frame-chan
     controller = useController(options);
     return controller;
   });
-  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
+  const preference = new EventTarget() as EventTarget & { matches: boolean };
+  preference.matches = false;
+  vi.stubGlobal('matchMedia', () => preference);
   const workbook = workbookWithSheets([smallSheetDocument({ id: 'inputs', name: 'Inputs', visualScale: 0.8, position: { x: 48, y: 96 }, frameSize: { width: 310, height: 220 } })]);
   const api = persistedWorkbookClient(workbook);
   const completion = deferred<Awaited<ReturnType<typeof api.admitModelLifecycle>>>();
   if (scenario.startsWith('reject')) api.admitModelLifecycle.mockReturnValue(completion.promise);
   render(<App initialWorkbook={workbook} apiClient={api} />);
   const surface = screen.getByTestId('workspace-surface');
-  measuredElementGeometry(surface, { width: 800, height: 600 });
+  const geometry = measuredElementGeometry(surface, { width: 800, height: 600 });
   const source = screen.getByRole('article', { name: 'Sheet Inputs' });
   fireEvent.click(within(source).getByRole('cell', { name: 'Inputs A1 empty cell' }));
   fireEvent.click(document.querySelector<HTMLButtonElement>('.sheet-frame-active .sheet-frame-maximise')!, { detail: 1 });
@@ -244,6 +246,11 @@ it.each(['complete', 'frame-waiting', 'frame-fade', 'frame-restore', 'frame-chan
   fireEvent.click(screen.getByRole('button', { name: /Extract to new sheet/ }));
   const target = screen.getByRole('article', { name: 'Sheet Sheet 1' });
   await act(async () => {});
+  if (scenario === 'surface-waiting') {
+    act(() => geometry.resize({ width: 920, height: 680 }));
+    expect(target).toHaveAttribute('data-presented');
+    expect(source).toHaveAttribute('data-presented');
+  }
   if (scenario === 'frame-waiting') {
     expect(target).toHaveAttribute('data-presented');
     act(() => { controller!.commands.moveSheetFrame(target.dataset.sheetId!, { x: 410, y: 320 }); });
@@ -285,6 +292,11 @@ it.each(['complete', 'frame-waiting', 'frame-fade', 'frame-restore', 'frame-chan
   await tick(60);
   expect(source).toHaveAttribute('data-presented');
   expect(target).toHaveAttribute('style', heldPresentation);
+  if (scenario === 'surface-restore') {
+    act(() => geometry.resize({ width: 920, height: 680 }));
+    expect(target).toHaveAttribute('data-presented');
+    expect(source).toHaveAttribute('data-presented');
+  }
   if (scenario === 'frame-restore') {
     act(() => { controller!.commands.moveSheetFrame(target.dataset.sheetId!, { x: 410, y: 320 }); });
     expect(target).not.toHaveAttribute('data-presented');
@@ -318,6 +330,28 @@ it.each(['complete', 'frame-waiting', 'frame-fade', 'frame-restore', 'frame-chan
   expect(surface.dataset.viewportScale).toBe('1.25');
   expect(target).toHaveAttribute('data-presented');
   const startOfSettle = target.getAttribute('style');
+  if (scenario === 'surface-waiting' || scenario === 'reduce-settle') {
+    await tick(60);
+    await tick(60);
+    expect(target).toHaveAttribute('data-presented');
+    const inFlight = target.getAttribute('style');
+    if (scenario === 'surface-waiting') {
+      act(() => geometry.resize({ width: 960, height: 720 }));
+      expect(target).toHaveAttribute('data-presented');
+      expect(target.getAttribute('style')).toBe(inFlight);
+      await tick(300);
+    } else {
+      act(() => {
+        preference.matches = true;
+        preference.dispatchEvent(new Event('change'));
+      });
+    }
+    expect(target).not.toHaveAttribute('data-presented');
+    const settled = target.getAttribute('style');
+    await tick(350);
+    expect(target.getAttribute('style')).toBe(settled);
+    return;
+  }
   if (scenario === 'frame-change' || scenario === 'undo-settle' || scenario === 'reject-settle') {
     await tick(60);
     await tick(60);

@@ -163,3 +163,24 @@ it('preserves oversized sorted rename rejection without saving or publishing', (
   expect(result.current.canUndo).toBe(false);
   expect(api.admitModelLifecycle).not.toHaveBeenCalled();
 });
+
+
+it('publishes the same stable cell feedback for undo and redo when a cell edit changes sorted order', () => {
+  const base = sheetDocument({ id: 's', name: 'S', rowCount: 2, columnCount: 2, cells: { A1: '1', A2: '2' } });
+  const columnId = base.content.columns[0]!;
+  const rowId = base.content.rows[0]!;
+  const sheet = { ...base, sorting: [{ columnId, direction: 'ascending' as const }], presentation: { ...base.presentation,
+    formatOverrides: { rows: {}, cells: {}, columns: { [columnId]: { numberFormat: { kind: 'percent' as const, precision: 0 } } } } } };
+  const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]) }));
+  act(() => result.current.commands.updateCellContent('s', 'A1', '3'));
+  expect(result.current.workbook.documents.s!.content.rows).toEqual([...base.content.rows].reverse());
+  act(() => result.current.commands.undo());
+  expect(result.current.workbook.documents.s!.content.rows).toEqual(base.content.rows);
+  const undo = result.current.contentHistoryFeedback!;
+  expect(undo.before).toEqual([{ sheetId: 's', rowId, columnId, raw: '3', display: '300%' }]);
+  expect(undo.after).toMatchObject([{ sheetId: 's', rowId, columnId, raw: '1' }]);
+  act(() => result.current.commands.redo());
+  expect(result.current.workbook.documents.s!.content.rows).toEqual([...base.content.rows].reverse());
+  expect(result.current.contentHistoryFeedback?.identity).not.toBe(undo.identity);
+  expect(result.current.contentHistoryFeedback?.after).toMatchObject([{ sheetId: 's', rowId, columnId, raw: '3' }]);
+});

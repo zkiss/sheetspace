@@ -92,10 +92,10 @@ describe('App grid composition', () => {
 
     await user.click(inputCell('A3'));
     await user.keyboard('{F2}');
-    expect(await screen.findByRole('textbox', { name: 'Inputs A3 editor' })).toHaveValue('Cross-sheet draft');
+    expect(await screen.findByRole('textbox', { name: 'Inputs A3 editor' })).toHaveValue('');
   });
 
-  it('suspends a direct draft when a sheet overview takes focus', async () => {
+  it('discards a direct edit when a sheet overview takes focus', async () => {
     const user = userEvent.setup();
     const inputs = sheetDocument({
       id: 'sheet-inputs', name: 'Inputs', position: { x: 48, y: 96 }, columnCount: 2, rowCount: 2,
@@ -110,20 +110,14 @@ describe('App grid composition', () => {
     const inputsA1 = within(inputsFrame).getByRole('cell', { name: 'Inputs A1 empty cell' });
     await user.click(inputsA1);
     await user.keyboard('unfinished formula');
-    const editor = await screen.findByRole('textbox', { name: 'Inputs A1 editor' }) as HTMLTextAreaElement;
-    editor.setSelectionRange(2, 10);
-    Object.defineProperty(editor, 'scrollTop', { configurable: true, value: 14 });
+    expect(await screen.findByRole('textbox', { name: 'Inputs A1 editor' })).toHaveValue('unfinished formula');
 
     await user.click(screen.getByRole('button', { name: 'Select sheet Outputs overview' }));
 
     expect(apiClient.writeCells).not.toHaveBeenCalled();
     await user.click(inputsA1);
     await user.keyboard('{F2}');
-    const resumedEditor = await screen.findByRole('textbox', { name: 'Inputs A1 editor' }) as HTMLTextAreaElement;
-    expect(resumedEditor).toHaveValue('unfinished formula');
-    expect(resumedEditor.selectionStart).toBe(2);
-    expect(resumedEditor.selectionEnd).toBe(10);
-    expect(resumedEditor.scrollTop).toBe(14);
+    expect(await screen.findByRole('textbox', { name: 'Inputs A1 editor' })).toHaveValue('');
   });
 
   it('expands the shared editor without losing its direct draft', async () => {
@@ -171,7 +165,7 @@ describe('App grid composition', () => {
     expect(screen.queryByRole('textbox', { name: 'Inputs A1 editor' })).not.toBeInTheDocument();
   });
 
-  it('suspends a direct draft when opening its bound model editor', async () => {
+  it('discards a direct edit when opening its bound model editor', async () => {
     const user = userEvent.setup();
     const inputs = {
       ...sheetDocument({ id: 'sheet-inputs', name: 'Inputs', position: { x: 48, y: 96 }, columnCount: 2, rowCount: 2 }),
@@ -187,9 +181,7 @@ describe('App grid composition', () => {
     const inputsA1 = within(inputsFrame).getByRole('cell', { name: 'Inputs A1 empty cell' });
     await user.click(inputsA1);
     await user.keyboard('unfinished{Shift>}{Enter}{/Shift}formula');
-    const editor = await screen.findByRole('textbox', { name: 'Inputs A1 editor' }) as HTMLTextAreaElement;
-    editor.setSelectionRange(2, 10);
-    Object.defineProperty(editor, 'scrollTop', { configurable: true, value: 14 });
+    expect(await screen.findByRole('textbox', { name: 'Inputs A1 editor' })).toHaveValue('unfinished\nformula');
 
     openSheetContextMenu(inputsFrame);
     await user.click(screen.getByRole('button', { name: 'Edit model' }));
@@ -199,10 +191,6 @@ describe('App grid composition', () => {
     await user.keyboard('{Escape}{Escape}');
     await user.click(inputsA1);
     await user.keyboard('{F2}');
-    const resumedEditor = await screen.findByRole('textbox', { name: 'Inputs A1 editor' }) as HTMLTextAreaElement;
-    expect(resumedEditor).toHaveValue('unfinished\nformula');
-    expect(resumedEditor.selectionStart).toBe(2);
-    expect(resumedEditor.selectionEnd).toBe(10);
-    expect(resumedEditor.scrollTop).toBe(14);
+    expect(await screen.findByRole('textbox', { name: 'Inputs A1 editor' })).toHaveValue('');
   });
 });

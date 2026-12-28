@@ -60,6 +60,25 @@ it('reserves ordinary scroll and foreign pinch for their owners while zooming an
   expect(surface.dataset.viewportScale).toBe(viewportScale);
 });
 
+it.each(['Escape', 'blur', 'hidden'] as const)('retires maximised pinch ownership on %s, matching canvas gestures', (ending) => {
+  const { body, grid } = setup();
+  pinch(grid, 'gesturestart', 1);
+  pinch(grid, 'gesturechange', 1.5);
+  const zoom = body.style.transform;
+  if (ending === 'Escape') fireEvent.keyDown(grid, { key: 'Escape' });
+  else if (ending === 'blur') fireEvent(window, new Event('blur'));
+  else {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    fireEvent(document, new Event('visibilitychange'));
+    hidden.mockRestore();
+  }
+  expect(pinch(grid, 'gesturechange', 2)).toBe(true);
+  expect(body.style.transform).toBe(zoom);
+  pinch(grid, 'gesturestart', 1);
+  pinch(grid, 'gesturechange', 1.2);
+  expect(body.style.transform).not.toBe(zoom);
+});
+
 it('enters and leaves maximisation from the palette using the selected sheet', () => {
   const { frame } = setup(false);
   const launcher = screen.getByRole('button', { name: 'Command palette' });

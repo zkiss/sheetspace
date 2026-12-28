@@ -1,7 +1,6 @@
 import type { Workbook } from '../core/model';
-import { columnIndexToLabel } from '../core/address';
+import { formatPublicColumnReference, formatPublicReference, formatPublicRowReference } from './publicReferenceFormatting';
 import { formulaRawToDisplay, resolveStoredEndpoint, workbookFormulaReferenceResolver } from './reference';
-import { formatPropertyReferenceToken } from './syntax';
 import { opaqueFormulaText } from './opaqueFormulaText';
 import { analyzeStoredFormula, type StoredFormulaAnalysis } from './storedFormulaAnalysis';
 import type { FormulaSourceSpan } from './syntax';
@@ -53,9 +52,8 @@ function displayRowReference(lexeme: StoredFormulaAnalysis['references'][number]
   const endpoints = lexeme.endpoints.map((endpoint) => {
     const resolved = resolveStoredEndpoint(workbook, sheetId, endpoint, start?.address.rowIndex);
     if (!resolved) return undefined;
-    const label = resolved.name ? formatPropertyReferenceToken(resolved.name) : columnIndexToLabel(resolved.address.columnIndex);
-    const column = `${!resolved.name && resolver.hasNamedColumn?.(sheetId, label) ? '%' : ''}${endpoint.anchors.column ? '$' : ''}${label}`;
-    return endpoint.open ? column : `${column}[${endpoint.kind === 'positional-canonical' ? '#' : ''}${endpoint.anchors.row ? '$' : ''}${resolved.address.rowIndex + 1}]`;
+    const column = formatPublicColumnReference(resolved.address.columnIndex, resolved.name, (label) => resolver.hasNamedColumn?.(sheetId, label) ?? false, endpoint.anchors.column);
+    return endpoint.open ? column : formatPublicRowReference(column, resolved.address.rowIndex, endpoint.anchors.row, endpoint.kind === 'positional-canonical');
   });
-  return lexeme.qualifier && !qualifier || endpoints.some((endpoint) => !endpoint) ? '#REF!' : `@${qualifier ? `${qualifier}!` : ''}${endpoints.join(':')}`;
+  return lexeme.qualifier && !qualifier || endpoints.some((endpoint) => !endpoint) ? '#REF!' : formatPublicReference(endpoints.join(':'), qualifier);
 }

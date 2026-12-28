@@ -20,7 +20,6 @@ import type {
 import { resolveCellNavigation } from './cellNavigation';
 import {
   cellInteractionReducer,
-  cellDraftKey,
   cellKeyForTarget,
   EMPTY_CELL_INTERACTION_STATE,
   sameTarget,
@@ -73,16 +72,7 @@ export function useCellEditing({
     }
     dispatchInteraction(action);
   }
-  const stateRef = useRef(state);
-  const activeSessionRef = useRef<CellEditSession | null>(state.editing);
-  stateRef.current = state;
-  activeSessionRef.current = state.editing;
-  const committedDrafts = useRef(new Set<string>());
   const nextSessionId = useRef(1);
-
-  function draftKey(session: CellEditSession) {
-    return JSON.stringify([session.target.sheetId, session.target.cell.rowId, session.target.cell.columnId, session.draft]);
-  }
 
   useEffect(() => {
     const sheets = sheetsInOrder(currentWorkbookRef.current?.() ?? workbook);
@@ -91,15 +81,11 @@ export function useCellEditing({
       type: 'prune-sheets',
       sheetIds: new Set(sheets.map((sheet) => sheet.id)),
     });
-  }, [workbook]);
-
-  useEffect(() => {
-    const targetKeys = new Set(
-      sheetsInOrder(workbook).flatMap((sheet) => sheet.content.rows.flatMap((rowId) => sheet.content.columns
-        .filter((columnId) => !isCalculatedOwnedColumn(workbook, sheet.id, columnId))
-        .map((columnId) => cellDraftKey({ sheetId: sheet.id, cell: { rowId, columnId } })))),
-    );
-    dispatch({ type: 'prune-drafts', targetKeys });
+    const editing = queuedState.current.editing;
+    if (editing) {
+      const sheet = sheets.find(({ id }) => id === editing.target.sheetId);
+      if (!sheet || !cellKeyForTarget(sheet, editing.target)) dispatch({ type: 'discard', session: editing });
+    }
   }, [workbook]);
 
   useEffect(() => {
@@ -119,28 +105,22 @@ export function useCellEditing({
     const currentRaw = currentCell ?? '';
     const currentInput = openCellInput(currentRaw, workbook, sheet.id);
     if (currentInput !== session.draft) {
-      const draftSignature = draftKey(session);
-      if (!committedDrafts.current.has(draftSignature)) {
-        const outcome = commands.updateCellContent(session.target.sheetId, key, session.draft);
-        if (outcome && !outcome.ok && outcome.message) dispatch({ type: 'validation', session, message: outcome.message });
-        if (!outcome || outcome.ok) committedDrafts.current.add(draftSignature);
-        return outcome;
-      }
+      const outcome = commands.updateCellContent(session.target.sheetId, key, session.draft);
+      if (outcome && !outcome.ok && outcome.message) dispatch({ type: 'validation', session, message: outcome.message });
+      return outcome;
     }
     return undefined;
   }
 
-  function commitActiveEdit(session = stateRef.current.editing ?? activeSessionRef.current) {
-    if (!session || !sameSession(stateRef.current.editing, session)) return undefined;
+  function commitActiveEdit(session = queuedState.current.editing) {
+    if (!session || !sameSession(queuedState.current.editing, session)) return undefined;
     const outcome = commitSession(session);
     if (!outcome || outcome.ok) dispatch({ type: 'commit', session });
     return outcome;
   }
 
-  function suspendActiveEdit(session: CellEditSession) {
-    // This deliberately also dispatches after navigation has ended activity:
-    // the reducer admits only the matching suspended generation.
-    dispatch({ type: 'suspend', session });
+  function discardActiveEdit(session: CellEditSession) {
+    dispatch({ type: 'discard', session });
   }
 
   function startEditingCell(target: CellTarget, initialValue?: string) {
@@ -149,10 +129,9 @@ export function useCellEditing({
     const sheet = findSheetById(workbook, target.sheetId);
     const key = sheet && cellKeyForTarget(sheet, target);
     if (!sheet || !key) return;
-    committedDrafts.current.clear();
     // A rich-panel handoff is a new DOM callback lifetime, not a new draft.
     // Seed it from the live session before the reducer transfers ownership.
-    const active = stateRef.current.editing;
+    const active = queuedState.current.editing;
     const transfer = initialValue === undefined && active && sameTarget(active.target, target)
       ? active
       : undefined;
@@ -167,12 +146,7 @@ export function useCellEditing({
       scrollTop: transfer?.scrollTop,
       sessionId: nextSessionId.current++,
     };
-    activeSessionRef.current = session;
-    dispatch({
-      type: 'start-edit',
-      replaceSuspendedDraft: initialValue !== undefined || readOnly,
-      session,
-    });
+    dispatch({ type: 'start-edit', session });
   }
 
   function clearCellContent(target: CellTarget): CellWriteResult | undefined {
@@ -275,7 +249,7 @@ export function useCellEditing({
     const normalizedRequest = typeof request === 'string'
       ? { key: request === 'tab' ? 'Tab' as const : 'Enter' as const }
       : request;
-    if (!sameSession(stateRef.current.editing, session)) return undefined;
+    if (!sameSession(queuedState.current.editing, session)) return undefined;
     const outcome = commitSession(session);
     if (outcome && !outcome.ok) return outcome;
     dispatch({ type: 'commit', session });
@@ -338,16 +312,15 @@ export function useCellEditing({
     interactionRevision: () => interactionRevision.current,
     activeCell: state.selection,
     activateSheet,
-    cancelActiveEdit: (session = stateRef.current.editing ?? activeSessionRef.current) => {
+    cancelActiveEdit: (session = queuedState.current.editing) => {
       if (session) dispatch({ type: 'cancel', session });
     },
     clearCellContent,
     clearSelection: () => dispatch({ type: 'clear-selection' }),
     commitActiveEdit,
-    suspendActiveEdit,
+    discardActiveEdit,
     commitEditAndNavigate,
     editingCell: state.editing,
-    drafts: state.drafts,
     acknowledgeKeyboardFocusRequest: (requestId: number) => dispatch({ type: 'acknowledge-focus', requestId }),
     cancelKeyboardFocusRequest: (requestId: number) => dispatch({ type: 'cancel-focus', requestId }),
     keyboardFocusRequest: state.focusRequest,
@@ -387,12 +360,11 @@ export function useCellEditing({
       return true;
     },
     startEditingCell,
-    updateEditingCellValue: (draft: string, session = stateRef.current.editing ?? activeSessionRef.current) => {
+    updateEditingCellValue: (draft: string, session = queuedState.current.editing) => {
       if (!session || session.readOnly) return;
-      committedDrafts.current.clear();
       dispatch({ type: 'update-draft', session, draft });
     },
-    updateEditingCellView: (selection: { start: number; end: number }, scrollTop: number, session = stateRef.current.editing ?? activeSessionRef.current) => {
+    updateEditingCellView: (selection: { start: number; end: number }, scrollTop: number, session = queuedState.current.editing) => {
       if (!session) return;
       dispatch({ type: 'update-editor-state', session, selection, scrollTop });
     },

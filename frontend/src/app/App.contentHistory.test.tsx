@@ -32,11 +32,15 @@ describe('content history application integration', () => {
     expect(a1).toHaveTextContent('2');
     expect(a1).toHaveAttribute('data-history-feedback', 'true');
     expect(a1).toHaveAttribute('data-history-before', '7');
+    expect(a1).toHaveClass('sheet-grid-cell-history', 'sheet-grid-history-top', 'sheet-grid-history-bottom', 'sheet-grid-history-left', 'sheet-grid-history-right');
+    const pulse = a1.querySelector('.sheet-grid-history-highlight');
     expect(a1).not.toHaveAttribute('data-navigation-highlight');
     expect(a1).not.toHaveAttribute('aria-selected');
     expect(a2).toHaveAttribute('data-active-cell', 'true');
     fireEvent.keyDown(a2, { key: 'z', ctrlKey: true, shiftKey: true });
     expect(a1).toHaveTextContent('7');
+    expect(a1.querySelector('.sheet-grid-history-highlight')).not.toBe(pulse);
+    expect(a1).toHaveClass('sheet-grid-cell-history', 'sheet-grid-history-top', 'sheet-grid-history-bottom', 'sheet-grid-history-left', 'sheet-grid-history-right');
     activateCellEditor(a2);
     const draft = screen.getByRole('textbox', { name: 'Inputs A2 editor' });
     fireEvent.change(draft, { target: { value: 'draft' } });
@@ -52,15 +56,17 @@ describe('content history application integration', () => {
 
   it('expires feedback and clears it immediately when a new edit supersedes the transition', () => {
     vi.useFakeTimers();
-    const sheet = smallSheetDocument({ id: 'inputs', name: 'Inputs', cells: { A1: 'old' } });
+    const base = smallSheetDocument({ id: 'inputs', name: 'Inputs', cells: { A1: '0.25' } });
+    const sheet = { ...base, presentation: { ...base.presentation, formatOverrides: { rows: {}, cells: {}, columns: { [base.content.columns[0]!]: { numberFormat: { kind: 'percent' as const, precision: 0 } } } } } };
     render(<App initialWorkbook={workbookWithLegacyFormulaFixtures([sheet])} />);
     const frame = screen.getByRole('article', { name: 'Sheet Inputs' });
     const a1 = within(frame).getByRole('cell', { name: 'Inputs A1 cell' });
     const b1 = within(frame).getByRole('cell', { name: 'Inputs B1 empty cell' });
 
-    replaceCell(a1, 'new');
+    replaceCell(a1, '0.75');
     fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
     expect(a1).toHaveAttribute('data-history-feedback', 'true');
+    expect(a1).toHaveAttribute('data-history-before', '75%');
     replaceCell(b1, 'next');
     expect(a1).not.toHaveAttribute('data-history-feedback');
 

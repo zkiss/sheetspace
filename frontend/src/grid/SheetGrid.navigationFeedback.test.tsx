@@ -156,11 +156,11 @@ describe('reference-navigation range feedback', () => {
 
   it('replaces a single-cell highlight without disturbing history feedback', () => {
     const { cell, show } = setup();
-    const historyFeedbackCells = new Map([['A1', { before: 'old', beforeDisplay: 'old', after: 'new' }]]);
-    show({ navigationHighlightCellKey: 'C3', navigationHighlightIdentity: 1, historyFeedbackCells });
+    const historyFeedback = { identity: 'undo', changes: new Map([['target:row:1\u0000target:column:1', { before: 'old', beforeDisplay: 'old', after: 'new' }]]) };
+    show({ navigationHighlightCellKey: 'C3', navigationHighlightIdentity: 1, historyFeedback });
     expect(cell('C3')).toHaveAttribute('data-navigation-highlight', 'true');
     expect(cell('A1')).toHaveClass('sheet-grid-cell-history-replacement');
-    show({ navigationHighlightCellKey: 'D4', navigationHighlightIdentity: 2, historyFeedbackCells });
+    show({ navigationHighlightCellKey: 'D4', navigationHighlightIdentity: 2, historyFeedback });
     expect(cell('C3')).not.toHaveAttribute('data-navigation-highlight');
     expect(cell('D4')).toHaveAttribute('data-navigation-highlight', 'true');
     expect(cell('A1')).toHaveAttribute('data-history-feedback', 'true');
@@ -201,11 +201,32 @@ describe('reference-navigation range feedback', () => {
 it('draws a single outline across adjoining history replacement cells', () => {
   const { cell, show } = setup();
   const replacement = { before: 'old', beforeDisplay: 'old', after: 'new' };
-  show({ historyFeedbackCells: new Map(['A1', 'A2', 'B1', 'B2'].map((key) => [key, replacement])) });
+  show({ historyFeedback: { identity: 'undo', changes: new Map([1, 2].flatMap(row => [1, 2].map(column => [`target:row:${row}\u0000target:column:${column}`, replacement] as const))) } });
 
   expect(cell('A1')).toHaveClass('sheet-grid-history-top', 'sheet-grid-history-left');
   expect(cell('A1')).not.toHaveClass('sheet-grid-history-bottom', 'sheet-grid-history-right');
   expect(cell('B2')).toHaveClass('sheet-grid-history-bottom', 'sheet-grid-history-right');
   expect(cell('B2')).not.toHaveClass('sheet-grid-history-top', 'sheet-grid-history-left');
   expect(cell('C2')).not.toHaveAttribute('data-history-feedback');
+});
+
+it('highlights sparse cell, row and column formatting history targets without remounting cells', () => {
+  const { cell, show } = setup(4, 4);
+  const a1 = cell('A1');
+  const formatting = { identity: 'undo', changes: new Map(), rows: new Set(['target:row:2']),
+    columns: new Set(['target:column:2']), cells: new Set(['target:row:1\u0000target:column:1']) };
+  show({ historyFeedback: formatting });
+  for (const key of ['A1', 'A2', 'B1', 'B2', 'C2', 'B3']) expect(cell(key)).toHaveAttribute('data-history-feedback', 'true');
+  expect(cell('C3')).not.toHaveAttribute('data-history-feedback');
+  expect(a1).toHaveClass('sheet-grid-cell-history', 'sheet-grid-history-top', 'sheet-grid-history-left');
+  expect(a1).not.toHaveClass('sheet-grid-history-right', 'sheet-grid-history-bottom');
+  expect(cell('C2')).toHaveClass('sheet-grid-history-top', 'sheet-grid-history-bottom');
+  const pulse = a1.querySelector('.sheet-grid-history-highlight');
+  expect(pulse).not.toBeNull();
+  show({ historyFeedback: { ...formatting, identity: 'redo' } });
+  expect(cell('A1')).toBe(a1);
+  expect(a1.querySelector('.sheet-grid-history-highlight')).not.toBe(pulse);
+  expect(a1).toHaveAttribute('data-history-feedback');
+  show({});
+  expect(a1).not.toHaveAttribute('data-history-feedback');
 });

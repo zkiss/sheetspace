@@ -44,20 +44,19 @@ describe('context-menu percentage scaling', () => {
     expect(input).toHaveValue(200);
   });
 
-  it('rejects empty and nonpositive percentages and clamps valid extreme values before applying', () => {
+  it('rejects empty, nonpositive and out-of-range explicit scale percentages before applying', () => {
     const sheet = sheetDocument({ id: 'inputs', name: 'Inputs' });
     const onSetScale = vi.fn();
     render(<SheetContextMenu menu={{ sheetId: sheet.id, x: 0, y: 0 }} sheet={sheet} onSetScale={onSetScale}
       onAppendColumn={vi.fn()} onAppendRow={vi.fn()} onChangeZOrder={vi.fn()} onDelete={vi.fn()} onRename={vi.fn()} />);
     const input = screen.getByRole('spinbutton', { name: 'Display scale percentage' });
     const button = screen.getByRole('button', { name: 'Set scale' });
-    for (const value of ['', '0', '-1']) {
+    for (const value of ['', '0', '-1', '9999', '0.1']) {
       fireEvent.change(input, { target: { value } }); fireEvent.click(button);
+      expect(screen.getByRole('alert')).toHaveTextContent('Enter a valid number for Display scale');
     }
     expect(onSetScale).not.toHaveBeenCalled();
-    fireEvent.change(input, { target: { value: '9999' } }); fireEvent.click(button);
-    expect(onSetScale).toHaveBeenLastCalledWith('inputs', 8);
-    fireEvent.change(input, { target: { value: '0.1' } }); fireEvent.click(button);
-    expect(onSetScale).toHaveBeenLastCalledWith('inputs', 0.1);
+    fireEvent.change(input, { target: { value: '12.34' } }); fireEvent.click(button);
+    expect(onSetScale).toHaveBeenCalledExactlyOnceWith('inputs', 0.1234);
   });
 });

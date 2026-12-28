@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { axisMotionSnapshot, planAxisMotion, type AxisMotionFront, type AxisMotionSnapshot } from './gridAxisMotion';
-import { animateGridAxes, type GridAxisMotionPlan } from './gridAxisMotionEffects';
+import { animateGridAxes, type GridAxisMotionEffects, type GridAxisMotionPlan } from './gridAxisMotionEffects';
 import type { GridAxisProjection } from './gridAxisProjection';
 import type { GridAxisMetrics } from './gridAxisMetrics';
 import type { AxisGatherDrop } from './useAxisGather';
@@ -32,13 +32,13 @@ export function useGridAxisMotion({ gridRef, scrollContainerRef, projection, row
 }) {
   const previous = useRef<Snapshot>(undefined);
   const beforeSort = useRef<Snapshot>(undefined);
-  const cancelEffects = useRef<() => void>(undefined);
+  const effects = useRef<GridAxisMotionEffects>(undefined);
   const activePlan = useRef<GridAxisMotionPlan | null>(null);
   const [plan, setPlan] = useState<GridAxisMotionPlan | null>(null);
   const [reduced, setReduced] = useState(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
   const clear = useCallback(() => {
-    cancelEffects.current?.();
-    cancelEffects.current = undefined;
+    effects.current?.cancel();
+    effects.current = undefined;
     if (activePlan.current) { activePlan.current = null; setPlan(null); }
   }, []);
   useEffect(() => {
@@ -54,7 +54,7 @@ export function useGridAxisMotion({ gridRef, scrollContainerRef, projection, row
       element?.removeEventListener('scroll', invalidate);
       preference?.removeEventListener?.('change', changePreference);
       observer?.disconnect();
-      cancelEffects.current?.();
+      effects.current?.cancel();
     };
   }, [clear, scrollContainerRef]);
   useLayoutEffect(() => {
@@ -87,8 +87,11 @@ export function useGridAxisMotion({ gridRef, scrollContainerRef, projection, row
     if (origin.topologyKey !== topologyKey || (fromSort ? !enabled || reduced
       : !allowed || (!before.allowed && !newShift) || before.activeSheetId !== activeSheetId || (before.owner !== owner && !settledGather))) { clear(); return; }
     if (JSON.stringify([origin.rows, origin.columns]) === JSON.stringify([rows, columns])) return;
-    const next = { rows: planAxisMotion(origin.rows, rows, top, height),
-      columns: fromSort ? [] : planAxisMotion(origin.columns, columns, left, width), front: fromSort ? undefined : newDrop ?? newShift };
+    const displayed = effects.current?.displayedOffsets();
+    const front = newDrop ?? newShift;
+    const fronts = fromSort ? [] : [...(activePlan.current?.fronts ?? []).filter((item) => item.axis !== front?.axis), ...(front ? [front] : [])];
+    const next = { rows: planAxisMotion(origin.rows, rows, top, height, displayed?.rows),
+      columns: fromSort ? [] : planAxisMotion(origin.columns, columns, left, width, displayed?.columns), fronts };
     clear();
     if (next.rows.some((item) => item.delta) || next.columns.some((item) => item.delta)) {
       activePlan.current = next;
@@ -97,11 +100,11 @@ export function useGridAxisMotion({ gridRef, scrollContainerRef, projection, row
   }, [scrollContainerRef, projection.rows, projection.columns, rowMetrics, columnMetrics, enabled, activeSheetId, sheetId, owner, drop, shift, clear, reduced, sortingDialogOpen]);
   useLayoutEffect(() => {
     if (!plan || !gridRef.current) return;
-    const cancel = animateGridAxes(gridRef.current, plan, () => {
-      if (activePlan.current === plan) { activePlan.current = null; setPlan(null); }
+    const motion = animateGridAxes(gridRef.current, plan, () => {
+      activePlan.current = null; setPlan(null);
     });
-    cancelEffects.current = cancel;
-    return cancel;
+    effects.current = motion;
+    return motion.cancel;
   }, [gridRef, plan]);
   return plan;
 }

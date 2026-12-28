@@ -8,7 +8,7 @@ import { useRecordReplay } from './useRecordReplay'; import { entryModel } from 
 import { useRecordDeletion } from './useRecordDeletion'; import { submitRecordDeletion } from './submitRecordDeletion';
 import { modelTransitionRejection } from './modelTransitionRejection'; import { useMissingEntrySessions } from './useMissingEntrySessions';
 import { loadDemoWorkbook } from './loadDemoWorkbook'; import { useContentHistoryFeedback } from './useContentHistoryFeedback'; import { useLifecycleSettlement } from './useLifecycleSettlement';
-import { useMixedHistory } from './useMixedHistory'; import { extractionCommand } from './extractionCommand';
+import { recordActionHistory, type WorkbookOperationInput } from './recordActionHistory'; import { useMixedHistory } from './useMixedHistory'; import { extractionCommand } from './extractionCommand';
 import { cellIdentityAt } from '@workbook/core/cellIdentity';
 import { createEmptyWorkbook, validateSheetName } from '@workbook/mutations/operations';
 import { gatherAxis, shiftAxis } from '@workbook/mutations/reorderAxis';
@@ -19,13 +19,14 @@ import {
   prepareStoredPasteCellWrites, prepareStoredMoveCellWrites, type AppliedWorkbookOperation, type WorkbookOperationResult, type CellWriteResult, type WorkbookOperation,
 } from '@application/core/userActions';
 import type { ClipboardParseResult } from '@application/core/clipboardPayload';
+import { snapshotCellHistoryFeedback } from './cellHistoryFeedback';
 import { createSortingHistory } from './sortingHistory'; import { submitSortedOrigin } from './submitSortedOrigin';
 import { reportOriginatingFailure, submitOriginatingLifecycle, submitSortedDeletion } from './submitOriginatingLifecycle';
 import { reorderOrigin } from './axisReorder';
 import { ContentHistory } from '@application/core/contentHistory'; import { bindSheetToModel, unbindSheetFromModel, replaceModelDeclaration } from '@application/core/modelLifecycle';
 import { renameColumn } from '@application/core/renameColumn'; import { deleteRow, deleteRows } from '@application/core/deleteRow';
 import { deleteColumn, deleteColumns } from '@application/core/deleteColumn'; import { addDataModel } from '@workbook/mutations/dataModel';
-import { appendModelEntry, materializeAppendedModelRow } from '@application/core/modelRowAppend';
+import { appendAndSortModelEntry, materializeAppendedModelRow } from '@application/core/modelRowAppend';
 import { settleSorting } from '@application/core/settleSorting';
 import { admitLocalRecord, replayLocalRecord } from '@application/core/localRecordReplay';
 import { prepareCellEdit } from '@application/core/cellInputPreparation';
@@ -148,7 +149,6 @@ export function useWorkbookController({
     appliedCalculation.current = pendingCalculation;
   }, [calculated, pendingCalculation]);
   const formulaResults = calculated.results;
-  type WorkbookOperationInput = WorkbookOperation extends infer Operation ? Operation extends unknown ? Omit<Operation, 'operationId'> : never : never;
   function applyResult(result: WorkbookOperationResult): AppliedWorkbookOperation | undefined {
     if (!result.ok) return undefined;
     setWorkbook(result.value.nextWorkbook, result.value.calculationImpact);
@@ -173,8 +173,7 @@ export function useWorkbookController({
     if (result.ok) setMutationFailure(undefined);
     if (applied?.changed) {
       savedAutosave.enqueue(operation.operationId, applied.persistence);
-      if (recordContentHistory && operation.kind === 'write-cells' && applied.persistence?.kind === 'write-cells') {
-        contentHistory.record(applied.persistence.writes, applied.affected);
+      if (recordContentHistory && recordActionHistory(contentHistory, operation, applied)) {
         publishHistory();
       }
     }
@@ -362,7 +361,7 @@ export function useWorkbookController({
     blocked: () => replayFenceBlocked() || lifecycle.hasPending() || isStartupLoading(), calculator: committedCalculation.current!,
     hasUnfinishedEntries: () => Object.keys(optimisticWorkbook.current.documents).some((id) => entrySessions.hasUnfinished(id)), validate: transitionRejection,
   });
-  const sortingHistory = createSortingHistory({ submit: (transform, success, replay) => applyModelLifecycleTransition(transform, success, true, undefined, { replay, deferPublication: Boolean(replay) }), history: contentHistory, calculation: committedCalculation.current!, publish: publishHistory, reportReplayFailure: setMutationFailure });
+  const sortingHistory = createSortingHistory({ submit: (transform, success, replay) => applyModelLifecycleTransition(transform, success, true, undefined, { replay, deferPublication: Boolean(replay) }), history: contentHistory, calculation: committedCalculation.current!, publish: publishHistory, publishReplay: (before, after) => { publishHistory(); setContentHistoryFeedback(snapshotCellHistoryFeedback(before, after, formulaResults)); }, reportReplayFailure: setMutationFailure });
   const creationFailed = creationSaveStatus === 'failed' || axisCreation.saveStatus === 'failed'; const creationSaving = creationSaveStatus === 'saving' || axisCreation.saveStatus === 'saving';
   return {
     entrySessions: Object.fromEntries(Object.values(workbook.documents).flatMap((sheet) => {
@@ -410,9 +409,8 @@ export function useWorkbookController({
               waitForPredecessors: async () => {},
               currentWorkbook: () => optimisticWorkbook.current,
               loadWorkbook: resolvedApiClient.loadWorkbook ?? workbookApi.loadWorkbook,
-              prepare: (before) => settleSorting(
-                appendModelEntry(before, sheetId, model.id, submission.rowId, submission.values),
-                committedCalculation.current!, { kind: 'structure' },
+              prepare: (before) => appendAndSortModelEntry(before, sheetId, model.id, submission.rowId, submission.values,
+                committedCalculation.current!,
               ).orders.map(({ sheetId: id, after }) => ({ sheetId: id, order: after })),
               admit: resolvedApiClient.admitRecord ?? workbookApi.admitRecord,
               recover: (error, refresh) => recoverRecordAdmission(error, sheetId, persistenceCoordinator, refresh),

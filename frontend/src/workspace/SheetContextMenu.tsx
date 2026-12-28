@@ -1,14 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  clampSheetVisualScale,
-  MAX_SHEET_VISUAL_SCALE,
-  MIN_SHEET_VISUAL_SCALE,
   SheetDocument,
   SheetZOrderDirection,
 } from '@workbook/core/model';
 import type { PendingSheetMenu } from './workspaceContracts';
 import { FLOATING_OVERLAY_Z_INDEX } from '@shared/styles/styleTokens';
 import '@workspace/SheetContextMenu.css';
+import { parseCommandNumber } from '@shared/commandNumberField';
+import { sheetScaleField } from './sheetScaleEntry';
 
 export function SheetContextMenu({
   menu,
@@ -52,11 +51,14 @@ export function SheetContextMenu({
     window.addEventListener('resize', position);
     return () => { observer?.disconnect(); window.removeEventListener('resize', position); };
   }, [menu.x, menu.y]);
+  const [scaleError, setScaleError] = useState('');
+  const field = sheetScaleField(sheet.frame.visualScale);
   const [scale, setScale] = useState(String(sheet.frame.visualScale * 100));
-  useEffect(() => setScale(String(sheet.frame.visualScale * 100)), [sheet.id, sheet.frame.visualScale]);
+  useEffect(() => { setScale(String(sheet.frame.visualScale * 100)); setScaleError(''); }, [sheet.id, sheet.frame.visualScale]);
   const commitScale = () => {
-    const value = Number(scale);
-    if (Number.isFinite(value) && value > 0) onSetScale(sheet.id, clampSheetVisualScale(value / 100));
+    const parsed = parseCommandNumber(field, scale);
+    if (!parsed.ok) { setScaleError(parsed.message); return; }
+    onSetScale(sheet.id, parsed.value / 100);
   };
   return (
     <div
@@ -86,14 +88,15 @@ export function SheetContextMenu({
       <div aria-label="Display scale" className="sheet-context-menu-scale">
         <span className="sheet-context-menu-scale-label">Display scale</span>
         <label>
-          <input aria-label="Display scale percentage" max={MAX_SHEET_VISUAL_SCALE * 100} min={MIN_SHEET_VISUAL_SCALE * 100} onChange={(event) => setScale(event.currentTarget.value)} onKeyDown={(event) => {
+          <input aria-label="Display scale percentage" max={field.max} min={field.min} onChange={(event) => { setScale(event.currentTarget.value); setScaleError(''); }} onKeyDown={(event) => {
             if (event.key !== 'Enter') return;
             event.preventDefault();
             commitScale();
-          }} step="1" type="number" value={scale} />
+          }} step="any" type="number" value={scale} />
           <span className="sheet-context-menu-scale-unit">%</span>
         </label>
         <button onClick={commitScale} type="button">Set scale</button>
+        {scaleError && <p role="alert" className="form-error">{scaleError}</p>}
       </div>
       {onSort && <button type="button" role="menuitem" onClick={onSort}>Sort…</button>}
       {modelControls}

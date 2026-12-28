@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createGridAxisMetrics } from './gridAxisMetrics';
 import { projectGridAxes } from './gridAxisProjection';
-import { axisKey, savedAxisIndexAtOffset, parseCellAddress, isAddressInRange, hasDurableIndex, pinnedAxisIndices, dragTargetForSource, mergeVirtualIndexes, virtualItemsOrTestFallback } from './sheetGridProjection';
+import { axisKey, savedAxisIndexAtOffset, parseCellAddress, isAddressInRange, hasDurableIndex, pinnedAxisIndices, dragTargetForSource, mergeVirtualIndexes, projectVirtualWindow } from './sheetGridProjection';
 import { sheetDocument } from '@test-support/workbookFactories';
 
 describe('grid projection selection boundaries', () => {
@@ -71,14 +71,14 @@ describe('grid projection selection boundaries', () => {
   it('merges pinned virtual rows without duplicates and uses live metrics', () => {
     const existing = { index: 0, key: 'old', start: 999, end: 999, size: 0, lane: 0 };
     const available = { index: 2, key: 'cached', start: 1, end: 2, size: 1, lane: 0 };
-    const virtualizer = { getVirtualItems: () => [available] } as Parameters<typeof mergeVirtualIndexes>[2];
-    const merged = mergeVirtualIndexes([existing], [2, 0, 3], virtualizer, 5, metrics);
+    const window = projectVirtualWindow([existing, available], metrics, 5);
+    const merged = mergeVirtualIndexes(window, [2, 0, 3, 3], 5, metrics);
     expect(merged.map(({ index }) => index)).toEqual([0, 2, 3]);
     expect(merged[0]).toMatchObject({ start: 5, end: 15, size: 10 });
     expect(merged[1]).toMatchObject({ key: 'cached', start: 25, end: 35 });
     expect(merged[2]).toMatchObject({ key: rows[3].kind === 'saved' ? rows[3].id : rows[3].operationId, start: 35 });
-    expect(virtualItemsOrTestFallback([existing], metrics, 5)).toEqual([existing]);
-    expect(virtualItemsOrTestFallback([], metrics, 5)).toHaveLength(Math.min(rows.length, 30));
+    expect(mergeVirtualIndexes(window, [2, 0], 5, metrics)).toBe(window);
+    expect(projectVirtualWindow([], metrics, 5)).toHaveLength(Math.min(rows.length, 30));
   });
 
 });
