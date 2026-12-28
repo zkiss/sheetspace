@@ -27,7 +27,7 @@ describe('local admission record replay', () => {
     const dependent = sheetDocument({ id: 'dependent', name: 'Dependent', rowCount: 2, columnCount: 1, cells: { A1: '2' } });
     const model = { id: 'model', name: 'Model', columns: [
       { id: 'input', name: 'Input', kind: 'manual' as const, type: 'float' as const },
-      { id: 'output', name: 'Output', kind: 'calculated' as const, type: 'float' as const, formula: '=SUM(@A[1])' },
+      { id: 'output', name: 'Output', kind: 'calculated' as const, type: 'float' as const, formula: '=SUM(@Input[1])' },
     ] };
     const initial = { ...workbookWithSheets([
       { ...target, sorting: [{ columnId: 'target:column:1', direction: 'ascending' as const }] },
@@ -37,7 +37,7 @@ describe('local admission record replay', () => {
     if (!bound.ok) throw new Error(bound.reason);
     const dependentKey = cellIdentityKey({ rowId: 'dependent:row:2', columnId: 'dependent:column:1' });
     const before = structuredClone(bound.value);
-    before.documents.dependent!.content.cells[dependentKey] = prepareUserFormula('=@Target!A[#2]', before, 'dependent');
+    before.documents.dependent!.content.cells[dependentKey] = prepareUserFormula('=@Target!Input[#2]', before, 'dependent');
     expect(before.documents.target!.content.rows).toEqual(['target:row:1']);
     expect(before.documents.dependent!.content.rows).toEqual(['dependent:row:1', 'dependent:row:2']);
 
@@ -47,7 +47,7 @@ describe('local admission record replay', () => {
     const inputKey = cellIdentityKey({ rowId: 'new-row', columnId: 'target:column:1' });
     const outputKey = cellIdentityKey({ rowId: 'new-row', columnId: 'target:column:2' });
     expect(admitted.documents.target!.content.cells[inputKey]).toBe('1');
-    expect(admitted.documents.target!.content.cells[outputKey]).toBe(prepareUserFormula('=SUM(@A[1])', admitted, 'target'));
+    expect(admitted.documents.target!.content.cells[outputKey]).toBe(prepareUserFormula('=SUM(@Input[1])', admitted, 'target'));
     expect(delta.orders).toEqual([
       { sheetId: 'target', before: ['target:row:1'], after: ['new-row', 'target:row:1'] },
       { sheetId: 'dependent', before: ['dependent:row:1', 'dependent:row:2'], after: ['dependent:row:2', 'dependent:row:1'] },

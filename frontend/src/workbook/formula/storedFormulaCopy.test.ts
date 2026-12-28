@@ -98,7 +98,7 @@ describe('stored formula copy', () => {
 
     const result = copy(content, 'A1', 'B2', source, book);
 
-    expect(projectStoredFormula(result, book, source.id).text).toBe('=@Cost[2]+SUM(@B[2]:C[3])');
+    expect(projectStoredFormula(result, book, source.id).text).toBe('=@Cost[2]+SUM(@Cost[2]:C[3])');
     expect(analyzeStoredFormula(result, book, source.id).references.every(({ live }) => live)).toBe(true);
   });
 
@@ -158,8 +158,8 @@ describe('stored formula copy', () => {
 
   it('copies duplicate references alongside Unicode literals', () => {
     const book = modeledWorkbook();
-    const result = copy(prepare('="🧮"+@A[1]+@A[1]', book), 'A1', 'B2', source, book);
-    expect(projectStoredFormula(result, book, source.id).text).toBe('="🧮"+@B[2]+@B[2]');
+    const result = copy(prepare("=\"🧮\"+@'Sales'' 🧮'[1]+@'Sales'' 🧮'[1]", book), 'A1', 'B2', source, book);
+    expect(projectStoredFormula(result, book, source.id).text).toBe('="🧮"+@Cost[2]+@Cost[2]');
   });
 
   it('rejects unavailable source and translated coordinates atomically', () => {

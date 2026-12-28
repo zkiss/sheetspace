@@ -39,7 +39,7 @@ class InlineFormulaReferencesTest {
         assertEquals(listOf("i", "j"), references.single().endpoints.map { it.property })
         assertEquals(listOf("c", "d"), references.single().endpoints.map { it.column })
         assertEquals(listOf("r", "s"), references.single().endpoints.map { it.row })
-        for (text in listOf("=@~1~0063[0072]", "=@~0069~1[0072]", "=@~0069~0063[1]", "=@A[row:1]", "=@col:1[row:1]:~0069~0063[0072]", "=@col:1[row:1]:")) {
+        for (text in listOf("=@~1~0063[0072]", "=@~0069~1[0072]", "=@~0069~0063[1]", "=@A[row:1]", "=@col:1[row:1]:")) {
             assertTrue(inlineFormulaReferences(text, true).isEmpty(), text)
         }
     }
@@ -56,4 +56,16 @@ class InlineFormulaReferencesTest {
     fun `scanner does not consume later qualifier or endpoint as part of malformed reference`() {
         assertEquals("Later", inlineFormulaReferences("=@? @Later!A[1]", false).single().qualifier)
     }
+    @Test
+    fun `scanner keeps mixed endpoints and positional open identities independently`() {
+        val mixed = inlineFormulaReferences("=@col:1[#2]:~0069~0063[#3]", true).single()
+        assertEquals(listOf(null, "i"), mixed.endpoints.map { it.property })
+        assertTrue(mixed.endpoints.all { it.positional })
+        val open = inlineFormulaReferences("=@col:1[#2]:~n0069~0063", true).single()
+        assertEquals("i", open.endpoints[1].property)
+        assertTrue(open.endpoints[1].open)
+        val legacy = inlineFormulaReferences("=@col:1[#2]:~0063~0063", true).single()
+        assertEquals(null, legacy.endpoints[1].property)
+    }
+
 }

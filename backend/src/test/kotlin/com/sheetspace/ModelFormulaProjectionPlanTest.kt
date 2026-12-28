@@ -7,7 +7,7 @@ import kotlin.test.assertNull
 class ModelFormulaProjectionPlanTest {
     @Test
     fun `projection ignores removed or rebound identities and follows quoted old names`() {
-        val before = lifecycleBoundWorkbook(lifecycleWorkbook())
+        val before = workbookWithOrdinaryColumn()
         val sheet = before.sheetsInOrder.first()
         val model = before.dataModels.getValue(LIFECYCLE_MODEL)
         val input = model.columns.single { it.id == LIFECYCLE_INPUT } as ManualModelColumn
@@ -46,11 +46,11 @@ class ModelFormulaProjectionPlanTest {
 
     @Test
     fun `qualified property and ordinary names follow bound sheet identities`() {
-        val before = lifecycleBoundWorkbook(lifecycleWorkbook())
+        val before = workbookWithOrdinaryColumn()
         val sheet = before.sheetsInOrder.first()
         val model = before.dataModels.getValue(LIFECYCLE_MODEL)
         val column = sheet.modelColumnBindings.getValue(LIFECYCLE_INPUT)
-        val ordinary = ColumnId.generate()
+        val ordinary = sheet.tabularContent.columns.last()
         val named = before.replaceSheet(sheet.copy(columnNames = mapOf(ordinary.value to "Local")))
         val afterModel = model.copy(columns = model.columns.map {
             if (it.id == LIFECYCLE_INPUT) (it as ManualModelColumn).copy(name = "New name") else it
@@ -82,10 +82,10 @@ class ModelFormulaProjectionPlanTest {
 
     @Test
     fun `qualified ordinary name projection requires the same surviving sheet and column`() {
-        val before = lifecycleBoundWorkbook(lifecycleWorkbook())
+        val before = workbookWithOrdinaryColumn()
         val sheet = before.sheetsInOrder.first()
         val model = before.dataModels.getValue(LIFECYCLE_MODEL)
-        val column = ColumnId.generate()
+        val column = sheet.tabularContent.columns.last()
         val named = before.replaceSheet(sheet.copy(columnNames = mapOf(column.value to "Local")))
         val formula = "=@'${sheet.name}'!Local[1]"
         fun project(workbook: WorkbookState) = applyFormulaNameEdits(formula, renamedDeclarationEdits(named, workbook, model, formula))
@@ -94,13 +94,16 @@ class ModelFormulaProjectionPlanTest {
         assertEquals("=@'${sheet.name}'!New[1]", project(renamed))
         assertEquals(formula, project(named))
         assertEquals(formula, project(named.removeSheet(sheet.id)))
-        assertEquals(formula, project(named.replaceSheet(sheet.copy(columnNames = emptyMap()))))
-        assertEquals(formula, project(named.replaceSheet(sheet.copy(columnNames = mapOf(ColumnId.generate().value to "New")))))
+        assertEquals("=@'${sheet.name}'!C[1]", project(named.replaceSheet(sheet.copy(columnNames = emptyMap()))))
+        assertEquals("=@'${sheet.name}'!C[1]", project(named.replaceSheet(sheet.copy(columnNames = mapOf(ColumnId.generate().value to "New")))))
+        val content = sheet.tabularContent
+        val removed = sheet.copy(content = TabularContent(content.rows, content.columns.dropLast(1), content.cellContents))
+        assertEquals(formula, project(named.replaceSheet(removed)))
     }
 
     @Test
     fun `qualified references require a surviving model and property`() {
-        val before = lifecycleBoundWorkbook(lifecycleWorkbook())
+        val before = workbookWithOrdinaryColumn()
         val sheet = before.sheetsInOrder.first()
         val model = before.dataModels.getValue(LIFECYCLE_MODEL)
         val formula = "=@'${sheet.name}'!Input[1]"
@@ -127,10 +130,10 @@ class ModelFormulaProjectionPlanTest {
 
     @Test
     fun `qualified ordinary references do not infer a missing or detached model property`() {
-        val before = lifecycleBoundWorkbook(lifecycleWorkbook())
+        val before = workbookWithOrdinaryColumn()
         val sheet = before.sheetsInOrder.first()
         val model = before.dataModels.getValue(LIFECYCLE_MODEL)
-        val column = ColumnId.generate()
+        val column = sheet.tabularContent.columns.last()
         val detached = before.replaceSheet(sheet.copy(modelId = null, modelColumnBindings = emptyMap(), columnNames = mapOf(column.value to "Local")))
         val renamed = detached.replaceSheet(detached.documents.getValue(sheet.id).copy(columnNames = mapOf(column.value to "New")))
         val formula = "=@'${sheet.name}'!Local[1]"
@@ -153,10 +156,10 @@ class ModelFormulaProjectionPlanTest {
 
     @Test
     fun `qualified projection uses only names actually bound on the target sheet`() {
-        val before = lifecycleBoundWorkbook(lifecycleWorkbook())
+        val before = workbookWithOrdinaryColumn()
         val sheet = before.sheetsInOrder.first()
         val model = before.dataModels.getValue(LIFECYCLE_MODEL)
-        val local = ColumnId.generate()
+        val local = sheet.tabularContent.columns.last()
         val detached = before.replaceSheet(sheet.copy(modelId = null, modelColumnBindings = emptyMap(), columnNames = mapOf(local.value to "Input")))
         val renamed = detached.replaceSheet(detached.documents.getValue(sheet.id).copy(columnNames = mapOf(local.value to "Next")))
         val formula = "=@'${sheet.name}'!Input[1]+@'${sheet.name}'!Unknown[1]"
@@ -165,4 +168,75 @@ class ModelFormulaProjectionPlanTest {
         assertEquals(formula, applyFormulaNameEdits(formula, renamedDeclarationEdits(missing, missing, model, formula)))
     }
 
+    @Test
+    fun `qualified positional projections reject aliases and preserve stable surviving columns`() {
+        val base = workbookWithOrdinaryColumn()
+        val original = base.sheetsInOrder.first()
+        val sheet = original.copy(name = "Source", modelId = null, modelColumnBindings = emptyMap(), columnNames = emptyMap())
+        val before = base.replaceSheet(sheet)
+        val model = before.dataModels.getValue(LIFECYCLE_MODEL)
+        val first = sheet.tabularContent.columns.first()
+        val second = sheet.tabularContent.columns[1]
+        val renamed = before.replaceSheet(sheet.copy(columnNames = mapOf(first.value to "Revenue", second.value to "Other")))
+        fun project(text: String, from: WorkbookState = before, to: WorkbookState = renamed): String =
+            applyFormulaNameEdits(text, renamedDeclarationEdits(from, to, model, text))
+
+        assertEquals("=@Source!Revenue[1]:Other[2]", project("=@Source!A[1]:B[2]"))
+        assertEquals("=@Source!\$Revenue[1]", project("=@Source!%\$a[1]"))
+        assertEquals("=@Source!Revenue[1]:Other", project("=@Source!A[1]:B"))
+        assertEquals("=@Source!'A'[1]", project("=@Source!'A'[1]"))
+        assertEquals("=@Source!ZZZ[1]", project("=@Source!ZZZ[1]"))
+        assertEquals("=@Source!A[1]", project("=@Source!A[1]", renamed, before))
+        assertEquals("=@Source!%A[1]", project("=@Source!%A[1]", renamed, before))
+        assertEquals("Revenue", projectedColumnToken(renamed, renamed.documents.getValue(sheet.id), first.value))
+        assertNull(projectedColumnToken(renamed, renamed.documents.getValue(sheet.id), "not-a-column"))
+    }
+
+    @Test
+    fun `live property names override stale ordinary names and removed names do not shadow defaults`() {
+        val before = workbookWithOrdinaryColumn()
+        val sheet = before.sheetsInOrder.first()
+        val bound = sheet.modelColumnBindings.getValue(LIFECYCLE_INPUT)
+        val other = sheet.tabularContent.columns.last()
+        val named = sheet.copy(columnNames = mapOf(bound.value to "Stale", ColumnId.generate().value to "C"))
+        assertEquals("Input", projectedColumnToken(before, named, bound.value))
+        assertEquals("C", projectedColumnToken(before, named, other.value))
+        val shadowed = named.copy(columnNames = mapOf(bound.value to "Stale", other.value to "A"))
+        assertEquals("A", projectedColumnToken(before, shadowed, other.value))
+    }
+
+    @Test
+    fun `qualified name resolution ignores detached or stale bindings before positional fallback`() {
+        val base = workbookWithOrdinaryColumn()
+        val sheet = base.sheetsInOrder.first()
+        val model = base.dataModels.getValue(LIFECYCLE_MODEL)
+        val bound = sheet.modelColumnBindings.getValue(LIFECYCLE_INPUT)
+        val ordinary = sheet.tabularContent.columns.last()
+        val name = "=@'${sheet.name}'!Input[1]"
+        fun project(from: WorkbookState, to: WorkbookState, formula: String = name) =
+            applyFormulaNameEdits(formula, renamedDeclarationEdits(from, to, model, formula))
+        val noBinding = base.replaceSheet(sheet.copy(modelColumnBindings = sheet.modelColumnBindings - LIFECYCLE_INPUT,
+            columnNames = mapOf(ordinary.value to "Input")))
+        val renamed = noBinding.replaceSheet(noBinding.documents.getValue(sheet.id).copy(columnNames = mapOf(ordinary.value to "New")))
+        assertEquals("=@'${sheet.name}'!New[1]", project(noBinding, renamed))
+        val missingColumn = ColumnId.generate()
+        val orphan = base.replaceSheet(sheet.copy(modelColumnBindings = sheet.modelColumnBindings + (LIFECYCLE_INPUT to missingColumn)))
+        assertEquals(name, project(orphan, renamed))
+        val staleName = base.replaceSheet(sheet.copy(columnNames = mapOf(missingColumn.value to "Input")))
+        assertEquals(name, project(staleName, staleName))
+        val overridden = base.replaceSheet(sheet.copy(columnNames = mapOf(bound.value to "Other")))
+        assertEquals("=@'${sheet.name}'!Other[1]", project(overridden, overridden, "=@'${sheet.name}'!Other[1]"))
+        assertEquals("=@'${sheet.name}'!A[1]", project(base, renamed, "=@'${sheet.name}'!A[1]"))
+        assertEquals("=@'${sheet.name}'!A1[1]", project(base, renamed, "=@'${sheet.name}'!A1[1]"))
+    }
+
+}
+
+private fun workbookWithOrdinaryColumn(): WorkbookState {
+    val workbook = lifecycleBoundWorkbook(lifecycleWorkbook())
+    val sheet = workbook.sheetsInOrder.first()
+    val content = sheet.tabularContent
+    return workbook.replaceSheet(sheet.copy(content = TabularContent(
+        content.rows, content.columns + ColumnId.generate(), content.cellContents,
+    )))
 }

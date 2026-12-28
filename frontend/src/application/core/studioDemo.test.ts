@@ -2,8 +2,9 @@ import { expect, it } from 'vitest';
 import { FormulaCalculation } from '@calculation/formulaCalculation';
 import { commitCellRawContent } from '@workbook/mutations/operations';
 import { applyAxisPermutation } from '@workbook/mutations/reorderAxis';
+import { projectStoredFormula } from '@workbook/formula/storedFormulaProjection';
 import { calculationProjection } from '@workbook/read/calculationProjection';
-import { sheetsInOrder } from '@workbook/read/queries';
+import { cellRawContent, sheetsInOrder } from '@workbook/read/queries';
 import { appendModelEntry } from './modelRowAppend';
 import { deleteRow } from './deleteRow';
 import { buildStudioDemoWorkbook } from './studioDemo';
@@ -24,6 +25,8 @@ it('opens an error-free studio workbook with linked model records, budgets and m
   expect(snapshot[freelance!.id]?.H4).toMatchObject({ kind: 'number', value: 0 });
   expect(snapshot[labour!.id]?.D2).toMatchObject({ kind: 'number', value: 5188 });
   expect(snapshot[expenses!.id]?.B2).toMatchObject({ kind: 'number', value: 2000 });
+  expect(projectStoredFormula(cellRawContent(report!, 'L5')!, workbook, report!.id).text)
+    .toBe("=BUDGET_STATUS(@'Total Cost'[5], @'Cost Budget'[5], @$Client[$3])");
   expect(snapshot[report!.id]).toMatchObject({
     L5: { kind: 'text', value: 'On track' },
     L7: { kind: 'text', value: 'Near budget' },

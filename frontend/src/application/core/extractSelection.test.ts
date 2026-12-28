@@ -31,9 +31,9 @@ describe('complete selection extraction', () => {
     expect(result.origin).toEqual({ row: 0, column: 0 });
     expect(target.content.cells[cellIdentityKey({ rowId: ids[1]!, columnId: ids[2]! })]).toBe('42');
     const movedFormula = target.content.cells[cellIdentityKey({ rowId: ids[1]!, columnId: ids[3]! })]!;
-    expect(projectStoredFormula(movedFormula, result.workbook, target.id).text).toBe('=@A[1]+@Source!C[3]');
+    expect(projectStoredFormula(movedFormula, result.workbook, target.id).text).toBe('=@Named[1]+@Source!C[3]');
     const inbound = Object.values(result.workbook.documents.other!.content.cells)[0]!;
-    expect(projectStoredFormula(inbound, result.workbook, other.id).text).toBe('=@Target!A[1]');
+    expect(projectStoredFormula(inbound, result.workbook, other.id).text).toBe('=@Target!Named[1]');
     expect(remaining.content.rows).toEqual(source.content.rows);
     expect(remaining.content.cells[cellIdentityKey(a1)]).toBeUndefined();
     expect(remaining.presentation.formatOverrides!.cells[cellIdentityKey(a1)]).toBeUndefined();
@@ -62,7 +62,7 @@ describe('complete selection extraction', () => {
   });
   it('rejects split ranges without changing any part of the workbook', () => {
     const { workbook, source, other, request } = fixture();
-    other.content.cells[cellIdentityKey(cellIdentityAt(other.content, 'A1')!)] = prepareUserFormula('=SUM(@Source!A[1]:C[3])', workbook, other.id);
+    other.content.cells[cellIdentityKey(cellIdentityAt(other.content, 'A1')!)] = prepareUserFormula('=SUM(@Source!Named[1]:C[3])', workbook, other.id);
     const before = structuredClone(workbook);
     expect(extractSelection(workbook, { ...request, selection: { kind: 'rows', start: source.content.rows[1]!, end: source.content.rows[1]! }, targetColumns: [ids[2]!, ids[3]!, ids[6]!] })).toEqual({ ok: false, reason: 'unrepresentable-range' });
     expect(workbook).toEqual(before);
@@ -71,7 +71,7 @@ describe('complete selection extraction', () => {
     const { source, request } = fixture();
     const model = sheetDocument({ id: 'modelSheet', name: 'ModelSheet', rowCount: 0, columnCount: 1 });
     model.modelId = 'model'; model.modelColumnBindings = { calc: model.content.columns[0]! };
-    const workbook = modelWorkbook(declaration([calculatedProperty('calc', '=@Source!A[1]')]), [source, model]);
+    const workbook = modelWorkbook(declaration([calculatedProperty('calc', '=@Source!Named[1]')]), [source, model]);
     const before = structuredClone(workbook);
     expect(extractSelection(workbook, request)).toEqual({ ok: false, reason: 'protected-model-formula' });
     expect(workbook).toEqual(before);

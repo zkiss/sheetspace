@@ -80,12 +80,12 @@ describe('stored identity analysis', () => {
 
   it('retains original range endpoint order and property identities in the overlay', () => {
     const modeled: Workbook = { ...workbook, documents: { [sheet.id]: { ...sheet, modelId: 'model', modelColumnBindings: { cost: sheet.content.columns[1] } } }, dataModels: { model: { id: 'model', name: 'Model', columns: [{ id: 'cost', name: 'Cost', kind: 'manual', type: 'float' }] } } };
-    const content = prepareUserFormula('=@Cost[2]:Cost[1]+@B[2]:A[1]', modeled, sheet.id);
+    const content = prepareUserFormula('=@Cost[2]:Cost[1]+@Cost[2]:A[1]', modeled, sheet.id);
 
     const analysis = analyzeStoredFormula(content, modeled);
 
     expect(analysis.references[0].reference).toMatchObject({ propertyId: 'cost', range: { startPropertyId: 'cost', endPropertyId: 'cost', start: { columnId: sheet.content.columns[1], rowId: sheet.content.rows[1] }, end: { columnId: sheet.content.columns[1], rowId: sheet.content.rows[0] } } });
-    expect(analysis.references[1].reference?.range).toEqual({ start: { columnId: sheet.content.columns[1], rowId: sheet.content.rows[1] }, end: { columnId: sheet.content.columns[0], rowId: sheet.content.rows[0] } });
+    expect(analysis.references[1].reference?.range).toMatchObject({ startPropertyId: 'cost', start: { columnId: sheet.content.columns[1], rowId: sheet.content.rows[1] }, end: { columnId: sheet.content.columns[0], rowId: sheet.content.rows[0] } });
   });
 
   it('never retries unresolved slots or supplies missing sheet context on read', () => {

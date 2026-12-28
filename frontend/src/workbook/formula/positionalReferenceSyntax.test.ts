@@ -154,10 +154,10 @@ describe('invalid position and stored reference boundaries', () => {
     expect(syntax.result).toEqual({ kind: 'error', raw, error: '#PARSE!' });
   });
 
-  it('does not reinterpret a named end column as an A1 endpoint', () => {
+  it('resolves a named end column independently of a positional start', () => {
     const raw = '=@A[#1]:B';
     const syntax = parseUserFormulaSyntax(raw, (_sheet, name) => name === 'B');
-    expect(syntax.result).toEqual({ kind: 'error', raw, error: '#PARSE!' });
+    expect(syntax.result).toMatchObject({ kind: 'formula', expression: { kind: 'row-reference', endpoints: [{ kind: 'a1' }, { kind: 'named', open: true }] } });
     expect(parseUserFormulaSyntax(raw).result).toMatchObject({ kind: 'formula', expression: { kind: 'row-reference' } });
   });
 

@@ -343,7 +343,7 @@ export class FormulaParser {
       second = open?.endpoint;
       if (open) this.index = open.end;
     }
-    if (!second || endpointFamily(first) !== endpointFamily(second)) {
+    if (!second || ((endpointFamily(first) === 'a1' || endpointFamily(first) === 'named') !== (endpointFamily(second) === 'a1' || endpointFamily(second) === 'named'))) {
       return this.error();
     }
     const secondEnd = this.index;

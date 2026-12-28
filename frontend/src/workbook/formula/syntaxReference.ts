@@ -63,7 +63,7 @@ export function makeFormulaReference(
   second: Endpoint | undefined,
   base: { sheetId?: string; sourceSpan: FormulaSourceSpan; sheetReferenceSpan?: FormulaSourceSpan },
 ): FormulaReference {
-  if ([first, second].some((endpoint) => endpoint?.rowMode === 'positional' || endpoint?.kind === 'positional-canonical' || endpoint?.kind === 'open-canonical')) {
+  if ([first, second].some((endpoint) => endpoint?.rowMode === 'positional' || endpoint?.kind === 'positional-canonical' || endpoint?.kind === 'open-canonical') || (second && ((first.kind === 'a1' && second.kind === 'named') || (first.kind === 'named' && second.kind === 'a1')))) {
     return { kind: 'row-reference', ...base, endpoints: second ? [first, second] : [first] };
   }
   if (first.kind === 'named') {
@@ -79,7 +79,8 @@ export function makeFormulaReference(
       ...(named ? { propertyId: value.propertyId } : {}),
       ...(second ? { range: {
         ...(second.open ? { open: true } : {}), start: coordinate, end: { columnId: endValue!.columnId, rowId: endValue!.rowId },
-        ...(named ? { startPropertyId: value.propertyId, endPropertyId: endValue!.propertyId } : {}),
+        ...(value.propertyId ? { startPropertyId: value.propertyId } : {}),
+        ...(endValue!.propertyId ? { endPropertyId: endValue!.propertyId } : {}),
       } } : {}),
     };
   }
@@ -88,36 +89,38 @@ export function makeFormulaReference(
 }
 
 export function parseOpenEndpoint(input: string, start: number, first: Endpoint, qualifier: string | undefined, isNamedColumn: FormulaNamedColumnPredicate | undefined, userReferences: boolean): { endpoint: Endpoint; end: number } | undefined {
-  if (input[start] === '%' && first.kind === 'a1') {
+  if (input[start] === '%' && (first.kind === 'a1' || first.kind === 'named')) {
     const match = /^%(\$?)([A-Za-z]+)/.exec(input.slice(start));
     const column = match && columnLabelToIndex(match[2]);
     if (!match || !column || !column.ok || input[start + match[0].length] === '[') return undefined;
     const end = start + match[0].length;
-    return { end, endpoint: { kind: 'a1', open: true, anchors: { column: Boolean(match[1]), row: false }, value: { columnIndex: column.value, rowIndex: first.value.rowIndex }, sourceSpan: { start: start + 1, end: end + 1 }, payloadSpans: referencePayloadSpans(start + 1 + match[1].length, end, end, end) } };
+    return { end, endpoint: { kind: 'a1', open: true, anchors: { column: Boolean(match[1]), row: false }, value: { columnIndex: column.value, rowIndex: first.kind === 'a1' ? first.value.rowIndex : first.value.row - 1 }, sourceSpan: { start: start + 1, end: end + 1 }, payloadSpans: referencePayloadSpans(start + 1 + match[1].length, end, end, end) } };
   }
   const text = input.slice(start);
   const anchor = text.startsWith('$');
   const rest = text.slice(Number(anchor));
-  const stable = !userReferences && (first.kind === 'canonical' || first.kind === 'stored-named' || first.kind === 'positional-canonical') && /^~([0-9a-f]+)~([0-9a-f]+)/i.exec(rest);
+  const stable = !userReferences && (first.kind === 'canonical' || first.kind === 'stored-named' || first.kind === 'positional-canonical') && /^~(n?)([0-9a-f]*)~([0-9a-f]+)/i.exec(rest);
   const named = /^(?:'((?:[^']|'')+)'|([A-Za-z][A-Za-z0-9_]*))/.exec(rest);
   const length = stable ? stable[0].length : named?.[0].length;
   if (!length || (!stable && rest[length] === '[')) return undefined;
   const end = start + Number(anchor) + length;
   const base = { open: true, anchors: { column: anchor, row: false }, sourceSpan: { start: start + 1, end: end + 1 }, payloadSpans: referencePayloadSpans(start + Number(anchor), end, end, end) };
   if (stable && (first.kind === 'canonical' || first.kind === 'stored-named' || first.kind === 'positional-canonical')) {
-    const left = decodeStableId(stable[1]), columnId = decodeStableId(stable[2]);
-    if (!left || !columnId) return undefined;
-    if (first.kind === 'positional-canonical') return { end, endpoint: { ...base, open: true, kind: 'open-canonical', value: { columnId, ...(first.value.propertyId === undefined ? {} : { propertyId: left }) } } };
-    return { end, endpoint: first.kind === 'canonical'
+    const left = stable[2] ? decodeStableId(stable[2]) : undefined, columnId = decodeStableId(stable[3]);
+    if (!columnId || stable[2] && !left) return undefined;
+    const propertyId = !stable[1] && (first.kind === 'canonical' || first.kind === 'positional-canonical') && left === columnId ? undefined : left;
+    if (first.kind === 'positional-canonical') return { end, endpoint: { ...base, open: true, kind: 'open-canonical', value: { columnId, ...(propertyId === undefined ? {} : { propertyId }) } } };
+    return { end, endpoint: propertyId === undefined
       ? { ...base, kind: 'canonical', value: { columnId, rowId: first.value.rowId } }
-      : { ...base, kind: 'stored-named', value: { propertyId: left, columnId, rowId: first.value.rowId } } };
+      : { ...base, kind: 'stored-named', value: { propertyId, columnId, rowId: first.value.rowId } } };
   }
   const name = named?.[1]?.replace(/''/g, "'") ?? named?.[2];
   if (!name) return undefined;
-  if (first.kind === 'named') return { end, endpoint: { ...base, kind: 'named', value: { propertyName: name, row: first.value.row } } };
-  if (first.kind === 'a1' && !isNamedColumn?.(qualifier, name, base.payloadSpans.column)) {
+  if (first.kind === 'named' || first.kind === 'a1') {
+    const row = first.kind === 'named' ? first.value.row : first.value.rowIndex + 1;
+    if (isNamedColumn?.(qualifier, name, base.payloadSpans.column) || named?.[1]) return { end, endpoint: { ...base, kind: 'named', value: { propertyName: name, row } } };
     const column = columnLabelToIndex(name);
-    if (column.ok) return { end, endpoint: { ...base, kind: 'a1', value: { columnIndex: column.value, rowIndex: first.value.rowIndex } } };
+    if (column.ok) return { end, endpoint: { ...base, kind: 'a1', value: { columnIndex: column.value, rowIndex: row - 1 } } };
   }
   return undefined;
 }

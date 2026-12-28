@@ -190,6 +190,7 @@ function bindEndpoint(endpoint: FormulaReferenceLexeme['endpoints'][number], she
   if (!endpoint.open && endpoint.rowMode !== 'positional' && (endpoint.kind === 'a1' ? endpoint.value.rowIndex : endpoint.value.row - 1) >= 2147483647) return undefined;
   const property = endpoint.kind === 'named' ? namedColumns(workbook, sheet).find((property) => property.name === (endpoint.value as { propertyName: string }).propertyName) : undefined;
   const columnId = endpoint.kind === 'a1' ? sheet.content.columns[endpoint.value.columnIndex] : property?.columnId;
+  if (endpoint.kind === 'a1' && namedColumns(workbook, sheet).some((item) => item.columnId === columnId)) return undefined;
   const rowIndex = endpoint.kind === 'a1' ? endpoint.value.rowIndex : endpoint.value.row - 1;
   if (columnId && sheet.content.columns.includes(columnId) && (endpoint.open || endpoint.rowMode === 'positional')) return formatCanonicalFormulaEndpoint({ columnId, rowIndex }, endpoint.anchors, property?.id, endpoint.open);
   const rowId = sheet.content.rows[rowIndex] ?? (modelTemplate ? 'unavailable-model-row' : undefined);

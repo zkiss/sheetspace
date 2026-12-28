@@ -61,7 +61,7 @@ describe('model entry drafts', () => {
     sheet.modelColumnBindings = { number: sheet.content.columns[0] };
     const committed = { ...workbookWithSheets([sheet]), dataModels: { [model.id]: model } };
     const before = structuredClone(committed);
-    for (const [raw, invalid] of [['=SUM(@A[1]:A[2])', false], ['=@A[3]', true], ['=SUM(@A[1]:A[3])', true], ['=@B[1]', true]] as const) {
+    for (const [raw, invalid] of [['=SUM(@Number[1]:Number[2])', false], ['=@Number[3]', true], ['=SUM(@Number[1]:Number[3])', true], ['=@B[1]', true]] as const) {
       const draft = changeEntryField(createModelEntryDraft(model), model, 'number', raw, committed, sheet.id);
       expect(validateEntryDraft(draft, model, committed, sheet.id).firstInvalid).toBe(invalid ? 'number' : undefined);
     }

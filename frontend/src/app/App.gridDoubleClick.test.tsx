@@ -26,7 +26,7 @@ function setup(calculated = false) {
   let workbook = workbookWithSheets([sheet]);
   if (calculated) {
     const model = { id: 'model', name: 'Model', columns: [
-      { id: 'total', name: 'Total', kind: 'calculated' as const, type: 'float' as const, formula: '=SUM(@B[1]) * 2' },
+      { id: 'total', name: 'Total', kind: 'calculated' as const, type: 'float' as const, formula: '=SUM(@Input[1]) * 2' },
       { id: 'input', name: 'Input', kind: 'manual' as const, type: 'float' as const },
     ] };
     const bound = bindSheetToModel({ ...workbook, dataModels: { model } }, sheet.id, model.id, () => 'unused-column');
@@ -63,10 +63,10 @@ describe('grid-retargeted double click editing', () => {
     doubleClickCell(cell('A1'), 50);
     const editor = screen.getByRole('textbox', { name: 'Inputs A1 editor' });
     expect(editor).toHaveFocus();
-    expect(editor).toHaveValue('=SUM(@B[1]) * 2');
+    expect(editor).toHaveValue('=SUM(@Input[1]) * 2');
     expect(editor).toHaveAttribute('aria-readonly', 'true');
     fireEvent.change(editor, { target: { value: '=999' } });
-    expect(editor).toHaveValue('=SUM(@B[1]) * 2');
+    expect(editor).toHaveValue('=SUM(@Input[1]) * 2');
     fireEvent.keyDown(editor, { key: 'Enter' });
     expect(api.writeCells).not.toHaveBeenCalled();
     expect(cell('A1')).toHaveTextContent('6');

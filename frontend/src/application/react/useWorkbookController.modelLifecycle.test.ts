@@ -14,7 +14,7 @@ const receipt = (operationId: string, workbook: Workbook) => ({ operationId, tra
 
 const model: DataModel = { id: 'model', name: 'Invoice', columns: [
   { id: 'input', name: 'Input', kind: 'manual', type: 'float' },
-  { id: 'output', name: 'Output', kind: 'calculated', type: 'float', formula: '=@A[1]*2' },
+  { id: 'output', name: 'Output', kind: 'calculated', type: 'float', formula: '=@Input[1]*2' },
 ] };
 
 function initialWorkbook(): Workbook {

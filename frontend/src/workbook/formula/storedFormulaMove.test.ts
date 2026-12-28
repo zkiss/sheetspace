@@ -166,9 +166,9 @@ describe('stored formula move', () => {
     for (const [text, mappings, expected] of [
       ['=@Revenue', [mapping('A1', 'B1')], '=@Cost[1]'],
       ['=@Revenue', [mapping('A1', 'C1')], '=@C[1]'],
-      ['=SUM(@Revenue[1]:Cost[1])', [mapping('A1', 'B1'), mapping('B1', 'C1')], '=SUM(@B[1]:C[1])'],
-      ['=SUM(@Revenue[#1]:Cost[1])', [mapping('A1', 'B1'), mapping('B1', 'C1')], '=SUM(@A[#1]:C[1])'],
-      ['=SUM(@Cost[1]:Revenue[#1])', [mapping('A1', 'B1'), mapping('B1', 'C1')], '=SUM(@C[1]:A[#1])'],
+      ['=SUM(@Revenue[1]:Cost[1])', [mapping('A1', 'B1'), mapping('B1', 'C1')], '=SUM(@Cost[1]:C[1])'],
+      ['=SUM(@Revenue[#1]:Cost[1])', [mapping('A1', 'B1'), mapping('B1', 'C1')], '=SUM(@Revenue[#1]:C[1])'],
+      ['=SUM(@Cost[1]:Revenue[#1])', [mapping('A1', 'B1'), mapping('B1', 'C1')], '=SUM(@C[1]:Revenue[#1])'],
       ['=SUM(@Revenue[#1]:Cost[1])', [mapping('B1', 'A1')], '=SUM(@Revenue[#1]:Revenue[1])'],
     ] as const) {
       const content = prepareUserFormula(text, book, source.id);

@@ -39,53 +39,53 @@ describe('detached record value validation with the shared formula engine', () =
     ['int', '=IF(TRUE,2,1/0)', true], ['int', '=IF(FALSE,1/0,2)', true],
     ['int', '=IFERROR(1/0,2)', true], ['int', '=IFERROR("text",2)', false],
     ['boolean', '=AND(TRUE,NOT(FALSE))', true], ['boolean', '=OR(TRUE,1/0)', true],
-    ['int', '=SUM(@A[1]:A[3])', true], ['int', '=AVERAGE(@A[1]:A[3])', true],
-    ['int', '=SUM(@B[1]:B[3])', true], ['int', '=@A[1]:A[3]', false],
-    ['int', '=COUNTIF(@A[1]:A[3],">2")', true], ['int', '=SUMIF(@A[1]:A[3],">2")', true],
-    ['int', '=AVERAGEIF(@A[1]:A[3],">2")', false], ['int', '=SUMIFS(@A[1]:A[3],@A[1]:A[3],">2")', false],
-    ['int', '=COUNTIFS(@A[1]:A[3],">2")', false], ['int', '=AVERAGEIFS(@A[1]:A[3],@A[1]:A[3],">2")', false],
+    ['int', '=SUM(@Value[1]:Value[3])', true], ['int', '=AVERAGE(@Value[1]:Value[3])', true],
+    ['int', '=SUM(@B[1]:B[3])', true], ['int', '=@Value[1]:Value[3]', false],
+    ['int', '=COUNTIF(@Value[1]:Value[3],">2")', true], ['int', '=SUMIF(@Value[1]:Value[3],">2")', true],
+    ['int', '=AVERAGEIF(@Value[1]:Value[3],">2")', false], ['int', '=SUMIFS(@Value[1]:Value[3],@Value[1]:Value[3],">2")', false],
+    ['int', '=COUNTIFS(@Value[1]:Value[3],">2")', false], ['int', '=AVERAGEIFS(@Value[1]:Value[3],@Value[1]:Value[3],">2")', false],
     ['int', '=@Value[1]', true], ['int', '=SUM(@Value[1]:Value[3])', true],
-    ['int', '=@A[4]', false], ['int', '=@missing!A[1]', false], ['int', '=@A[3]', true],
+    ['int', '=@Value[4]', false], ['int', '=@missing!A[1]', false], ['int', '=@Value[3]', true],
   ] as const)('validates %s content %j as %s', (type, content, expected) => {
     expect(valid(content, type)).toBe(expected);
   });
 
   it('rejects malformed opaque content and noncanonical stored input rather than treating it as user text', () => {
     const workbook = records();
-    for (const content of ['=~{not-hex}', '=~{1234', '=@A[1]', '=~{0041}+1']) {
+    for (const content of ['=~{not-hex}', '=~{1234', '=@Value[1]', '=~{0041}+1']) {
       expect(validRecordValues(workbook, 'records', { value: content })).toBe(false);
     }
   });
 
   it('does not resolve opaque text or execute JavaScript source', () => {
     expect(valid('=globalThis.process.exit()', 'int')).toBe(false);
-    expect(valid('="@A[1]"', 'string')).toBe(true);
+    expect(valid('="@Value[1]"', 'string')).toBe(true);
   });
 
   it('validates only traversed dependencies, including typed transitive cells and cycles', () => {
     const workbook = records();
     const sheet = workbook.documents.records;
     const coordinate = (row: number) => cellIdentityKey({ rowId: sheet.content.rows[row], columnId: sheet.content.columns[0] });
-    sheet.content.cells[coordinate(0)] = prepareUserFormula('=@A[2]*2', workbook, sheet.id);
-    expect(valid('=@A[1]', 'int', workbook)).toBe(true);
+    sheet.content.cells[coordinate(0)] = prepareUserFormula('=@Value[2]*2', workbook, sheet.id);
+    expect(valid('=@Value[1]', 'int', workbook)).toBe(true);
     sheet.content.cells[coordinate(1)] = 'wrong type';
-    expect(valid('=@A[1]', 'int', workbook)).toBe(false);
-    expect(valid('=IF(TRUE,2,@A[1])', 'int', workbook)).toBe(true);
-    sheet.content.cells[coordinate(1)] = prepareUserFormula('=@A[1]', workbook, sheet.id);
-    expect(valid('=@A[1]', 'int', workbook)).toBe(false);
+    expect(valid('=@Value[1]', 'int', workbook)).toBe(false);
+    expect(valid('=IF(TRUE,2,@Value[1])', 'int', workbook)).toBe(true);
+    sheet.content.cells[coordinate(1)] = prepareUserFormula('=@Value[1]', workbook, sheet.id);
+    expect(valid('=@Value[1]', 'int', workbook)).toBe(false);
     expect(valid('=2', 'int', workbook)).toBe(true);
     sheet.content.cells[coordinate(1)] = '=~{invalid}';
-    expect(valid('=@A[1]', 'int', workbook)).toBe(false);
+    expect(valid('=@Value[1]', 'int', workbook)).toBe(false);
   });
 
   it('blocks persisted lazy cycles without visiting detached fallback branches', () => {
     const workbook = records();
     const sheet = workbook.documents.records;
     const key = cellIdentityKey({ rowId: sheet.content.rows[0], columnId: sheet.content.columns[0] });
-    sheet.content.cells[key] = prepareUserFormula('=IFERROR(2,@A[1])', workbook, sheet.id);
-    expect(valid('=IFERROR(@A[1],3)', 'int', workbook)).toBe(false);
-    expect(valid('=ISERROR(@A[1])', 'boolean', workbook)).toBe(false);
-    expect(valid('=IF(TRUE,2,@A[1])', 'int', workbook)).toBe(true);
+    sheet.content.cells[key] = prepareUserFormula('=IFERROR(2,@Value[1])', workbook, sheet.id);
+    expect(valid('=IFERROR(@Value[1],3)', 'int', workbook)).toBe(false);
+    expect(valid('=ISERROR(@Value[1])', 'boolean', workbook)).toBe(false);
+    expect(valid('=IF(TRUE,2,@Value[1])', 'int', workbook)).toBe(true);
   });
 
   it('preserves committed range membership and does not expose any submitted field as a target', () => {
@@ -97,7 +97,7 @@ describe('detached record value validation with the shared formula engine', () =
     expect(workbook).toEqual(before);
     workbook.documents.records.content.rows = [];
     workbook.documents.records.content.cells = {};
-    expect(valid('=@A[1]', 'int', workbook)).toBe(false);
+    expect(valid('=@Value[1]', 'int', workbook)).toBe(false);
     expect(valid('=SUM()', 'int', workbook)).toBe(true);
   });
 

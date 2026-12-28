@@ -7,7 +7,7 @@ import { decodeCellTextLiteral } from '@workbook/core/cellLiteral';
 import { prepareCellInput } from './cellInputPreparation';
 import type { Workbook } from '@workbook/core/model';
 
-const model = declaration([manualProperty('input', 'Input'), manualProperty('extra', 'Extra'), calculatedProperty('result', '=@A[1]+@B[1]', 'Result')]);
+const model = declaration([manualProperty('input', 'Input'), manualProperty('extra', 'Extra'), calculatedProperty('result', '=@Input[1]+@Extra[1]', 'Result')]);
 const makeSheet = (id = 'sheet', rowCount = 2) => sheetDocument({ id, name: id === 'sheet' ? 'Sheet' : 'Other', columnCount: 3, rowCount, cells: rowCount ? { A1: id === 'sheet' ? '3' : '20', B1: '7', ...(rowCount > 1 ? { A2: '4', B2: '8' } : {}) } : {} });
 const setFormula = (workbook: Workbook, sheetId: string, address: string, formula: string) => {
   const sheet = workbook.documents[sheetId]!;
@@ -56,13 +56,13 @@ describe('stable-property model reconciliation', () => {
   });
 
   it('preserves A1, named and cross-sheet reference identities and unchanged template targets on reorder', () => {
-    const named = declaration([manualProperty('input', 'Input'), manualProperty('extra', 'Extra'), calculatedProperty('result', "=@'Input'[1]+@B[1]", 'Result')]);
+    const named = declaration([manualProperty('input', 'Input'), manualProperty('extra', 'Extra'), calculatedProperty('result', "=@'Input'[1]+@Extra[1]", 'Result')]);
     const external = sheetDocument({ id: 'external', name: 'External', rowCount: 1, columnCount: 3 });
     const bound = bindModelSheets(modelWorkbook(named, [makeSheet(), external]), ['sheet']);
-    setFormula(bound, 'external', 'A1', '=@Sheet!A[1]');
-    setFormula(bound, 'external', 'C1', '=@Sheet!C[1]');
+    setFormula(bound, 'external', 'A1', '=@Sheet!Input[1]');
+    setFormula(bound, 'external', 'C1', '=@Sheet!Result[1]');
     setFormula(bound, 'external', 'B1', "=@Sheet!'Input'[1]");
-    setFormula(bound, 'sheet', 'B1', '=@A[1]*3');
+    setFormula(bound, 'sheet', 'B1', '=@Input[1]*3');
     const changed = declaration([{ ...named.columns[2]!, name: 'Output' }, { ...named.columns[1]!, name: 'Input' }, { ...named.columns[0]!, name: 'Original' }]);
 
     const next = successfulModelMutation(replaceModelDeclaration(bound, changed, freshColumns()));
@@ -77,11 +77,11 @@ describe('stable-property model reconciliation', () => {
   });
 
   it('resolves edited templates against the new layout, including simultaneous cross-sheet changes', () => {
-    const cross = declaration([manualProperty('input'), calculatedProperty('result', '=@A[1]*2')]);
+    const cross = declaration([manualProperty('input'), calculatedProperty('result', '=@input[1]*2')]);
     const first = sheetDocument({ id: 'sheet', name: 'Sheet', columnCount: 2, rowCount: 2, cells: { A1: '3', A2: '4' } });
     const second = sheetDocument({ id: 'other', name: 'Other', columnCount: 2, rowCount: 1, cells: { A1: '20' } });
     const bound = bindModelSheets(modelWorkbook(cross, [first, second]), ['sheet', 'other']);
-    const changed = declaration([calculatedProperty('result', '=@Other!B[1]+@B[1]'), cross.columns[0]!]);
+    const changed = declaration([calculatedProperty('result', '=@Other!input[1]+@input[1]'), cross.columns[0]!]);
 
     const next = successfulModelMutation(replaceModelDeclaration(bound, changed, freshColumns()));
 
@@ -93,7 +93,7 @@ describe('stable-property model reconciliation', () => {
   it('keeps removed A1 and named references broken through removal and later same-name reuse', () => {
     const external = sheetDocument({ id: 'external', name: 'External', columnCount: 2, rowCount: 1 });
     const bound = bindModelSheets(modelWorkbook(model, [makeSheet(), external]), ['sheet']);
-    setFormula(bound, 'external', 'A1', '=@Sheet!A[1]');
+    setFormula(bound, 'external', 'A1', '=@Sheet!Input[1]');
     setFormula(bound, 'external', 'B1', "=@Sheet!'Input'[1]");
     const createId = freshColumns();
     const removed = successfulModelMutation(replaceModelDeclaration(bound, declaration([model.columns[1]!, model.columns[2]!]), createId));
@@ -126,10 +126,10 @@ describe('stable-property model reconciliation', () => {
 
 describe('property kind transitions and empty declarations', () => {
   it('freezes cross-sheet dependencies before any affected instance is overwritten', () => {
-    const old = declaration([manualProperty('input'), calculatedProperty('result', '=@Other!A[1]+@A[1]')]);
+    const old = declaration([manualProperty('input'), calculatedProperty('result', '=@Other!input[1]+@input[1]')]);
     const first = sheetDocument({ id: 'sheet', name: 'Sheet', columnCount: 2, rowCount: 1, cells: { A1: '3' } });
     const second = sheetDocument({ id: 'other', name: 'Other', columnCount: 2, rowCount: 1, cells: { A1: '20' } });
-    const bound = bindModelSheets(modelWorkbook(old, [first, second]), ['sheet', 'other']);
+    const bound = bindModelSheets(modelWorkbook(old, [first, second]), ['other', 'sheet']);
 
     const next = successfulModelMutation(replaceModelDeclaration(bound, declaration([calculatedProperty('input', '=100'), manualProperty('result')]), freshColumns()));
 
@@ -140,7 +140,7 @@ describe('property kind transitions and empty declarations', () => {
   });
 
   it('freezes several calculated-to-manual transitions from the complete old workbook while overwriting manual-to-calculated', () => {
-    const old = declaration([manualProperty('input'), calculatedProperty('double', '=@A[1]*2'), calculatedProperty('total', '=@B[1]+@A[1]'), { ...calculatedProperty('text', '="=1+2"'), type: 'string' }]);
+    const old = declaration([manualProperty('input'), calculatedProperty('double', '=@input[1]*2'), calculatedProperty('total', '=@double[1]+@input[1]'), { ...calculatedProperty('text', '="=1+2"'), type: 'string' }]);
     const sheet = sheetDocument({ id: 'sheet', name: 'Sheet', columnCount: 4, rowCount: 2, cells: { A1: '3', A2: '4' } });
     const bound = bindModelSheets(modelWorkbook(old, [sheet]), ['sheet']);
     const changed = declaration([manualProperty('total'), calculatedProperty('input', '=100'), manualProperty('double'), manualProperty('text')]);
@@ -160,7 +160,7 @@ describe('property kind transitions and empty declarations', () => {
     const bound = bindModelSheets(modelWorkbook(model, [makeSheet(), makeSheet('other', 0)]), ['sheet', 'other']);
 
     const empty = successfulModelMutation(replaceModelDeclaration(bound, declaration([]), freshColumns()));
-    const grown = successfulModelMutation(replaceModelDeclaration(empty, declaration([manualProperty('new'), calculatedProperty('sum', '=@A[1]+1')]), freshColumns()));
+    const grown = successfulModelMutation(replaceModelDeclaration(empty, declaration([manualProperty('new'), calculatedProperty('sum', '=@new[1]+1')]), freshColumns()));
 
     expect(empty.documents.sheet!.content.rows).toBe(bound.documents.sheet!.content.rows);
     expect(empty.documents.sheet!.content.columns).toEqual([]);

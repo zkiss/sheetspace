@@ -92,3 +92,12 @@ it('copies an anchored open range relative to its new start row', () => {
   const copied = copyCanonicalFormula(formula, cellIdentityAt(sheet.content, 'A1')!, cellIdentityAt(sheet.content, 'B2')!, resolver);
   expect(copied.ok && formulaRawForDisplay(copied.raw, workbook, sheet.id)).toBe('=SUM(@$A[$2]:C)');
 });
+
+it('rejects unbound public references when interpreting stored formulas', async () => {
+  const { analyzeFormulaSyntax } = await import('./reference');
+  const sheet = sheetDocument({ id: 'sheet', name: 'Sheet' });
+  const resolver = workbookFormulaReferenceResolver(workbookWithSheets([sheet]), sheet.id);
+  for (const raw of ['=@A[1]', '=@Missing[1]', '=1+@A[1]', '=SUM(@A[1])']) {
+    expect(analyzeFormulaSyntax(raw, resolver, true).diagnostics).toContainEqual(expect.objectContaining({ code: '#REF!' }));
+  }
+});

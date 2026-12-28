@@ -14,28 +14,28 @@ function success(result: ReturnType<typeof bindPreparedSheet>): PreparedLifecycl
 
 describe('prepared model lifecycle', () => {
   it('binds mixed declarations, preserves instances across insertion and renames, and re-prepares changed text', () => {
-    const model = declaration([manualProperty('input', 'Input'), calculatedProperty('result', '=@A[$1]+@Missing!A[1]+@bad[', 'Result')]);
+    const model = declaration([manualProperty('input', 'Input'), calculatedProperty('result', '=@Input[$1]+@Missing!A[1]+@bad[', 'Result')]);
     const sheet = sheetDocument({ id: 'sheet', name: 'Sheet', rowCount: 2, columnCount: 2, cells: { A1: '3', A2: '7' } });
     const bound = success(bindPreparedSheet({ workbook: modelWorkbook(model, [sheet]), bindings: {} }, 'sheet', model.id, freshColumns()));
     const template = bound.bindings.sheet.result;
     const current = bound.workbook.documents.sheet;
-    expect(projectStoredFormula(template.content, bound.workbook, sheet.id).text).toBe('=@A[$1]+@Missing!A[1]+@bad[');
-    expect(template.content).toContain(current.content.columns[0]);
+    expect(projectStoredFormula(template.content, bound.workbook, sheet.id).text).toBe('=@Input[$1]+@Missing!A[1]+@bad[');
+    expect(projectStoredFormula(template.content, bound.workbook, sheet.id).analysis.references[0].lexeme.endpoints[0].value).toMatchObject({ columnId: current.content.columns[0], propertyId: 'input' });
     const instance = current.content.cells[cellIdentityKey({ rowId: current.content.rows[0], columnId: current.content.columns[1] })];
-    expect(projectStoredFormula(instance, bound.workbook, sheet.id).text).toBe('=@A[$1]+@Missing!A[1]+@bad[');
-    expect(instance).toContain(current.content.columns[0]);
+    expect(projectStoredFormula(instance, bound.workbook, sheet.id).text).toBe('=@Input[$1]+@Missing!A[1]+@bad[');
+    expect(projectStoredFormula(instance, bound.workbook, sheet.id).analysis.references[0].lexeme.endpoints[0].value).toMatchObject({ columnId: current.content.columns[0], propertyId: 'input' });
     const reordered = { ...current, content: { ...current.content, rows: ['new', ...current.content.rows.slice().reverse()] } };
     const refreshed = refreshPreparedInstances({ ...bound, workbook: { ...bound.workbook, documents: { sheet: reordered } } }, bound.workbook);
     for (const [key, value] of Object.entries(current.content.cells)) expect(refreshed.workbook.documents.sheet.content.cells[key]).toBe(value);
     expect(refreshed.workbook.documents.sheet.content.cells[cellIdentityKey({ rowId: 'new', columnId: current.content.columns[1] })]).toBeDefined();
     const renamed = success(replacePreparedDeclaration(refreshed, { ...model, name: 'Renamed' }, freshColumns()));
     expect(renamed.bindings.sheet.result).toEqual(template);
-    const changed = success(replacePreparedDeclaration(renamed, { ...model, columns: [model.columns[0], calculatedProperty('result', '=@A[1]*3', 'Result')] }, freshColumns()));
-    expect(projectStoredFormula(changed.bindings.sheet.result.content, changed.workbook, sheet.id).text).toBe('=@A[1]*3');
+    const changed = success(replacePreparedDeclaration(renamed, { ...model, columns: [model.columns[0], calculatedProperty('result', '=@Input[1]*3', 'Result')] }, freshColumns()));
+    expect(projectStoredFormula(changed.bindings.sheet.result.content, changed.workbook, sheet.id).text).toBe('=@Input[1]*3');
   });
 
   it('creates templates with zero rows, materializes appended rows, and freezes stored calculations', () => {
-    const model = declaration([manualProperty('input', 'Input'), calculatedProperty('result', '=@A[1]*2', 'Result')]);
+    const model = declaration([manualProperty('input', 'Input'), calculatedProperty('result', '=@Input[1]*2', 'Result')]);
     const sheet = sheetDocument({ id: 'sheet', name: 'Sheet', rowCount: 0, columnCount: 2 });
     const bound = success(bindPreparedSheet({ workbook: modelWorkbook(model, [sheet]), bindings: {} }, 'sheet', model.id, freshColumns()));
     const current = bound.workbook.documents.sheet;
@@ -67,7 +67,7 @@ describe('prepared model lifecycle', () => {
   });
 
   it('materializes relative and anchored range recipes for each output row', () => {
-    const model = declaration([manualProperty('input', 'Input'), calculatedProperty('result', '=SUM(@A[$1]:A[1])', 'Result')]);
+    const model = declaration([manualProperty('input', 'Input'), calculatedProperty('result', '=SUM(@Input[$1]:Input[1])', 'Result')]);
     const sheet = sheetDocument({ id: 'sheet', name: 'Sheet', rowCount: 2, columnCount: 2, cells: { A1: '3', A2: '7' } });
     const bound = success(bindPreparedSheet({ workbook: modelWorkbook(model, [sheet]), bindings: {} }, 'sheet', model.id, freshColumns()));
     const result = new FormulaCalculation().updateStored(calculationProjection(bound.workbook), bound.workbook, { kind: 'structure' });
@@ -76,7 +76,7 @@ describe('prepared model lifecycle', () => {
   });
 
   it('freezes calculated-to-manual conversion without changing unrelated stored content', () => {
-    const model = declaration([manualProperty('input', 'Input'), calculatedProperty('result', '=@A[1]*2', 'Result')]);
+    const model = declaration([manualProperty('input', 'Input'), calculatedProperty('result', '=@Input[1]*2', 'Result')]);
     const sheet = sheetDocument({ id: 'sheet', name: 'Sheet', rowCount: 1, columnCount: 2, cells: { A1: '5' } });
     const bound = success(bindPreparedSheet({ workbook: modelWorkbook(model, [sheet]), bindings: {} }, 'sheet', model.id, freshColumns()));
     const converted = success(replacePreparedDeclaration(bound, { ...model, columns: [model.columns[0], manualProperty('result', 'Result')] }, freshColumns()));

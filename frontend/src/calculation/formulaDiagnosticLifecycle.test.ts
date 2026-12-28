@@ -13,13 +13,13 @@ describe('diagnostic lifecycle', () => {
     const output = sheetDocument({ id: 'summary', name: 'Summary', rowCount: 1, columnCount: 1 });
     const model = { id: 'model', name: 'Model', columns: [
       { id: 'input', name: 'Input', kind: 'manual' as const, type: 'int' as const },
-      { id: 'total', name: 'Total', kind: 'calculated' as const, type: 'int' as const, formula: '=@A[1]*2' },
+      { id: 'total', name: 'Total', kind: 'calculated' as const, type: 'int' as const, formula: '=@Input[1]*2' },
     ] };
     const initial = { ...workbookWithSheets([input, output]), dataModels: { model } };
     const binding = bindSheetToModel(initial, input.id, model.id, () => 'new-column');
     if (!binding.ok) throw new Error(binding.reason);
     const bound = binding.value;
-    const formula = prepareUserFormula('=@Inputs!B[1]', bound, output.id);
+    const formula = prepareUserFormula('=@Inputs!Total[1]', bound, output.id);
     const target = sheetDocument({ id: 'summary', name: 'Summary', rowCount: 1, columnCount: 1, cells: { A1: formula } });
     const workbook = { ...bound, documents: { ...bound.documents, summary: target } };
     const calculation = new FormulaCalculation();

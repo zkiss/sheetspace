@@ -20,7 +20,7 @@ function renamePreparedBindings(state: PreparedLifecycle, workbook: Workbook, pl
 
 export function renamePreparedOrdinaryColumn(state: PreparedLifecycle, sheetId: string, columnId: string, name: string) {
   let plans: ModelFormulaEditPlan = {};
-  const result = renameOrdinaryColumn(state.workbook, sheetId, columnId, name, (value) => { plans = value; });
+  const result = renameOrdinaryColumn(state.workbook, sheetId, columnId, name, (value) => { plans = value; }, (id) => state.bindings[id]);
   if (!result.ok) return result;
   return { ok: true as const, value: renamePreparedBindings(state, result.value, plans) };
 }

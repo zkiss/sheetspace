@@ -42,8 +42,8 @@ describe('usage queries', () => {
   });
 
   it('unions all currently bound sheets for a model property, including empty inputs', () => {
-    const first = boundSheet('first', 'First', { B1: '=@A[1]' });
-    const second = boundSheet('second', 'Second', { B1: '=@A[1]' });
+    const first = boundSheet('first', 'First', { B1: '=@Amount[1]' });
+    const second = boundSheet('second', 'Second', { B1: '=@Amount[1]' });
     const workbook = prepareFixtures(withModel(workbookWithSheets([first, second])));
 
     expect(usageQueries(workbook).forProperty({ modelId: 'budget', propertyId: 'input' })).toEqual({
@@ -74,8 +74,8 @@ describe('usage queries', () => {
   });
 
   it('does not confuse same-name properties in another model or stale bindings', () => {
-    const budget = boundSheet('budget-sheet', 'Budget sheet', { B1: '=@A[1]' });
-    const other = { ...boundSheet('other-sheet', 'Other sheet', { B1: '=@A[1]' }), modelId: 'other' };
+    const budget = boundSheet('budget-sheet', 'Budget sheet', { B1: '=@Amount[1]' });
+    const other = { ...boundSheet('other-sheet', 'Other sheet', { B1: '=@Amount[1]' }), modelId: 'other' };
     const workbook: Workbook = {
       ...withModel(workbookWithSheets([budget, other])),
       dataModels: {
@@ -89,7 +89,7 @@ describe('usage queries', () => {
   });
 
   it('uses the current workbook snapshot after formula and binding changes', () => {
-    const sheet = boundSheet('sheet', 'Sheet', { B1: '=@A[1]' });
+    const sheet = boundSheet('sheet', 'Sheet', { B1: '=@Amount[1]' });
     const initial = withModel(workbookWithSheets([sheet]));
     const changedSheet = { ...sheet, content: { ...sheet.content, cells: { ...sheet.content.cells, [key(sheet, 'B1')]: '=@C[1]' } } };
     const changed = { ...initial, documents: { [changedSheet.id]: changedSheet } };

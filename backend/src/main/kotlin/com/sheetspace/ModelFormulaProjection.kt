@@ -21,32 +21,84 @@ internal fun projectOpaqueModelTemplate(content: String, declaration: String, ed
     return applyFormulaNameEdits(content, replacements)
 }
 
-internal fun renamedDeclarationEdits(before: WorkbookState, after: WorkbookState, model: DataModel, declaration: String): List<FormulaNameEdit> {
-    return inlineFormulaReferences(declaration, false).flatMap { reference ->
-        reference.endpoints.mapNotNull { endpoint ->
-            val name = resolveProjectedName(before, after, model, reference.qualifier, endpoint.column) ?: return@mapNotNull null
-            if (name == endpoint.column) return@mapNotNull null
-            val start = endpoint.columnNameStart
-            val end = endpoint.columnNameEnd(declaration)
-            val token = if (Regex("[A-Za-z][A-Za-z0-9_]*").matches(name)) name else "'${name.replace("'", "''")}'"
-            FormulaNameEdit(start, end, token)
-        }
+internal fun projectedColumnToken(workbook: WorkbookState, sheet: SheetDocument, column: String): String? {
+    val index = sheet.tabularContent.columns.indexOfFirst { it.value == column }
+    if (index < 0) return null
+    val properties = sheet.modelId?.let(workbook.dataModels::get)?.columns.orEmpty()
+    val active = properties.mapNotNull { property ->
+        val id = sheet.modelColumnBindings[property.id]?.value
+        if (id != null && sheet.tabularContent.columns.any { it.value == id }) id to property.name else null
     }
+    val names = active + sheet.columnNames.entries.filter { entry ->
+        sheet.tabularContent.columns.any { it.value == entry.key } && active.none { it.first == entry.key }
+    }.map { it.key to it.value }
+    val name = names.find { it.first == column }?.second
+    if (name != null) return if (Regex("[A-Za-z][A-Za-z0-9_]*").matches(name)) name else "'${name.replace("'", "''")}'"
+    var number = index + 1
+    val label = buildString {
+        while (number > 0) {
+            number--
+            append('A' + number % 26)
+            number /= 26
+        }
+    }.reversed()
+    return (if (names.any { it.second == label }) "%" else "") + label
 }
 
-private fun resolveProjectedName(before: WorkbookState, after: WorkbookState, model: DataModel, qualifier: String?, name: String): String? {
+internal fun columnTokenEdit(endpoint: InlineFormulaEndpoint, declaration: String, token: String): FormulaNameEdit =
+    FormulaNameEdit(endpoint.start, endpoint.columnNameEnd(declaration),
+        (if (token.startsWith("%")) "%" else "") + (if (endpoint.columnAnchor) "$" else "") + token.removePrefix("%"))
+
+internal fun renamedDeclarationEdits(before: WorkbookState, after: WorkbookState, model: DataModel, declaration: String): List<FormulaNameEdit> =
+    inlineFormulaReferences(declaration, false).flatMap { reference ->
+        reference.endpoints.mapIndexedNotNull { index, endpoint ->
+            val token = resolveProjectedToken(before, after, model, reference.qualifier, endpoint, declaration, index > 0) ?: return@mapIndexedNotNull null
+            val edit = columnTokenEdit(endpoint, declaration, token)
+            if (declaration.substring(edit.start, edit.end) == edit.text) null else edit
+        }
+    }
+
+private fun resolveProjectedToken(before: WorkbookState, after: WorkbookState, model: DataModel, qualifier: String?, endpoint: InlineFormulaEndpoint, declaration: String, rangeEndpoint: Boolean): String? {
+    val name = endpoint.column
     if (qualifier == null) {
+        if (endpoint.escaped) return null
         val property = model.columns.find { it.name == name } ?: return null
-        return after.dataModels[model.id]?.columns?.find { it.id == property.id }?.name
+        val next = after.dataModels[model.id]?.columns?.find { it.id == property.id }?.name ?: return null
+        return if (Regex("[A-Za-z][A-Za-z0-9_]*").matches(next)) next else "'${next.replace("'", "''")}'"
     }
     val sheet = before.documents.values.find { it.name == qualifier } ?: return null
     val next = after.documents[sheet.id] ?: return null
-    val property = sheet.modelId?.let(before.dataModels::get)?.columns?.find { it.name == name && it.id in sheet.modelColumnBindings }
+    val named = resolveNamedTarget(before, sheet, name, endpoint.escaped)
+    if (named != null) {
+        val (column, propertyId) = named
+        if (propertyId.isNotEmpty() && (next.modelId != sheet.modelId || next.modelColumnBindings[propertyId]?.value != column ||
+                after.dataModels[next.modelId]?.columns?.none { it.id == propertyId } != false)) return null
+        return projectedColumnToken(after, next, column)
+    }
+    return resolvePositionalTarget(before, after, sheet, next, endpoint, declaration, rangeEndpoint)
+}
+
+private fun resolveNamedTarget(before: WorkbookState, sheet: SheetDocument, name: String, escaped: Boolean): Pair<String, String>? {
+    if (escaped) return null
+    val property = sheet.modelId?.let(before.dataModels::get)?.columns?.find {
+        it.name == name && sheet.modelColumnBindings[it.id]?.let { id -> id in sheet.tabularContent.columns } == true
+    }
     if (property != null) {
         val column = sheet.modelColumnBindings[property.id] ?: return null
-        if (next.modelId != sheet.modelId || next.modelColumnBindings[property.id] != column) return null
-        return after.dataModels[next.modelId]?.columns?.find { it.id == property.id }?.name
+        return column.value to property.id
     }
-    val column = sheet.columnNames.entries.find { it.value == name }?.key ?: return null
-    return next.columnNames[column]
+    return sheet.columnNames.entries.find { entry ->
+        entry.value == name && sheet.tabularContent.columns.any { it.value == entry.key } &&
+            sheet.modelId?.let(before.dataModels::get)?.columns.orEmpty().none { sheet.modelColumnBindings[it.id]?.value == entry.key }
+    }?.key?.let { it to "" }
+}
+
+private fun resolvePositionalTarget(before: WorkbookState, after: WorkbookState, sheet: SheetDocument, next: SheetDocument, endpoint: InlineFormulaEndpoint, declaration: String, rangeEndpoint: Boolean): String? {
+    val name = endpoint.column
+    if ((!rangeEndpoint && !declaration.substring(endpoint.columnNameEnd(declaration), endpoint.end).contains('[')) || declaration[endpoint.columnNameStart] == '\'' || !Regex("[A-Za-z]+").matches(name)) return null
+    val label = name.uppercase()
+    val index = label.fold(0L) { acc, c -> (acc * 26 + (c - 'A' + 1)).coerceAtMost(Int.MAX_VALUE.toLong()) } - 1
+    val id = sheet.tabularContent.columns.getOrNull(index.toInt())?.value ?: return null
+    if (sheet.columnNames.containsKey(id) || sheet.modelId?.let(before.dataModels::get)?.columns.orEmpty().any { sheet.modelColumnBindings[it.id]?.value == id }) return null
+    return projectedColumnToken(after, next, id)
 }

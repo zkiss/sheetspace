@@ -12,7 +12,7 @@ import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactori
 
 const model: DataModel = { id: 'model', name: 'Model', columns: [
   { id: 'input', name: 'Input', kind: 'manual', type: 'float' },
-  { id: 'output', name: 'Output', kind: 'calculated', type: 'float', formula: '=SUM(@A[1])' },
+  { id: 'output', name: 'Output', kind: 'calculated', type: 'float', formula: '=SUM(@Input[1])' },
   { id: 'extra', name: 'Extra', kind: 'manual', type: 'string' },
 ] };
 
@@ -83,7 +83,7 @@ describe('useWorkbookController calculated writes', () => {
     expect(cellRawContent(result.current.workbook.documents.sheet!, 'B2')).toBe(cellRawContent(boundWorkbook().documents.sheet!, 'B2'));
 
     act(() => expect(result.current.commands.pasteCells('sheet', 'C2', calculatedSource)).toEqual({ ok: true, changed: true }));
-    expect(projectStoredFormula(cellRawContent(result.current.workbook.documents.sheet!, 'C2')!, result.current.workbook, 'sheet').text).toBe('=SUM(@B[2])');
+    expect(projectStoredFormula(cellRawContent(result.current.workbook.documents.sheet!, 'C2')!, result.current.workbook, 'sheet').text).toBe('=SUM(@Output[2])');
   });
 
   it('rejects an external paste into a calculated destination and keeps a manual destination', async () => {

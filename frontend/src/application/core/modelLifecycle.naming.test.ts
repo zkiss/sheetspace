@@ -146,3 +146,158 @@ it.each(['', ':Missing[1]'])('projects an opaque qualified reference%s when an o
   expect(modelFormulaAssociations(result.value.bindings.consumer.result.content, declarationText)).toBeDefined();
   expect(result.value.workbook.documents.consumer.content.cells).toBe(bound.value.workbook.documents.consumer.content.cells);
 });
+
+it('renames a previously unnamed qualified target in a bound model declaration', () => {
+  const model = declaration([calculatedProperty('result', '=@Source!A[1]*2', 'Total')]);
+  const source = sheetDocument({ id: 'source', name: 'Source', rowCount: 1, columnCount: 1, cells: { A1: '7' } });
+  const consumer = sheetDocument({ id: 'consumer', name: 'Consumer', rowCount: 1, columnCount: 1, cells: { A1: 'existing' } });
+  const initial = modelWorkbook(model, [source, consumer]);
+  const bound = bindModelSheets(initial, ['consumer']);
+  const result = renameOrdinaryColumn(bound, source.id, source.content.columns[0], 'Sales');
+  if (!result.ok) throw new Error(result.reason);
+  expect(result.value.dataModels!.model.columns[0].formula).toBe('=@Source!Sales[1]*2');
+  expect(calculatedModelCells(result.value).consumer.A1?.display).toBe('14');
+});
+
+it('uses prepared authority to project a renamed formerly unnamed target', () => {
+  const model = declaration([calculatedProperty('result', '=@Source!A[1]*2', 'Total')]);
+  const source = sheetDocument({ id: 'source', name: 'Source', rowCount: 1, columnCount: 1, cells: { A1: '7' } });
+  const consumer = sheetDocument({ id: 'consumer', name: 'Consumer', rowCount: 1, columnCount: 1 });
+  const initial = modelWorkbook(model, [source, consumer]);
+  const bound = bindPreparedSheet({ workbook: initial, bindings: {} }, 'consumer', model.id, freshColumns());
+  if (!bound.ok) throw new Error(bound.reason);
+  const renamed = renamePreparedOrdinaryColumn(bound.value, source.id, source.content.columns[0], 'Sales');
+  if (!renamed.ok) throw new Error(renamed.reason);
+  expect(renamed.value.workbook.dataModels!.model.columns[0].formula).toBe('=@Source!Sales[1]*2');
+  expect(modelFormulaAssociations(renamed.value.bindings.consumer.result.content, '=@Source!Sales[1]*2')).toBeDefined();
+});
+
+it('does not retarget a dangling canonical endpoint to a replacement with the same name', () => {
+  const model = declaration([calculatedProperty('result', '=@Source!Old[1]', 'Total')]);
+  const source = sheetDocument({ id: 'source', name: 'Source', rowCount: 1, columnCount: 1 });
+  const consumer = sheetDocument({ id: 'consumer', name: 'Consumer', rowCount: 1, columnCount: 1 });
+  const named = { ...source, columnNames: { [source.content.columns[0]]: 'Old' } };
+  const bound = bindModelSheets(modelWorkbook(model, [named, consumer]), ['consumer']);
+  const replacement = { ...source, content: { ...source.content, columns: ['replacement-column'] } };
+  const workbook = { ...bound, documents: { ...bound.documents, source: { ...replacement, columnNames: { [replacement.content.columns[0]]: 'Old' } } } };
+  const result = renameOrdinaryColumn(workbook, 'source', replacement.content.columns[0], 'New');
+  if (!result.ok) throw new Error(result.reason);
+  expect(result.value.dataModels!.model.columns[0].formula).toBe('=@Source!Old[1]');
+});
+
+it.each([false, true])('projects an unbound default-letter target, escaped=%s, before a later consumer binds', (escaped) => {
+  const formula = `=@Source!${escaped ? '%' : ''}A[1]*2`;
+  const model = declaration([calculatedProperty('result', formula, 'Total')]);
+  const source = sheetDocument({ id: 'source', name: 'Source', rowCount: 1, columnCount: escaped ? 2 : 1, cells: { A1: '7' } });
+  const namedSource = escaped ? { ...source, columnNames: { [source.content.columns[1]]: 'A' } } : source;
+  const consumer = sheetDocument({ id: 'consumer', name: 'Consumer', rowCount: 1, columnCount: 1, cells: { A1: 'existing' } });
+  const initial = modelWorkbook(model, [namedSource, consumer]);
+  const renamed = renameOrdinaryColumn(initial, source.id, source.content.columns[0], 'Sales');
+  if (!renamed.ok) throw new Error(renamed.reason);
+  expect(renamed.value.dataModels!.model.columns[0].formula).toBe('=@Source!Sales[1]*2');
+  const bound = bindModelSheets(renamed.value, ['consumer']);
+  expect(calculatedModelCells(bound).consumer.A1?.display).toBe('14');
+});
+
+it('projects an escaped bound and prepared target without retaining its escape', () => {
+  const model = declaration([calculatedProperty('result', '=@Source!%$A[1]*2', 'Total')]);
+  const source = sheetDocument({ id: 'source', name: 'Source', rowCount: 1, columnCount: 2, cells: { A1: '7' } });
+  const consumer = sheetDocument({ id: 'consumer', name: 'Consumer', rowCount: 1, columnCount: 1, cells: { A1: 'existing' } });
+  const initial = modelWorkbook(model, [{ ...source, columnNames: { [source.content.columns[1]]: 'A' } }, consumer]);
+  const stored = bindModelSheets(initial, ['consumer']);
+  const storedRename = renameOrdinaryColumn(stored, source.id, source.content.columns[0], 'Sales');
+  if (!storedRename.ok) throw new Error(storedRename.reason);
+  expect(storedRename.value.dataModels!.model.columns[0].formula).toBe('=@Source!$Sales[1]*2');
+  expect(calculatedModelCells(storedRename.value).consumer.A1?.display).toBe('14');
+  const bound = bindPreparedSheet({ workbook: initial, bindings: {} }, 'consumer', model.id, freshColumns());
+  if (!bound.ok) throw new Error(bound.reason);
+  const renamed = renamePreparedOrdinaryColumn(bound.value, source.id, source.content.columns[0], 'Sales');
+  if (!renamed.ok) throw new Error(renamed.reason);
+  const text = '=@Source!$Sales[1]*2';
+  expect(renamed.value.workbook.dataModels!.model.columns[0].formula).toBe(text);
+  expect(modelFormulaAssociations(renamed.value.bindings.consumer.result.content, text)).toBeDefined();
+});
+
+it.each([false, true])('preserves a shadowed positional model reference, initially bound=%s', (initiallyBound) => {
+  const model = declaration([calculatedProperty('result', '=@Source!$B[1]*2', 'Total')]);
+  const source = sheetDocument({ id: 'source', name: 'Source', rowCount: 1, columnCount: 2, cells: { A1: '7', B1: '13' } });
+  const consumer = sheetDocument({ id: 'consumer', name: 'Consumer', rowCount: 1, columnCount: 1, cells: { A1: 'existing' } });
+  const later = sheetDocument({ id: 'later', name: 'Later', rowCount: 1, columnCount: 1, cells: { A1: 'existing' } });
+  const initial = modelWorkbook(model, [source, consumer, later]);
+  const before = initiallyBound ? bindModelSheets(initial, ['consumer']) : initial;
+  const renamed = renameOrdinaryColumn(before, source.id, source.content.columns[0], 'B');
+  if (!renamed.ok) throw new Error(renamed.reason);
+  expect(renamed.value.dataModels!.model.columns[0].formula).toBe('=@Source!%$B[1]*2');
+  const bound = bindModelSheets(renamed.value, initiallyBound ? ['later'] : ['consumer', 'later']);
+  expect(calculatedModelCells(bound).consumer.A1?.display).toBe('26');
+  expect(calculatedModelCells(bound).later.A1?.display).toBe('26');
+  const again = renameOrdinaryColumn(bound, source.id, source.content.columns[0], 'Sales');
+  if (!again.ok) throw new Error(again.reason);
+  expect(again.value.dataModels!.model.columns[0].formula).toBe('=@Source!$B[1]*2');
+  expect(calculatedModelCells(again.value).later.A1?.display).toBe('26');
+});
+
+it('projects an open positional range endpoint when its label becomes shadowed', () => {
+  const model = declaration([calculatedProperty('result', '=@Source!A[1]:B', 'Total')]);
+  const source = sheetDocument({ id: 'source', name: 'Source', rowCount: 1, columnCount: 2 });
+  const initial = modelWorkbook(model, [source]);
+  const renamed = renameOrdinaryColumn(initial, source.id, source.content.columns[0], 'B');
+  if (!renamed.ok) throw new Error(renamed.reason);
+  expect(renamed.value.dataModels!.model.columns[0].formula).toBe('=@Source!B[1]:%B');
+});
+
+
+it('keeps lowercase positional identity under an uppercase name shadow', () => {
+  const model = declaration([calculatedProperty('result', '=@Source!b[1]*2', 'Total')]);
+  const source = sheetDocument({ id: 'source', name: 'Source', rowCount: 1, columnCount: 2, cells: { A1: '7', B1: '13' } });
+  const consumer = sheetDocument({ id: 'consumer', name: 'Consumer', rowCount: 1, columnCount: 1, cells: { A1: 'existing' } });
+  const later = sheetDocument({ id: 'later', name: 'Later', rowCount: 1, columnCount: 1, cells: { A1: 'existing' } });
+  const initial = modelWorkbook(model, [{ ...source, columnNames: { [source.content.columns[0]]: 'B' } }, consumer, later]);
+  const bound = bindModelSheets(initial, ['consumer']);
+  const renamed = renameOrdinaryColumn(bound, source.id, source.content.columns[1], 'Sales');
+  if (!renamed.ok) throw new Error(renamed.reason);
+  expect(renamed.value.dataModels!.model.columns[0].formula).toBe('=@Source!Sales[1]*2');
+  const complete = bindModelSheets(renamed.value, ['later']);
+  expect(calculatedModelCells(complete).consumer.A1?.display).toBe('26');
+  expect(calculatedModelCells(complete).later.A1?.display).toBe('26');
+});
+
+it('projects a quoted name without leaving a trailing quote', () => {
+  const model = declaration([calculatedProperty('result', "=@Source!'B'[1]", 'Total')]);
+  const source = sheetDocument({ id: 'source', name: 'Source', rowCount: 1, columnCount: 2 });
+  const initial = modelWorkbook(model, [{ ...source, columnNames: { [source.content.columns[0]]: 'B' } }]);
+  const renamed = renameOrdinaryColumn(initial, source.id, source.content.columns[0], 'Other');
+  if (!renamed.ok) throw new Error(renamed.reason);
+  expect(renamed.value.dataModels!.model.columns[0].formula).toBe('=@Source!Other[1]');
+});
+
+it('does not lexically rebind unresolved model references when a target is removed or replaced', async () => {
+  const { projectRenamedModelFormulas } = await import('@workbook/formula/renamedModelFormulas');
+  const source = sheetDocument({ id: 'source', name: 'Source', rowCount: 1, columnCount: 2 });
+  const model = declaration([
+    calculatedProperty('named', '=@Source!Old[1]', 'Named'),
+    calculatedProperty('positional', '=@Source!B[1]', 'Positional'),
+    calculatedProperty('escaped', '=@%A[1]', 'Escaped'),
+    calculatedProperty('quoted', "=@Source!'Ghost'[1]", 'Quoted'),
+    calculatedProperty('missing', '=@Source!ZZZZZZZZZZZZ[1]', 'Missing'),
+  ]);
+  const before = modelWorkbook(model, [{ ...source, columnNames: { [source.content.columns[0]]: 'Old' } }]);
+  const replacement = { ...source, content: { ...source.content, columns: ['replacement'] }, columnNames: { replacement: 'Old' } };
+  const after = { ...before, documents: { ...before.documents, source: replacement } };
+  const result = projectRenamedModelFormulas(before, after);
+  expect(result.dataModels!.model.columns.map((column) => column.formula)).toEqual(model.columns.map((column) => column.formula));
+});
+
+it('does not project a bound property onto a physical column after its property disappears', async () => {
+  const { projectRenamedModelFormulas } = await import('@workbook/formula/renamedModelFormulas');
+  const sourceModel = { id: 'sourceModel', name: 'SourceModel', columns: [manualProperty('input', 'Input')] };
+  const consumerModel = declaration([calculatedProperty('result', '=@Source!Input[1]', 'Total')]);
+  const source = sheetDocument({ id: 'source', name: 'Source', rowCount: 1, columnCount: 1 });
+  const consumer = sheetDocument({ id: 'consumer', name: 'Consumer', rowCount: 1, columnCount: 1 });
+  const initial = { ...modelWorkbook(consumerModel, [source, consumer]), dataModels: { model: consumerModel, sourceModel } };
+  const withSource = successfulModelMutation(bindSheetToModel(initial, 'source', 'sourceModel', freshColumns()));
+  const bound = bindModelSheets(withSource, ['consumer']);
+  const after = { ...bound, dataModels: { ...bound.dataModels, sourceModel: { ...sourceModel, columns: [] } } };
+  const projected = projectRenamedModelFormulas(bound, after);
+  expect(projected.dataModels!.model.columns[0].formula).toBe('=@Source!Input[1]');
+});

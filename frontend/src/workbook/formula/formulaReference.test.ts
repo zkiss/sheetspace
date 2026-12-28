@@ -223,9 +223,9 @@ describe('canonical formula references', () => {
     const ordinaryCanonical = formulaRawToCanonical('=@C[1]', namedResolver);
     const storedNamedCanonical = formulaRawToCanonical("=@'Revenue'[1]", namedResolver);
     const mixedStoredRange = `${ordinaryCanonical}:${storedNamedCanonical.slice(2)}`;
-    expect(formulaReferenceTokens(mixedStoredRange)).toEqual([]);
+    expect(formulaReferenceTokens(mixedStoredRange)).toHaveLength(1);
     expect(formulaRawToCanonical(mixedStoredRange, namedResolver)).toBe(mixedStoredRange);
-    expect(formulaRawToDisplay(mixedStoredRange, namedResolver)).toBe(mixedStoredRange);
+    expect(formulaRawToDisplay(mixedStoredRange, namedResolver)).toBe('=@C[1]:Revenue[1]');
 
     const rawNamedEndpoint = "'Revenue'[1]";
     const storedNamedEndpoint = storedNamedCanonical.slice(2);
@@ -238,7 +238,7 @@ describe('canonical formula references', () => {
     for (const [leftKind, left] of endpointKinds) {
       for (const [rightKind, right] of endpointKinds) {
         const range = `=@${left}:${right}`;
-        const sameKind = leftKind === rightKind;
+        const sameKind = (leftKind === 'a1' || leftKind === 'raw-named') === (rightKind === 'a1' || rightKind === 'raw-named');
         expect(formulaReferenceTokens(range), `${leftKind}/${rightKind} tokens`).toHaveLength(sameKind ? 1 : 0);
         if (!sameKind) {
           expect(formulaRawToCanonical(range, namedResolver), `${leftKind}/${rightKind} canonical`).toBe(range);
@@ -293,9 +293,9 @@ describe('canonical formula references', () => {
 
     const copiedCost = formulaRawToCanonical("=@'Cost'[2]", namedResolver);
     expect(copiedCell).toEqual({ ok: true, raw: copiedCost });
-    expect(copiedRange).toEqual({ ok: true, raw: `=@${source.content.columns[1]}[${source.content.rows[1]}]:${source.content.columns[2]}[${source.content.rows[2]}]` });
+    expect(copiedRange).toEqual({ ok: true, raw: `${copiedCost}:${source.content.columns[2]}[${source.content.rows[2]}]` });
     if (!copiedRange.ok) throw new Error('copy should resolve');
-    expect(formulaRawToDisplay(copiedRange.raw, namedResolver)).toBe('=@B[2]:C[3]');
+    expect(formulaRawToDisplay(copiedRange.raw, namedResolver)).toBe('=@Cost[2]:C[3]');
   });
 
   it('round-trips arbitrary stable IDs through stored named references and reload', () => {

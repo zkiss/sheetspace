@@ -28,7 +28,7 @@ describe('record validation with workbook functions', () => {
     const source = { ...workbookWithSheets([sheet]), dataModels: { model: { id: 'model', name: 'Model', columns: [
       { id: 'value', name: 'Value', kind: 'manual' as const, type: 'float' as const },
     ] } } };
-    const admitted = setCustomFunction(source, { name: 'firstvalue', parameters: [], body: '=@A[1]' });
+    const admitted = setCustomFunction(source, { name: 'firstvalue', parameters: [], body: '=@Value[1]' });
     if (!admitted.ok) throw new Error(admitted.error);
     const reordered = { ...sheet, content: { ...sheet.content, rows: [sheet.content.rows[1], sheet.content.rows[0], ...sheet.content.rows.slice(2)] } };
     const workbook = { ...admitted.workbook, documents: { records: reordered } };

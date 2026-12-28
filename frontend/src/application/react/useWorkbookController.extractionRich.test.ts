@@ -20,7 +20,7 @@ describe('rich persisted extraction', () => {
     source.content.cells[cellIdentityKey(cell)] = '42';
     source.columnNames = { [cell.columnId]: 'Named' };
     source.presentation.formatOverrides = { rows: {}, columns: {}, cells: { [cellIdentityKey(cell)]: { textColor: '#123456' } } };
-    other.content.cells[cellIdentityKey(cellIdentityAt(other.content, 'A1')!)] = prepareUserFormula('=@Source!A[1]', workbook, other.id);
+    other.content.cells[cellIdentityKey(cellIdentityAt(other.content, 'A1')!)] = prepareUserFormula('=@Source!Named[1]', workbook, other.id);
     const target = '00000000-0000-0000-0000-000000000001';
     const targetRow = '00000000-0000-0000-0000-000000000002';
     const targetColumn = '00000000-0000-0000-0000-000000000003';
@@ -54,7 +54,7 @@ describe('rich persisted extraction', () => {
       expect(document.content.cells[cellIdentityKey({ rowId: targetRow, columnId: targetColumn })]).toBe('42');
       expect(document.presentation.formatOverrides!.cells[cellIdentityKey({ rowId: targetRow, columnId: targetColumn })]).toEqual({ textColor: '#123456' });
       const inbound = Object.values(current.documents.other!.content.cells)[0]!;
-      expect(projectStoredFormula(inbound, current, other.id).text).toBe('=@Target!A[1]');
+      expect(projectStoredFormula(inbound, current, other.id).text).toBe('=@Target!Named[1]');
     };
     let submission!: ReturnType<typeof result.current.commands.extractSelection>;
     act(() => { submission = result.current.commands.extractSelection(request); });
@@ -68,7 +68,7 @@ describe('rich persisted extraction', () => {
     expect(snapshots[1]!.documents.source!.columnNames).toEqual(source.columnNames);
     expect(snapshots[1]!.documents.source!.presentation.formatOverrides).toEqual(source.presentation.formatOverrides);
     const restored = Object.values(snapshots[1]!.documents.other!.content.cells)[0]!;
-    expect(projectStoredFormula(restored, snapshots[1]!, other.id).text).toBe('=@Source!A[1]');
+    expect(projectStoredFormula(restored, snapshots[1]!, other.id).text).toBe('=@Source!Named[1]');
     act(() => result.current.commands.redo());
     await waitFor(() => expect(snapshots).toHaveLength(3));
     await waitFor(() => expect(result.current.canUndo).toBe(true));

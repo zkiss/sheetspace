@@ -15,7 +15,7 @@ import type { Workbook } from '@workbook/core/model';
 const writeFormula = (workbook: Workbook, sheetId: string, key: string, formula: string) =>
   commitStoredCellContent(workbook, sheetId, key, prepareUserFormula(formula, workbook, sheetId));
 
-const model = declaration([manualProperty('input'), calculatedProperty('result', '=@A[1]*2')]);
+const model = declaration([manualProperty('input'), calculatedProperty('result', '=@input[1]*2')]);
 const makeSheet = (columnCount = 2, rowCount = 2) => sheetDocument({ id: 'sheet', name: 'Sheet', columnCount, rowCount, cells: rowCount && columnCount ? { A1: '3', ...(columnCount > 1 ? { B1: 'overwritten' } : {}) } : {} });
 
 describe('explicit positional binding', () => {
@@ -41,8 +41,8 @@ describe('explicit positional binding', () => {
     expect(next.content.rows).toEqual(width ? [sheet.content.rows[0]] : []);
     expect(next.modelColumnBindings).toEqual({ input: next.content.columns[0], result: next.content.columns[1] });
     const withRow = width ? bound : { ...bound, documents: { ...bound.documents, sheet: { ...next, content: { ...next.content, rows: ['new-row'] } } } };
-    const instance = instantiateModelFormula(next.modelFormulaBindings!.result, withRow, 0, '=@A[1]*2', 'sheet');
-    expect(projectStoredFormula(instance, withRow, 'sheet').text).toBe('=@A[1]*2');
+    const instance = instantiateModelFormula(next.modelFormulaBindings!.result, withRow, 0, '=@input[1]*2', 'sheet');
+    expect(projectStoredFormula(instance, withRow, 'sheet').text).toBe('=@input[1]*2');
     expect(storedModelCells(bound).A1).toBe(width ? '3' : undefined);
     if (width) expect(calculatedModelCells(bound).sheet.B1).toMatchObject({ kind: 'number', value: 6 });
     else expect(calculatedModelCells(bound).sheet.B1).toBeUndefined();
@@ -139,8 +139,8 @@ describe('explicit unbinding and model switching', () => {
     ['=1/0', { kind: 'text', value: '#DIV/0!' }],
     ['=unfinished(', { kind: 'text', value: '#PARSE!' }],
     ['=@Missing!A[1]', { kind: 'text', value: '#REF!' }],
-    ['=@B[1]', { kind: 'text', value: '#CYCLE!' }],
-    ['=@A[1]', { kind: 'blank' }],
+    ['=@result[1]', { kind: 'text', value: '#CYCLE!' }],
+    ['=@input[1]', { kind: 'blank' }],
   ] as const)('freezes %s as a non-executable underlying value', (formula, expected) => {
     const blankInput = sheetDocument({ id: 'sheet', name: 'Sheet', columnCount: 2, rowCount: 1, cells: { B1: 'existing' } });
     const type = expected.kind === 'boolean' ? 'boolean' : expected.kind === 'text' && !expected.value.startsWith('#') ? 'string' : 'float';
@@ -178,12 +178,12 @@ describe('explicit unbinding and model switching', () => {
   it('keeps external references to bound calculated properties after the sheet is renamed', () => {
     const consumer = sheetDocument({ id: 'consumer', name: 'Consumer', columnCount: 1, rowCount: 1 });
     const bound = bindModelSheets(modelWorkbook(model, [makeSheet(), consumer]), ['sheet']);
-    const withReference = writeFormula(bound, 'consumer', 'A1', '=@Sheet!B[1]');
+    const withReference = writeFormula(bound, 'consumer', 'A1', '=@Sheet!result[1]');
     const renamed = renameSheet(withReference, 'sheet', 'Renamed sheet');
 
     expect(renamed).toMatchObject({ ok: true });
     if (!renamed.ok) return;
-    expect(projectStoredFormula(storedModelCells(withReference, 'consumer').A1!, renamed.value, 'consumer').text).toBe("=@'Renamed sheet'!B[1]");
+    expect(projectStoredFormula(storedModelCells(withReference, 'consumer').A1!, renamed.value, 'consumer').text).toBe("=@'Renamed sheet'!result[1]");
     expect(calculatedModelCells(withReference).consumer.A1).toMatchObject({ value: 6 });
     expect(renamed.value.documents.sheet!.name).toBe('Renamed sheet');
     expect(calculatedModelCells(renamed.value).consumer.A1).toMatchObject({ value: 6 });

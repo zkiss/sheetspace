@@ -9,7 +9,7 @@ import { appendModelEntry, materializeAppendedModelRow } from './modelRowAppend'
 
 const model: DataModel = { id: 'model', name: 'Model', columns: [
   { id: 'input', name: 'Input', kind: 'manual', type: 'float' },
-  { id: 'output', name: 'Output', kind: 'calculated', type: 'float', formula: '=SUM(@A[1])' },
+  { id: 'output', name: 'Output', kind: 'calculated', type: 'float', formula: '=SUM(@Input[1])' },
 ] };
 
 function boundWorkbook(): Workbook {
@@ -28,9 +28,8 @@ describe('appended model row materialization', () => {
     const materialized = materializeAppendedModelRow(appended, 'sheet', 'server-row');
 
     const instance = cellRawContent(materialized.documents.sheet!, 'B2')!;
-    expect(projectStoredFormula(instance, materialized, 'sheet').text).toBe('=SUM(@A[2])');
-    expect(instance).toContain('server-row');
-    expect(instance).toContain('sheet:column:1');
+    expect(projectStoredFormula(instance, materialized, 'sheet').text).toBe('=SUM(@Input[2])');
+    expect(projectStoredFormula(instance, materialized, 'sheet').analysis.references[0].reference?.coordinate).toEqual({ rowId: 'server-row', columnId: 'sheet:column:1' });
     expect(cellRawContent(materialized.documents.sheet!, 'A1')).toBe('3');
     expect(cellRawContent(materialized.documents.sheet!, 'A2')).toBeUndefined();
   });

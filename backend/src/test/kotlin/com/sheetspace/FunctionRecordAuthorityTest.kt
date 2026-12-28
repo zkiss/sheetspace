@@ -76,12 +76,14 @@ class FunctionRecordAuthorityTest {
     fun `authoritative binding retains original row identity after reorder`() {
         var workbook = lifecycleBoundWorkbook(lifecycleWorkbook())
         val sheet = workbook.sheetsInOrder.first()
-        workbook = define(workbook, "firstvalue", "=@A[1]")
+        workbook = define(workbook, "firstvalue", "=@Input[1]")
         val binding = workbook.functions.single().bodyBindings.getValue(sheet.id.value)
+        assertTrue(SharedRecordValueValidation.valid(workbook, sheet.id, mapOf(LIFECYCLE_INPUT to "=1/firstvalue()")))
+        assertFalse(SharedRecordValueValidation.valid(workbook, sheet.id, mapOf(LIFECYCLE_INPUT to "=@A[1]")))
         val rows = sheet.tabularContent.rows
         val changed = sheet.copy(content = TabularContent(rows.reversed(), sheet.tabularContent.columns, sheet.tabularContent.cellContents))
         workbook = workbook.replaceSheet(changed)
-        assertEquals("=@A[1]", workbook.functions.single().body)
+        assertEquals("=@Input[1]", workbook.functions.single().body)
         assertEquals(binding, workbook.functions.single().bodyBindings.getValue(sheet.id.value))
         assertTrue(SharedRecordValueValidation.valid(workbook, sheet.id, mapOf(LIFECYCLE_INPUT to "=1/firstvalue()")))
         val unbound = workbook.copy(functions = workbook.functions.map { it.copy(bodyBindings = emptyMap()) })

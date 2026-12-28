@@ -9,7 +9,7 @@ export function rowReferenceTarget(reference: RowReference, resolver: FormulaRef
     : stored ? reference.sheetId : resolver.sheetByQualifier(reference.sheetId);
   if (!sheetId) return undefined;
   const resolve = (endpoint: RowReference['endpoints'][number]): FormulaCoordinate | undefined => {
-    if (endpoint.kind === 'a1') return resolver.coordinateAt(sheetId, endpoint.value);
+    if (endpoint.kind === 'a1') return resolver.publicAddressAllowed?.(sheetId, endpoint.value) === false ? undefined : resolver.coordinateAt(sheetId, endpoint.value);
     if (endpoint.kind === 'named') return resolver.namedCoordinateAt?.(sheetId, endpoint.value.propertyName, endpoint.value.row)?.coordinate;
     if (endpoint.kind === 'canonical' || endpoint.kind === 'stored-named') {
       return resolver.addressOf(sheetId, endpoint.value) && (endpoint.kind !== 'stored-named' || resolver.namedAddressOf?.(sheetId, endpoint.value.propertyId, endpoint.value)) ? endpoint.value : undefined;

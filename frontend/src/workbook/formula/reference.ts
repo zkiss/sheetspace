@@ -26,8 +26,10 @@ export function resolveStoredEndpoint(workbook: Workbook, sheetId: string, endpo
   const columnIndex = sheet.content.columns.indexOf(columnId);
   if (columnIndex < 0) return undefined;
   const propertyId = 'propertyId' in endpoint.value ? endpoint.value.propertyId : undefined;
-  const property = propertyId && namedColumns(workbook, sheet).find((item) => item.id === propertyId && item.columnId === columnId);
-  if (propertyId && !property) return undefined;
+  const properties = namedColumns(workbook, sheet);
+  const boundProperty = propertyId && properties.find((item) => item.id === propertyId && item.columnId === columnId);
+  if (propertyId && !boundProperty) return undefined;
+  const property = boundProperty || properties.find((item) => item.columnId === columnId);
   const rowIndex = endpoint.kind === 'positional-canonical' ? endpoint.value.rowIndex : endpoint.kind === 'open-canonical' ? openRowIndex : 'rowId' in endpoint.value ? sheet.content.rows.indexOf(endpoint.value.rowId) : -1;
   if (rowIndex < 0) return undefined;
   return { address: { columnIndex, rowIndex }, ...(property ? { name: property.name } : {}), exists: rowIndex < sheet.content.rows.length };
@@ -130,7 +132,7 @@ function canonicalizeRawReferences(raw: string, resolver: FormulaReferenceResolv
     const sheetId = rawTargetSheet(match.qualifier, resolver);
     const resolved = sheetId && match.endpoints.map((endpoint) => endpoint.kind === 'named'
       ? resolver.namedCoordinateAt?.(sheetId, endpoint.propertyName!, endpoint.row!)
-      : { coordinate: resolver.coordinateAt(sheetId, endpoint.address!) });
+      : { coordinate: resolver.publicAddressAllowed?.(sheetId, endpoint.address!) === false ? undefined : resolver.coordinateAt(sheetId, endpoint.address!) });
     if (!sheetId || !resolved || resolved.some((item) => !item?.coordinate)) {
       if (!preserveUnresolved) edits.push({ ...match.sourceSpan, value: '#REF!' });
       continue;
@@ -192,7 +194,7 @@ function displayProjection(raw: string, resolver: FormulaReferenceResolver, opti
       edits.push({ ...match.qualifier.sourceSpan, value: display });
     }
     match.endpoints.forEach((endpoint, index) => {
-      const named = endpoint.propertyId && endpoint.coordinate && resolver.namedAddressOf?.(sheetId!, endpoint.propertyId, endpoint.coordinate);
+      const named = endpoint.coordinate && (endpoint.propertyId ? resolver.namedAddressOf?.(sheetId!, endpoint.propertyId, endpoint.coordinate) : resolver.namedAddressAt?.(sheetId!, endpoint.coordinate));
       const label = columnIndexToLabel(addresses[index]!.columnIndex);
       const positional = `${resolver.hasNamedColumn?.(sheetId!, label) ? '%' : ''}${endpoint.anchors.column ? '$' : ''}${label}`;
       edits.push({ ...endpoint.sourceSpan, value: endpoint.open ? named ? `${endpoint.anchors.column ? '$' : ''}${formatPropertyReferenceToken(named.name)}` : positional : named ? formatNamed(named.name, addresses[index]!, endpoint.anchors) : `${positional}[${endpoint.anchors.row ? '$' : ''}${addresses[index]!.rowIndex + 1}]` });
@@ -240,9 +242,9 @@ export function copyCanonicalFormula(raw: string, source: FormulaCoordinate, des
       const named = endpoint.propertyId && resolver.namedAddressAt?.(resultSheet, coordinate);
       translated.push({ endpoint, coordinate, ...(named ? { propertyId: named.propertyId } : {}) });
     }
-    const useNamedRange = translated.length === 2 && translated.every(({ propertyId }) => propertyId);
+
     for (const { endpoint, coordinate, propertyId } of translated) {
-      edits.push({ ...endpoint.sourceSpan, value: formatCanonicalFormulaEndpoint(coordinate, endpoint.anchors, translated.length === 1 || useNamedRange ? propertyId : undefined, endpoint.open) });
+      edits.push({ ...endpoint.sourceSpan, value: formatCanonicalFormulaEndpoint(coordinate, endpoint.anchors, propertyId, endpoint.open) });
     }
   }
   return { ok: true, raw: applyEdits(raw, edits) };
@@ -301,12 +303,12 @@ export function moveCanonicalFormula(raw: string, resolver?: FormulaReferenceRes
         if (endpoint.recipe && 'propertyId' in endpoint.recipe.value) return endpoint.recipe.value.propertyId;
         return coordinate && endpoint.propertyId ? resolver.namedAddressAt?.(sheetId, coordinate)?.propertyId : endpoint.propertyId;
       });
-      const useNamed = targets.length === 1 || properties.every(Boolean);
+
       for (const [index, target] of targets.entries()) {
         const recipe = target.endpoint.recipe;
         const coordinate = target.coordinate ?? (recipe && (recipe.kind === 'positional-canonical' || recipe.kind === 'open-canonical') ? { columnId: recipe.value.columnId, rowIndex: recipe.kind === 'positional-canonical' ? recipe.value.rowIndex : 0 } : undefined);
-        if (!coordinate || (!target.coordinate && (useNamed || !properties[index]))) continue;
-        edits.push({ ...target.endpoint.sourceSpan, value: formatCanonicalFormulaEndpoint(coordinate, target.endpoint.anchors, useNamed ? properties[index] : undefined, target.endpoint.open) });
+        if (!coordinate || (!target.coordinate && !properties[index])) continue;
+        edits.push({ ...target.endpoint.sourceSpan, value: formatCanonicalFormulaEndpoint(coordinate, target.endpoint.anchors, properties[index], target.endpoint.open) });
       }
       if (match.qualifier.kind === 'unqualified' && sheetId !== (destinationSheetId ?? resolver.currentSheetId)) edits.push({ start: match.endpoints[0].sourceSpan.start, end: match.endpoints[0].sourceSpan.start, value: `${sheetId}!` });
       continue;
@@ -330,7 +332,7 @@ export function moveCanonicalFormula(raw: string, resolver?: FormulaReferenceRes
       if (coordinates.some((coordinate) => !coordinate)) continue;
       const named = coordinates.map((coordinate) => resolver.namedAddressAt?.(finalSheet, coordinate!));
       match.endpoints.forEach((endpoint, index) => {
-        const property = endpoint.propertyId && named[index] && (ends.length === 1 || named.every(Boolean)) ? named[index]!.propertyId : undefined;
+        const property = endpoint.propertyId && named[index] ? named[index]!.propertyId : undefined;
         edits.push({ ...endpoint.sourceSpan, value: endpoint.open ? formatOpenCanonical(coordinates[index]!, endpoint.anchors, property) : formatCanonicalFormulaEndpoint(coordinates[index]!, endpoint.anchors, property) });
       });
     }
@@ -346,6 +348,7 @@ export function workbookFormulaReferenceResolver(workbook: Workbook, currentShee
   const sheet = (id: SheetId) => workbook.documents[id];
   const namedAddressOf = (sheetId: SheetId, propertyId: string, coordinate: FormulaCoordinate) => { const document = sheet(sheetId); const property = document && namedColumns(workbook, document).find((column) => column.id === propertyId && column.columnId === coordinate.columnId); if (!document || !property) return undefined; const rowIndex = document.content.rows.indexOf(coordinate.rowId); const columnIndex = document.content.columns.indexOf(coordinate.columnId); return rowIndex < 0 || columnIndex < 0 ? undefined : { name: property.name, address: { rowIndex, columnIndex } }; };
   return { currentSheetId,
+    publicAddressAllowed: (sheetId, address) => { const document = sheet(sheetId); const columnId = document?.content.columns[address.columnIndex]; return Boolean(document && columnId && !namedColumns(workbook, document).some((item) => item.columnId === columnId)); },
     columnIndexOf: (sheetId, columnId, propertyId) => { const document = sheet(sheetId); const index = document?.content.columns.indexOf(columnId) ?? -1; return index < 0 || (propertyId && !namedColumns(workbook, document!).some((column) => column.id === propertyId && column.columnId === columnId)) ? undefined : index; },
     columnAt: (sheetId, index) => { const document = sheet(sheetId); const columnId = document?.content.columns[index]; if (!document || !columnId) return undefined; const property = namedColumns(workbook, document).find((item) => item.columnId === columnId); return { columnId, ...(property ? { propertyId: property.id } : {}) }; },
     lastRowId: (sheetId) => sheet(sheetId)?.content.rows.slice(-1)[0],
@@ -372,7 +375,7 @@ function referenceMatchResolves(match: Match, resolver: FormulaReferenceResolver
     : rawTargetSheet(match.qualifier, resolver);
   if (!sheetId) return false;
   return match.endpoints.every((endpoint) => {
-    if (endpoint.kind === 'a1') return Boolean(resolver.coordinateAt(sheetId, endpoint.address!));
+    if (endpoint.kind === 'a1') return resolver.publicAddressAllowed?.(sheetId, endpoint.address!) !== false && Boolean(resolver.coordinateAt(sheetId, endpoint.address!));
     if (endpoint.kind === 'named') return Boolean(resolver.namedCoordinateAt?.(sheetId, endpoint.propertyName!, endpoint.row!));
     if (!endpoint.coordinate || !resolver.addressOf(sheetId, endpoint.coordinate)) return false;
     return !endpoint.propertyId || Boolean(resolver.namedAddressOf?.(sheetId, endpoint.propertyId, endpoint.coordinate));
@@ -411,7 +414,7 @@ export function formatCanonicalFormulaEndpoint(coordinate: FormulaCoordinate | F
   }
   return propertyId === undefined ? formatCanonical(coordinate, anchors) : formatNamedCanonical(propertyId, coordinate, anchors);
 }
-function formatOpenCanonical(coordinate: { columnId: string }, anchors: FormulaAxisAnchor, propertyId?: string): string { return `${anchors.column ? '$' : ''}~${encodeStableId(propertyId ?? coordinate.columnId)}~${encodeStableId(coordinate.columnId)}`; }
+function formatOpenCanonical(coordinate: { columnId: string }, anchors: FormulaAxisAnchor, propertyId?: string): string { return `${anchors.column ? '$' : ''}~${propertyId === undefined ? '' : `n${encodeStableId(propertyId)}`}~${encodeStableId(coordinate.columnId)}`; }
 function formatCanonical(coordinate: FormulaCoordinate, anchors: FormulaAxisAnchor): string { return `${anchors.column ? '$' : ''}${coordinate.columnId}[${anchors.row ? '$' : ''}${coordinate.rowId}]`; }
 /**
  * Stable IDs admit every non-blank JavaScript string. Encode UTF-16 code units

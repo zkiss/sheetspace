@@ -143,3 +143,39 @@ describe('UUID reference components and projections', () => {
     expect(formulaRawToDisplayProjection(canonical, replacementResolver).raw).toBe('=#REF!+@B[2]');
   });
 });
+
+describe('open range endpoints with shadowed positional names', () => {
+  it.each([
+    ['=SUM(@Revenue[2]:%B)', 'Revenue', 'B'],
+    ['=SUM(@Revenue[2]:%$B)', 'Revenue', '$B'],
+    ['=SUM(@A[2]:%B)', 'A', 'B'],
+    ['=SUM(@Revenue[2]:B)', 'Revenue', 'B'],
+  ])('retains the open positional endpoint in %s', (raw, first, last) => {
+    const lexeme = formulaReferenceLexemes(raw, (_sheet, name) => name === 'Revenue')[0];
+    expect(lexeme.endpoints).toHaveLength(2);
+    expect(lexeme.endpoints[1]).toMatchObject({ kind: 'a1', open: true, value: { columnIndex: 1, rowIndex: 1 }, anchors: { column: last.startsWith('$') } });
+    expect(raw).toContain(first);
+  });
+});
+
+it.each([
+  ['=SUM(@Revenue[2]:%B[3])', true],
+  ['=SUM(@Revenue[2]:%0)', false],
+  ['=SUM(@Revenue[2]:%AA)', true],
+  ["=SUM(@Revenue[2]:'Other name')", true],
+  ['=SUM(@Revenue[2]:Other)', true],
+])('parses valid open range syntax without inventing endpoints: %s', (raw, valid) => {
+  const parsed = parseFormula(raw);
+  expect(parsed.kind === 'formula').toBe(valid);
+});
+
+it('distinguishes malformed open endpoints from named and positional range endpoints', async () => {
+  const { parseOpenEndpoint } = await import('./syntaxReference');
+  const first = formulaReferenceLexemes('=@Revenue[2]', (_sheet, name) => name === 'Revenue')[0].endpoints[0];
+  expect(parseOpenEndpoint('%B[3]', 0, first, undefined, undefined, true)).toBeUndefined();
+  expect(parseOpenEndpoint('%0', 0, first, undefined, undefined, true)).toBeUndefined();
+  expect(parseOpenEndpoint('Other', 0, first, undefined, (_sheet, name) => name === 'Other', true)?.endpoint).toMatchObject({ kind: 'named', open: true, value: { propertyName: 'Other', row: 2 } });
+  expect(parseOpenEndpoint("'Other name'", 0, first, undefined, undefined, true)?.endpoint).toMatchObject({ kind: 'named', open: true, value: { propertyName: 'Other name', row: 2 } });
+  expect(parseOpenEndpoint('B', 0, first, undefined, undefined, true)?.endpoint).toMatchObject({ kind: 'a1', open: true, value: { columnIndex: 1, rowIndex: 1 } });
+  expect(parseOpenEndpoint('Missing1', 0, first, undefined, undefined, true)).toBeUndefined();
+});

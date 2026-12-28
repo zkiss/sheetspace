@@ -57,3 +57,23 @@ describe('formula edit preparation', () => {
     expect(calculation.updateStored(calculationProjection(after), after, { kind: 'cells', cells: [{ sheetId: output.id, key: 'A1' }] }).output.A1).toMatchObject({ value: 7 });
   });
 });
+
+it('calculates only bound column identities after a rename, never an obsolete alias', async () => {
+  const { renameColumn } = await import('@application/core/renameColumn');
+  const source = sheetDocument({ id: 'source', name: 'Source', rowCount: 1, columnCount: 1, cells: { A1: '4' } });
+  const output = sheetDocument({ id: 'output', name: 'Output', rowCount: 1, columnCount: 2 });
+  const before = workbookWithSheets([source, output]);
+  const bound = prepareUserFormula('=@Source!A[1]+3', before, output.id);
+  const renamed = renameColumn(before, source.id, source.content.columns[0], 'Sales');
+  if (!renamed.ok) throw new Error(renamed.reason);
+  const obsolete = prepareUserFormula('=@Source!A[1]+3', renamed.value, output.id);
+  const current = prepareUserFormula('=@Source!Sales[1]+3', renamed.value, output.id);
+  const calc = (raw: string) => {
+    const target = sheetDocument({ id: 'output', name: 'Output', rowCount: 1, columnCount: 2, cells: { A1: raw } });
+    const book = { ...renamed.value, documents: { ...renamed.value.documents, output: target } };
+    return new FormulaCalculation().updateStored(calculationProjection(book), book, { kind: 'structure' }).output.A1;
+  };
+  expect(calc(bound)).toMatchObject({ value: 7 });
+  expect(calc(current)).toMatchObject({ value: 7 });
+  expect(calc(obsolete)).toMatchObject({ display: '#REF!' });
+});

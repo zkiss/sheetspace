@@ -154,8 +154,8 @@ function buildExpenseSummary(workbook: Workbook): Workbook {
   PROJECTS.forEach((project, index) => {
     const row = index + 2;
     cells[`A${row}`] = project.name;
-    cells[`B${row}`] = `=${sumIf(PROJECT_EXPENSES_SHEET, 'Project', `@A[${row}]`, 'Amount')}`;
-    cells[`C${row}`] = `=${countIf(PROJECT_EXPENSES_SHEET, 'Project', `@A[${row}]`)}`;
+    cells[`B${row}`] = `=${sumIf(PROJECT_EXPENSES_SHEET, 'Project', `@Project[${row}]`, 'Amount')}`;
+    cells[`C${row}`] = `=${countIf(PROJECT_EXPENSES_SHEET, 'Project', `@Project[${row}]`)}`;
   });
   return buildSummary(workbook, EXPENSE_SUMMARY_SHEET, headers, [160, 100, 65], cells);
 }
@@ -188,16 +188,17 @@ function buildMainSheet(workbook: Workbook, budgetStatusName: string): Workbook 
     cells[`E${row}`] = `=@'${LABOUR_SUMMARY_SHEET}'!Hours[${summaryRow}]`;
     cells[`F${row}`] = `=@'${LABOUR_SUMMARY_SHEET}'!${formatPropertyReferenceToken('Labour Cost')}[${summaryRow}]`;
     cells[`G${row}`] = `=@'${EXPENSE_SUMMARY_SHEET}'!Expenses[${summaryRow}]`;
-    cells[`H${row}`] = `=@F[${row}]*@$B[$2]`;
-    cells[`I${row}`] = `=@F[${row}]+@G[${row}]+@H[${row}]`;
-    cells[`J${row}`] = `=@C[${row}]-@I[${row}]`;
-    cells[`K${row}`] = `=IF(@C[${row}]=0, 0, @J[${row}]/@C[${row}])`;
-    cells[`L${row}`] = `=${budgetStatusName}(@I[${row}], @D[${row}], @$B[$3])`;
+    cells[`H${row}`] = `=@Labour[${row}]*@$Client[$2]`;
+    cells[`I${row}`] = `=@Labour[${row}]+@Expenses[${row}]+@Overhead[${row}]`;
+    cells[`J${row}`] = `=@Fee[${row}]-@'Total Cost'[${row}]`;
+    cells[`K${row}`] = `=IF(@Fee[${row}]=0, 0, @Profit[${row}]/@Fee[${row}])`;
+    cells[`L${row}`] = `=${budgetStatusName}(@'Total Cost'[${row}], @'Cost Budget'[${row}], @$Client[$3])`;
   });
   for (const column of ['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']) {
-    cells[`${column}11`] = `=SUM(@${column}[5]:${column}[10])`;
+    const name = formatPropertyReferenceToken(headers[column.charCodeAt(0) - 65]!);
+    cells[`${column}11`] = `=SUM(@${name}[5]:${name}[10])`;
   }
-  cells.K11 = '=IF(@C[11]=0, 0, @J[11]/@C[11])';
+  cells.K11 = '=IF(@Fee[11]=0, 0, @Profit[11]/@Fee[11])';
   return buildOrdinarySheet(workbook, MAIN_SHEET, headers, 14, cells);
 }
 
@@ -315,8 +316,8 @@ const frames: Record<typeof DEMO_SHEET_NAMES[number], Omit<FrameState, 'zIndex'>
 
 function sumTimeSheets(columnName: string, criterionRow: number): string {
   return [
-    sumIf(TEAM_TIME_SHEET, 'Project', `@A[${criterionRow}]`, columnName),
-    sumIf(FREELANCE_TIME_SHEET, 'Project', `@A[${criterionRow}]`, columnName),
+    sumIf(TEAM_TIME_SHEET, 'Project', `@Project[${criterionRow}]`, columnName),
+    sumIf(FREELANCE_TIME_SHEET, 'Project', `@Project[${criterionRow}]`, columnName),
   ].join(' + ');
 }
 

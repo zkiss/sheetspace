@@ -73,7 +73,7 @@ export function lifecycleOperations<S, B>(adapter: LifecycleAdapter<S, B>) {
       if (JSON.stringify(previous) === JSON.stringify(model)) return { ok: true, value: state };
       if (namesOnly(previous, model)) {
         let plans: ModelFormulaEditPlan = {};
-        const projected = projectRenamedModelFormulas(workbook, { ...workbook, dataModels: { ...workbook.dataModels, [model.id]: model } }, (value) => { plans = value; });
+        const projected = projectRenamedModelFormulas(workbook, { ...workbook, dataModels: { ...workbook.dataModels, [model.id]: model } }, (value) => { plans = value; }, (id) => adapter.bindings(state, id) as ModelFormulaBindings);
         return { ok: true, value: adapter.rename(state, projected, plans) };
       }
       if (affectedSheets.some((sheet) => model.columns.some((property) => {

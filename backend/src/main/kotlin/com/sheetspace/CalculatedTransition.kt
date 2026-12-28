@@ -103,40 +103,82 @@ private fun <T> continuingCalculatedSheet(
     if (declaration !is CalculatedModelColumn) return null
     if (declaration.formula == property.formula) return previous
     val oldTemplate = rules.templates(previous).orEmpty()[property.id] ?: return null
-    val edits = renamedDeclarationEdits(current, updated, model, declaration.formula)
+    if (!rules.valid(oldTemplate, declaration.formula)) return null
+    val content = rules.content(oldTemplate)
+    val edits = renameOnlyEdits(current, updated, sheet, model, declaration.formula, content) ?: return null
     val projected = applyFormulaNameEdits(declaration.formula, edits) == property.formula &&
-        rules.valid(oldTemplate, declaration.formula) &&
-        projectOpaqueModelTemplate(rules.content(oldTemplate), declaration.formula, edits) == rules.content(template)
-    val canonicalProjection = oldTemplate == template && projectedDeclaration(current, updated, sheet, rules.content(template), declaration.formula, property.formula)
-    return if (projected || canonicalProjection) previous else null
+        projectOpaqueModelTemplate(content, declaration.formula, edits) == rules.content(template)
+    return if (projected) previous else null
 }
 
-private fun projectedDeclaration(before: WorkbookState, after: WorkbookState, sheet: SheetDocument, content: String, old: String, new: String): Boolean {
-    val oldRecipes = modelFormulaRecipes(content, old) ?: return false
-    val newRecipes = modelFormulaRecipes(content, new) ?: return false
-    if (oldRecipes.size != newRecipes.size) return false
+private fun renameOnlyEdits(
+    current: WorkbookState,
+    updated: WorkbookState,
+    sheet: SheetDocument,
+    model: DataModel,
+    declaration: String,
+    content: String,
+): List<FormulaNameEdit>? {
+    val associations = modelFormulaAssociations(content, declaration) ?: return null
+    val lexicalEdits = renamedDeclarationEdits(current, updated, model, declaration)
     val edits = mutableListOf<FormulaNameEdit>()
-    for ((oldRecipe, newRecipe) in oldRecipes.zip(newRecipes)) {
-        val targetId = SheetId(oldRecipe.stored.qualifier ?: sheet.id.value)
-        val oldSheet = before.documents[targetId] ?: return false
-        val newSheet = after.documents[targetId] ?: return false
-        for ((index, oldEndpoint) in oldRecipe.declaration.endpoints.withIndex()) {
-            val newEndpoint = newRecipe.declaration.endpoints.getOrNull(index) ?: return false
-            if (oldEndpoint.column == newEndpoint.column) continue
-            val target = oldRecipe.stored.endpoints[index]
-            if (projectedEndpointName(before, oldSheet, target) != oldEndpoint.column ||
-                projectedEndpointName(after, newSheet, target) != newEndpoint.column
-            ) return false
-            val previousName = old.substring(oldEndpoint.columnNameStart, oldEndpoint.columnNameEnd(old))
-            edits.add(FormulaNameEdit(newEndpoint.columnNameStart, newEndpoint.columnNameEnd(new), previousName))
+    for (association in associations) {
+        val stored = association.stored
+        if (stored == null) {
+            edits.addAll(lexicalEdits.filter { it.start >= association.declaration.start && it.end <= association.declaration.end })
+            continue
         }
+        edits.addAll(boundReferenceNameEdits(current, updated, sheet.id, declaration, association.declaration, stored))
     }
-    return applyFormulaNameEdits(new, edits) == old
+    return edits
 }
 
-private fun projectedEndpointName(workbook: WorkbookState, document: SheetDocument, target: InlineFormulaEndpoint): String? {
-    val identity = target.property ?: return null
-    val property = document.modelId?.let(workbook.dataModels::get)?.columns?.find { it.id == identity }
-    return if (property != null && document.modelColumnBindings[identity]?.value == target.column) property.name
-    else if (identity == target.column) document.columnNames[target.column] else null
+internal fun boundReferenceNameEdits(
+    current: WorkbookState,
+    updated: WorkbookState,
+    sheetId: SheetId,
+    declaration: String,
+    reference: InlineFormulaReference,
+    stored: InlineFormulaReference,
+): List<FormulaNameEdit> {
+    val targetId = SheetId(stored.qualifier ?: sheetId.value)
+    val oldSheet = current.documents[targetId] ?: return emptyList()
+    val newSheet = updated.documents[targetId] ?: return emptyList()
+    return reference.endpoints.mapIndexedNotNull { index, endpoint ->
+        val target = stored.endpoints[index]
+        val oldToken = projectedEndpointToken(current, oldSheet, target) ?: return@mapIndexedNotNull null
+        val newToken = projectedEndpointToken(updated, newSheet, target) ?: return@mapIndexedNotNull null
+        if (!matchesBoundEndpoint(current, oldSheet, target, oldToken, declaration, endpoint, index)) return@mapIndexedNotNull null
+        val edit = columnTokenEdit(endpoint, declaration, newToken)
+        if (declaration.substring(edit.start, edit.end) == edit.text) null else edit
+    }
+}
+
+private fun matchesBoundEndpoint(
+    workbook: WorkbookState,
+    sheet: SheetDocument,
+    target: InlineFormulaEndpoint,
+    token: String,
+    declaration: String,
+    endpoint: InlineFormulaEndpoint,
+    index: Int,
+): Boolean {
+    val name = token.removePrefix("%").removeSurrounding("'").replace("''", "'")
+    val named = sheet.columnNames.containsKey(target.column) ||
+        sheet.modelId?.let(workbook.dataModels::get)?.columns.orEmpty().any {
+            sheet.modelColumnBindings[it.id]?.value == target.column
+        }
+    if (named) return !endpoint.escaped && name == endpoint.column
+    val quoted = declaration[endpoint.columnNameStart] == '\''
+    val hasRow = declaration.substring(endpoint.columnNameEnd(declaration), endpoint.end).contains('[')
+    return !quoted && (hasRow || index != 0) && Regex("[A-Za-z]+").matches(endpoint.column) &&
+        name.equals(endpoint.column, ignoreCase = true)
+}
+
+private fun projectedEndpointToken(workbook: WorkbookState, document: SheetDocument, target: InlineFormulaEndpoint): String? {
+    val property = document.modelId?.let(workbook.dataModels::get)?.columns?.find {
+        document.modelColumnBindings[it.id]?.value == target.column
+    }
+    if (target.property != null && target.property != (property?.id ?: target.column)) return null
+    return projectedColumnToken(workbook, document, target.column)
 }

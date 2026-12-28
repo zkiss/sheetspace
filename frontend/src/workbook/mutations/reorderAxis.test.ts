@@ -51,7 +51,7 @@ describe('reorder identity integration', () => {
     expect(shiftAxis(w, 's', 'row', ['s:row:1'], 1).status).toBe('changed');
   });
   it('keeps cells, metadata and stable cross-sheet references while projecting new order', () => {
-    const w = commitCellRawContent(fixture(), 'other', 'A1', '=@Sheet!%A[1]');
+    const w = commitCellRawContent(fixture(), 'other', 'A1', '=@Sheet!Price[1]');
     const raw = Object.values(w.documents.other!.content.cells)[0]!;
     const result = shiftAxis(w, 's', 'row', ['s:row:1'], 1);
     expect(result.status).toBe('changed'); if (result.status !== 'changed') return;
@@ -60,7 +60,7 @@ describe('reorder identity integration', () => {
     expect(next.documents.s!.presentation).toBe(w.documents.s!.presentation);
     expect(next.documents.s!.columnNames).toBe(w.documents.s!.columnNames);
     expect(next.documents.other).toBe(w.documents.other);
-    expect(formulaRawForDisplay(raw, next, 'other')).toBe('=@Sheet!A[2]');
+    expect(formulaRawForDisplay(raw, next, 'other')).toBe('=@Sheet!Price[2]');
     expect(projectGridAxes(next.documents.s!.content).rows[0]).toMatchObject({ id: 's:row:2', durableIndex: 0 });
     expect(calculationProjection(next).sheets[0]!.rows[0]).toBe('s:row:2');
   });

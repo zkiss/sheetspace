@@ -64,7 +64,7 @@ describe('stored reference provenance', () => {
         expect(endpoints[1].value).not.toHaveProperty('rowIndex');
       }
     }
-    expect(formulaReferenceLexemes(`=@${stable}:column[#2]`, undefined, { stored: true })).toEqual([]);
+    expect(formulaReferenceLexemes(`=@${stable}:column[#2]`, undefined, { stored: true })).toHaveLength(1);
   });
 
   it('keeps public and default wrappers from claiming ambiguous identifiers as stored identities', () => {

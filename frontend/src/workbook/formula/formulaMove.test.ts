@@ -71,7 +71,7 @@ describe('formula move target mapping', () => {
     };
     expect(move('=@Revenue[1]', [mapping('A1', 'B1')])).toBe('=@Cost[1]');
     expect(move('=@Revenue[1]', [mapping('A1', 'C1')])).toBe('=@C[1]');
-    expect(move('=SUM(@Revenue[1]:Cost[1])', [mapping('A1', 'B1'), mapping('B1', 'C1')])).toBe('=SUM(@B[1]:C[1])');
+    expect(move('=SUM(@Revenue[1]:Cost[1])', [mapping('A1', 'B1'), mapping('B1', 'C1')])).toBe('=SUM(@Cost[1]:C[1])');
   });
 
   it('leaves a reference intact when its resolved coordinate is unavailable', () => {
@@ -79,4 +79,18 @@ describe('formula move target mapping', () => {
     const incompleteResolver = { ...resolver, coordinateAt: () => undefined };
     expect(moveCanonicalFormula(raw, incompleteResolver, source.id, [mapping('A1', 'B1')])).toEqual({ ok: true, raw });
   });
+});
+
+it('rejects moving an interior cell out of an identity-bound open range', async () => {
+  const { formatCanonicalFormulaEndpoint } = await import('./reference');
+  const sheet = sheetDocument({ id: 's', name: 'Source', rowCount: 3, columnCount: 3 });
+  const book = workbookWithSheets([sheet]);
+  const resolver = workbookFormulaReferenceResolver(book, sheet.id);
+  const start = cellIdentityAt(sheet.content, 'A1')!;
+  const end = cellIdentityAt(sheet.content, 'B1')!;
+  const anchors = { column: false, row: false };
+  const raw = `=SUM(@${formatCanonicalFormulaEndpoint(start, anchors)}:${formatCanonicalFormulaEndpoint(end, anchors, undefined, true)})`;
+  const move = (from: string, to: string) => [{ source: { sheetId: sheet.id, cell: cellIdentityAt(sheet.content, from)! }, destination: { sheetId: sheet.id, cell: cellIdentityAt(sheet.content, to)! } }];
+  expect(moveCanonicalFormula(raw, resolver, sheet.id, move('B2', 'C2'))).toEqual({ ok: false, reason: 'unrepresentable-range' });
+  expect(moveCanonicalFormula(raw, resolver, sheet.id, move('C2', 'C3'))).toEqual({ ok: true, raw });
 });

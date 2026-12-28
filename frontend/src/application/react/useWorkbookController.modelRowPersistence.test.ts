@@ -12,7 +12,7 @@ import { useWorkbookController } from './useWorkbookController';
 
 const model: DataModel = { id: 'model', name: 'Model', columns: [
   { id: 'input', name: 'Input', kind: 'manual', type: 'float' },
-  { id: 'output', name: 'Output', kind: 'calculated', type: 'float', formula: '=SUM(@A[1])' },
+  { id: 'output', name: 'Output', kind: 'calculated', type: 'float', formula: '=SUM(@Input[1])' },
 ] };
 
 /** A sheet bound through the lifecycle route, with its templates and derived contents. */
@@ -315,7 +315,7 @@ describe('calculated row persistence', () => {
     const local = result.current.workbook;
     expect(local.documents.sheet!.content.rows).toHaveLength(2);
     expect(cellRawContent(local.documents.sheet!, 'A2')).toBe('5');
-    expect(projectStoredFormula(cellRawContent(local.documents.sheet!, 'B2')!, local, 'sheet').text).toBe('=SUM(@A[2])');
+    expect(projectStoredFormula(cellRawContent(local.documents.sheet!, 'B2')!, local, 'sheet').text).toBe('=SUM(@Input[2])');
     expect(result.current.entrySessions.sheet!.draft.fields.input!.raw).toBe('');
   });
   it('fences the entire workbook until the request settles, then allows unrelated edits', async () => {
@@ -487,8 +487,8 @@ describe('calculated row persistence', () => {
     expect(api.admitModelLifecycle).toHaveBeenCalledTimes(1);
     expect(api.writeCells).not.toHaveBeenCalled();
     const persisted = await api.loadWorkbook();
-    expect(projectStoredFormula(persisted.documents.sheet!.modelFormulaBindings!.output.content, persisted, 'sheet').text).toBe('=SUM(@A[1])');
-    expect(projectStoredFormula(cellRawContent(persisted.documents.sheet!, 'B1')!, persisted, 'sheet').text).toBe('=SUM(@A[1])');
+    expect(projectStoredFormula(persisted.documents.sheet!.modelFormulaBindings!.output.content, persisted, 'sheet').text).toBe('=SUM(@Input[1])');
+    expect(projectStoredFormula(cellRawContent(persisted.documents.sheet!, 'B1')!, persisted, 'sheet').text).toBe('=SUM(@Input[1])');
     expect(persisted).toEqual(result.current.workbook);
 
     act(() => { result.current.commands.unbindSheetFromModel('sheet'); });

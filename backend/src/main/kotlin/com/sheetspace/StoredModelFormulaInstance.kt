@@ -54,7 +54,7 @@ internal fun modelFormulaAssociations(content: String, declaration: String): Lis
 private fun InlineFormulaReference.hasSameShape(other: InlineFormulaReference): Boolean =
     endpoints.size == other.endpoints.size && (qualifier == null) == (other.qualifier == null) &&
         endpoints.zip(other.endpoints).none { (source, target) ->
-            source.columnAnchor != target.columnAnchor || source.rowAnchor != target.rowAnchor
+            source.columnAnchor != target.columnAnchor || source.rowAnchor != target.rowAnchor || source.positional != target.positional || source.open != target.open
         }
 
 private fun advanceModelFormulaCursor(
@@ -77,7 +77,12 @@ internal fun instantiateStoredModelFormula(template: String, declaration: String
         val endpoints = stored.endpoints.mapIndexed { index, endpoint ->
             val recipe = source.endpoints[index]
             val rowIndexLong = recipe.row.toLong() - 1 + if (recipe.rowAnchor) 0 else rowIndex.toLong()
-            val row = if (rowIndexLong in 0 until rows.size.toLong()) rows[rowIndexLong.toInt()] else null
+            val row = when {
+                recipe.open -> "1"
+                recipe.positional && rowIndexLong in 0 until 9007199254740991L -> (rowIndexLong + 1).toString()
+                !recipe.positional && rowIndexLong in 0 until rows.size.toLong() -> rows[rowIndexLong.toInt()]
+                else -> null
+            }
             if (row == null) null else formatInlineEndpoint(endpoint, row)
         }
         val replacement = if (endpoints.any { it == null }) StoredFormulaCodec.escape(declaration.substring(source.start, source.end))
@@ -89,6 +94,7 @@ internal fun instantiateStoredModelFormula(template: String, declaration: String
 
 private fun formatInlineEndpoint(endpoint: InlineFormulaEndpoint, row: String): String {
     fun hex(value: String) = value.map { it.code.toString(16).padStart(4, '0') }.joinToString("")
-    val column = endpoint.property?.let { "~${hex(it)}~${hex(endpoint.column)}" } ?: endpoint.column
-    return (if (endpoint.columnAnchor) "$" else "") + column + "[" + (if (endpoint.rowAnchor) "$" else "") + (if (endpoint.property != null) hex(row) else row) + "]"
+    val column = if (endpoint.open) "~${endpoint.property?.let { "n${hex(it)}" } ?: ""}~${hex(endpoint.column)}" else endpoint.property?.let { "~${hex(it)}~${hex(endpoint.column)}" } ?: endpoint.column
+    if (endpoint.open) return (if (endpoint.columnAnchor) "$" else "") + column
+    return (if (endpoint.columnAnchor) "$" else "") + column + "[" + (if (endpoint.positional) "#" else "") + (if (endpoint.rowAnchor) "$" else "") + (if (endpoint.property != null && !endpoint.positional) hex(row) else row) + "]"
 }

@@ -59,7 +59,7 @@ it('returns a sorted rename admission failure without publication or history', a
 it('settles changed model formula keys once and publishes the final calculation', async () => {
   const model = { id: 'm', name: 'M', columns: [
     { id: 'input', name: 'Input', kind: 'manual' as const, type: 'float' as const },
-    { id: 'output', name: 'Output', kind: 'calculated' as const, type: 'float' as const, formula: '=@A[1]*2' },
+    { id: 'output', name: 'Output', kind: 'calculated' as const, type: 'float' as const, formula: '=@Input[1]*2' },
   ] as const };
   const sheet = sheetDocument({ id: 's', name: 'S', rowCount: 2, columnCount: 2, cells: { A1: '1', A2: '2' } });
   const initial = { ...workbookWithSheets([sheet]), dataModels: { m: model } };
@@ -69,7 +69,7 @@ it('settles changed model formula keys once and publishes the final calculation'
   const workbook = { ...bound.value, documents: { ...bound.value.documents, s: { ...document, sorting: [{ columnId: document.content.columns[1]!, direction: 'ascending' as const }] } } };
   const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (id: string, _before: Workbook, after: Workbook) => receipt(id, after)) });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
-  await act(async () => { await result.current.commands.replaceModelDeclaration({ ...model, columns: [model.columns[0]!, { ...model.columns[1]!, formula: '=-@A[1]' }] }).completion; });
+  await act(async () => { await result.current.commands.replaceModelDeclaration({ ...model, columns: [model.columns[0]!, { ...model.columns[1]!, formula: '=-@Input[1]' }] }).completion; });
   expect(api.admitModelLifecycle).toHaveBeenCalledTimes(1);
   expect(result.current.workbook.documents.s!.content.rows).toEqual([...sheet.content.rows].reverse());
   expect(result.current.formulaResults.s!.B1.display).toBe('-2');
@@ -82,7 +82,7 @@ it('settles changed model formula keys once and publishes the final calculation'
 it('freezes cross-sheet positional keys before settling a model formula change', async () => {
   const model = { id: 'm', name: 'M', columns: [
     { id: 'input', name: 'Input', kind: 'manual' as const, type: 'float' as const },
-    { id: 'output', name: 'Output', kind: 'calculated' as const, type: 'float' as const, formula: '=@A[1]' },
+    { id: 'output', name: 'Output', kind: 'calculated' as const, type: 'float' as const, formula: '=@Input[1]' },
   ] as const };
   const source = sheetDocument({ id: 's', name: 'Source', rowCount: 2, columnCount: 2, cells: { A1: '1', A2: '2' } });
   const other = sheetDocument({ id: 'o', name: 'Other', rowCount: 2, columnCount: 1 });
@@ -91,7 +91,7 @@ it('freezes cross-sheet positional keys before settling a model formula change',
   if (!bound.ok) throw new Error(bound.reason);
   const sourceBound = bound.value.documents.s!;
   const cells = { ...other.content.cells };
-  for (const [coordinate, formula] of [['A1', '=@Source!A[#1]'], ['A2', '=@Source!A[#2]']]) {
+  for (const [coordinate, formula] of [['A1', '=@Source!Input[#1]'], ['A2', '=@Source!Input[#2]']]) {
     cells[cellIdentityKey(cellIdentityAt(other.content, coordinate!)!)] = prepareUserFormula(formula!, bound.value, 'o');
   }
   const workbook = { ...bound.value, documents: { ...bound.value.documents,
@@ -100,7 +100,7 @@ it('freezes cross-sheet positional keys before settling a model formula change',
   } };
   const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (id: string, _before: Workbook, after: Workbook) => receipt(id, after)) });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
-  await act(async () => { await result.current.commands.replaceModelDeclaration({ ...model, columns: [model.columns[0]!, { ...model.columns[1]!, formula: '=-@A[1]' }] }).completion; });
+  await act(async () => { await result.current.commands.replaceModelDeclaration({ ...model, columns: [model.columns[0]!, { ...model.columns[1]!, formula: '=-@Input[1]' }] }).completion; });
   expect(api.admitModelLifecycle).toHaveBeenCalledTimes(1);
   expect(result.current.workbook.documents.s!.content.rows).toEqual([...source.content.rows].reverse());
   expect(result.current.workbook.documents.o!.content.rows).toEqual([...other.content.rows].reverse());

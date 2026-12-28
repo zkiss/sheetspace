@@ -57,7 +57,7 @@ describe('open reference syntax and storage', () => {
 
 });
 
-it('separates escaped column addresses from identically named properties at both open range endpoints', () => {
+it('does not bind escaped physical letters when both target named columns', () => {
   const workbook = modelWorkbook();
   const model = workbook.dataModels!.model;
   const collision = { ...workbook, dataModels: { ...workbook.dataModels, model: { ...model, columns: model.columns.map((column, i) => ({ ...column, name: i === 0 ? 'B' : 'A' })) } } };
@@ -65,5 +65,5 @@ it('separates escaped column addresses from identically named properties at both
   const stored = prepareUserFormula(raw, collision, 'sheet');
   expect(projectStoredFormula(stored, collision, 'sheet').text).toBe(raw);
   const reversed = { ...collision, documents: { sheet: { ...collision.documents.sheet, content: { ...collision.documents.sheet.content, columns: [...collision.documents.sheet.content.columns].reverse() } } } };
-  expect(projectStoredFormula(stored, reversed, 'sheet').text).toBe('=SUM(@%B[1]:%A)');
+  expect(projectStoredFormula(stored, reversed, 'sheet').text).toBe(raw);
 });

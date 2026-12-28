@@ -6,7 +6,7 @@ import { cellIdentityFromKey, cellIdentityKey } from '@workbook/core/cellIdentit
 import { instantiateModelFormulas, refreshDerivedInstances } from '@workbook/formula/modelTemplate';
 
 function boundWorkbook() {
-  const model = declaration([manualProperty('input', 'Input'), calculatedProperty('result', '=@A[$1]*2', 'Result')]);
+  const model = declaration([manualProperty('input', 'Input'), calculatedProperty('result', '=@Input[$1]*2', 'Result')]);
   const sheet = sheetDocument({ id: 'sheet', name: 'Sheet', rowCount: 2, columnCount: 2, cells: { A1: '3', A2: '7' } });
   return bindModelSheets(modelWorkbook(model, [sheet]), ['sheet']);
 }
@@ -58,7 +58,7 @@ describe('retained calculated instance authority', () => {
 
     const renamed = successfulModelMutation(replaceModelDeclaration(reordered, renamedModel, freshColumns()));
     const changed = successfulModelMutation(replaceModelDeclaration(renamed, { ...renamedModel, columns: [
-      renamedModel.columns[0], calculatedProperty('result', '=@A[$1]*3', 'Result'),
+      renamedModel.columns[0], calculatedProperty('result', '=@Input[$1]*3', 'Result'),
     ] }, freshColumns()));
 
     expect(renamed.documents.sheet.content.cells).toEqual(sheet.content.cells);

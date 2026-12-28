@@ -48,3 +48,41 @@ it('rejects an existing model property name and changes only the requested prope
   expect(result).toMatchObject({ ok: true, value: { dataModels: { m: { columns: [{ id: 'sales', name: 'Revenue' }, model.columns[1]] } } } });
   expect(workbook.dataModels.m.columns.map(({ name }) => name)).toEqual(['Sales', 'Cost']);
 });
+
+it('projects a previously bound cross-sheet reference under the new sole active name', async () => {
+  const { formulaRawToCanonical, formulaRawToDisplay, workbookFormulaReferenceResolver } = await import('@workbook/formula/reference');
+  const source = sheetDocument({ id: 's', name: 'Source', rowCount: 1, columnCount: 2 });
+  const consumer = sheetDocument({ id: 'c', name: 'Consumer', rowCount: 1, columnCount: 1 });
+  const before = workbookWithSheets([source, consumer]);
+  const oldResolver = workbookFormulaReferenceResolver(before, consumer.id);
+  const stored = formulaRawToCanonical('=@Source!A[1]:B[1]', oldResolver);
+  const renamed = renameColumn(before, source.id, source.content.columns[0], 'Sales');
+  expect(renamed.ok).toBe(true);
+  if (!renamed.ok) return;
+  const resolver = workbookFormulaReferenceResolver(renamed.value, consumer.id);
+  expect(formulaRawToDisplay(stored, resolver)).toBe('=@Source!Sales[1]:B[1]');
+  expect(formulaRawToCanonical('=@Source!A[1]', resolver)).toBe('=#REF!');
+  expect(formulaRawToCanonical('=@Source!Sales[1]', resolver)).not.toBe('=@Source!Sales[1]');
+});
+
+it('round-trips both stable targets as a custom name shadows and then releases a default label', async () => {
+  const { formulaRawToCanonical, formulaRawToDisplay, workbookFormulaReferenceResolver } = await import('@workbook/formula/reference');
+  const source = sheetDocument({ id: 's', name: 'Source', rowCount: 1, columnCount: 2 });
+  const consumer = sheetDocument({ id: 'c', name: 'Consumer', rowCount: 1, columnCount: 1 });
+  const before = workbookWithSheets([source, consumer]);
+  const old = formulaRawToCanonical('=@Source!A[1]+@Source!B[1]', workbookFormulaReferenceResolver(before, consumer.id));
+  const shadow = renameColumn(before, source.id, source.content.columns[0], 'B');
+  if (!shadow.ok) throw new Error(shadow.reason);
+  const shadowResolver = workbookFormulaReferenceResolver(shadow.value, consumer.id);
+  const display = formulaRawToDisplay(old, shadowResolver);
+  expect(display).toBe('=@Source!B[1]+@Source!%B[1]');
+  const rebound = formulaRawToCanonical(display, shadowResolver);
+  expect(formulaRawToCanonical('=@Source!B[1]', shadowResolver)).not.toBe(formulaRawToCanonical('=@Source!%B[1]', shadowResolver));
+  const released = renameColumn(shadow.value, source.id, source.content.columns[0], 'Sales');
+  if (!released.ok) throw new Error(released.reason);
+  const resolver = workbookFormulaReferenceResolver(released.value, consumer.id);
+  expect(formulaRawToDisplay(old, resolver)).toBe('=@Source!Sales[1]+@Source!B[1]');
+  expect(formulaRawToDisplay(rebound, resolver)).toBe('=@Source!Sales[1]+@Source!B[1]');
+  expect(formulaRawToCanonical('=@Source!A[1]', resolver)).toBe('=#REF!');
+  expect(formulaRawToCanonical('=@Source!%A[1]', resolver)).toBe('=#REF!');
+});

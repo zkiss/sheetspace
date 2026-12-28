@@ -11,7 +11,7 @@ import { projectStoredFormula } from './storedFormulaProjection';
 const model: DataModel = { id: 'model', name: 'Model', columns: [
   { id: 'input', name: "Owner's input", kind: 'manual', type: 'float' },
   { id: 'result', name: 'Result', kind: 'calculated', type: 'float', formula: "=@'Owner''s input'[1]*2" },
-  { id: 'total', name: 'Total', kind: 'calculated', type: 'float', formula: '=SUM(@A[1]:B[1])' },
+  { id: 'total', name: 'Total', kind: 'calculated', type: 'float', formula: "=SUM(@'Owner''s input'[1]:Result[1])" },
 ] };
 
 function instances(rowCount = 2): Workbook {
@@ -97,23 +97,23 @@ describe('single-content model templates', () => {
 
   it('preserves mixed anchors, qualifiers, ranges and source spelling', () => {
     const workbook = instances();
-    const raw = "= SUM( @A[1]:$B[$1], @$A[1], @A[$1], @'One''s sheet'!A[1], @Two!$A[$1] )";
+    const raw = "= SUM( @'Owner''s input'[1]:$Result[$1], @$'Owner''s input'[1], @'Owner''s input'[$1], @'One''s sheet'!'Owner''s input'[1], @Two!$'Owner''s input'[$1] )";
     const formula = instantiateModelFormula(bindModelFormula(raw, workbook, 'one'), workbook, 1, raw, 'one');
 
-    expect(projectStoredFormula(formula, workbook, 'one').text).toBe("= SUM( @A[2]:$B[$1], @$A[2], @A[$1], @'One''s sheet'!A[2], @Two!$A[$1] )");
+    expect(projectStoredFormula(formula, workbook, 'one').text).toBe("= SUM( @'Owner''s input'[2]:$Result[$1], @$'Owner''s input'[2], @'Owner''s input'[$1], @'One''s sheet'!'Owner''s input'[2], @Two!$'Owner''s input'[$1] )");
   });
 
   it('calculates cross-sheet dependencies against the complete expanded workbook', () => {
     const workbook = instances();
-    const one = instantiateModelFormulas(withDeclarations(workbook, { result: '=@Two!B[1]+1', total: "=SUM(@'Owner''s input'[1]:'Result'[1])" }), 'one', {
-      result: bindModelFormula('=@Two!B[1]+1', workbook, 'one'),
+    const one = instantiateModelFormulas(withDeclarations(workbook, { result: '=@Two!Result[1]+1', total: "=SUM(@'Owner''s input'[1]:'Result'[1])" }), 'one', {
+      result: bindModelFormula('=@Two!Result[1]+1', workbook, 'one'),
       total: bindModelFormula("=SUM(@'Owner''s input'[1]:'Result'[1])", workbook, 'one'),
     });
     const two = instantiateModelFormulas(workbook, 'two');
     const expanded = { ...workbook, documents: { one, two } };
     const results = calculate(expanded);
 
-    expect(projectStoredFormula(cellRawContent(one, 'B2')!, expanded, 'one').text).toBe('=@Two!B[2]+1');
+    expect(projectStoredFormula(cellRawContent(one, 'B2')!, expanded, 'one').text).toBe('=@Two!Result[2]+1');
     expect(results.one.B1).toMatchObject({ value: 5 });
     expect(results.one.B2).toMatchObject({ value: 9 });
     expect(results.one.C2).toMatchObject({ value: 12 });
@@ -121,24 +121,24 @@ describe('single-content model templates', () => {
 
   it('resolves a future row recipe after append and leaves the next offset out of bounds', () => {
     const workbook = instances();
-    const template = JSON.parse(JSON.stringify(bindModelFormula('=@A[3]', workbook, 'one')));
+    const template = JSON.parse(JSON.stringify(bindModelFormula("=@'Owner''s input'[3]", workbook, 'one')));
     const sheet = workbook.documents.one;
-    const beforeAppend = instantiateModelFormulas(withDeclarations(workbook, { result: '=@A[3]' }), 'one', { result: template });
+    const beforeAppend = instantiateModelFormulas(withDeclarations(workbook, { result: "=@'Owner''s input'[3]" }), 'one', { result: template });
     const appended = { ...workbook, documents: { ...workbook.documents, one: {
       ...sheet, content: { ...sheet.content, rows: [...sheet.content.rows, 'third'], cells: {
         ...sheet.content.cells, [cellIdentityKey({ columnId: sheet.content.columns[0], rowId: 'third' })]: '11',
       } },
     } } };
-    const first = instantiateModelFormula(template, appended, 0, '=@A[3]', 'one');
-    const second = instantiateModelFormula(template, appended, 1, '=@A[3]', 'one');
-    const expanded = instantiateModelFormulas(withDeclarations(appended, { result: '=@A[3]' }), 'one', { result: template });
+    const first = instantiateModelFormula(template, appended, 0, "=@'Owner''s input'[3]", 'one');
+    const second = instantiateModelFormula(template, appended, 1, "=@'Owner''s input'[3]", 'one');
+    const expanded = instantiateModelFormulas(withDeclarations(appended, { result: "=@'Owner''s input'[3]" }), 'one', { result: template });
     const results = calculate({ ...appended, documents: { ...appended.documents, one: expanded } });
 
     expect(calculate({ ...workbook, documents: { ...workbook.documents, one: beforeAppend } }).one.B1).toMatchObject({ error: '#REF!' });
-    expect(projectStoredFormula(first, appended, 'one').text).toBe('=@A[3]');
+    expect(projectStoredFormula(first, appended, 'one').text).toBe("=@'Owner''s input'[3]");
     expect(results.one.B1).toMatchObject({ value: 11 });
     expect(results.one.B2).toMatchObject({ error: '#REF!' });
-    expect(projectStoredFormula(second, appended, 'one').text).toBe('=@A[3]');
+    expect(projectStoredFormula(second, appended, 'one').text).toBe("=@'Owner''s input'[3]");
   });
 
   it.each([ `=@'Owner''s input'[${'9'.repeat(400)}]`, '=@A[3000000000]', '=@Missing!A[1]', '=@A[bad]', '=1+', '=@Z[1]'])('retains invalid declaration %s through serialization and derivation', (raw) => {
@@ -168,26 +168,26 @@ describe('single-content model templates', () => {
   it('retains named and positional targets through property rename and column reorder', () => {
     const workbook = instances();
     const named = bindModelFormula("=@'Owner''s input'[1]", workbook, 'one');
-    const positional = bindModelFormula('=@A[1]', workbook, 'one');
+    const positional = bindModelFormula("=@'Owner''s input'[#1]", workbook, 'one');
     const sheet = workbook.documents.one;
     const renamedModel = { ...model, columns: model.columns.map((column) => column.id === 'input' ? { ...column, name: 'Renamed' } : column) };
     const changed = { ...workbook, dataModels: { [model.id]: renamedModel }, documents: { ...workbook.documents, one: {
       ...sheet, content: { ...sheet.content, columns: [sheet.content.columns[1], sheet.content.columns[0], sheet.content.columns[2]] },
     } } };
     const namedInstance = instantiateModelFormula(named, changed, 0, "=@'Owner''s input'[1]", 'one');
-    const positionalInstance = instantiateModelFormula(positional, changed, 0, '=@A[1]', 'one');
-    const output = instantiateModelFormulas(withDeclarations(changed, { result: "=@'Owner''s input'[1]", total: '=@A[1]' }), 'one', { result: named, total: positional });
+    const positionalInstance = instantiateModelFormula(positional, changed, 0, "=@'Owner''s input'[#1]", 'one');
+    const output = instantiateModelFormulas(withDeclarations(changed, { result: "=@'Owner''s input'[1]", total: "=@'Owner''s input'[#1]" }), 'one', { result: named, total: positional });
     const results = calculate({ ...changed, documents: { ...changed.documents, one: output } });
 
     expect(projectStoredFormula(namedInstance, changed, 'one').text).toBe('=@Renamed[1]');
-    expect(projectStoredFormula(positionalInstance, changed, 'one').text).toBe('=@B[1]');
+    expect(projectStoredFormula(positionalInstance, changed, 'one').text).toBe('=@Renamed[#1]');
     expect(results.one.A1).toMatchObject({ value: 1 });
     expect(results.one.C1).toMatchObject({ value: 1 });
   });
 
   it('evaluates errors and conditional branches without destructively replacing invalid text', () => {
     const workbook = instances();
-    for (const [raw, error] of [['=1+', '#PARSE!'], ['=@Missing!A[1]', '#REF!'], ["=@'Missing'[1]", '#REF!'], ['=@Z[1]', '#REF!'], ['=@A[3]', '#REF!'], ['=@B[1]', '#CYCLE!'], ['=IF(TRUE, 7, @A[999])', undefined]] as const) {
+    for (const [raw, error] of [['=1+', '#PARSE!'], ['=@Missing!A[1]', '#REF!'], ["=@'Missing'[1]", '#REF!'], ['=@Z[1]', '#REF!'], ["=@'Owner''s input'[3]", '#REF!'], ['=@Result[1]', '#CYCLE!'], ["=IF(TRUE, 7, @'Owner''s input'[999])", undefined]] as const) {
       const one = instantiateModelFormulas(withDeclarations(workbook, { result: raw }), 'one', { result: bindModelFormula(raw, workbook, 'one') });
       const updated = { ...workbook, documents: { ...workbook.documents, one } };
 

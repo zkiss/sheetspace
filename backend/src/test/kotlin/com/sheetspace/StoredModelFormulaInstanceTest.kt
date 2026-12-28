@@ -110,4 +110,29 @@ class StoredModelFormulaInstanceTest {
         assertNull(modelFormulaAssociations("=prefix+$opaque+2+@col1[r1]", declaration))
         assertEquals(1, requireNotNull(modelFormulaAssociations("=prefix+$opaque+2", declaration)).size)
     }
+    @Test
+    fun `open and positional endpoints preserve stored identity and anchors when instantiated`() {
+        fun h(value: String) = value.map { it.code.toString(16).padStart(4, '0') }.joinToString("")
+        val p = h("property")
+        val c = h("column")
+        val q = h("other")
+        val d = h("other-column")
+        val declaration = "=@P[#1]:\$Q"
+        val template = "=@~$p~$c[#1]:\$~n$q~$d"
+        assertEquals("=@~$p~$c[#3]:\$~n$q~$d", instantiateStoredModelFormula(template, declaration, "sheet", 2) { listOf("r1") })
+        assertEquals("=" + StoredFormulaCodec.escape("@P[#1]:\$Q"), instantiateStoredModelFormula(template, declaration, "sheet", -1) { listOf("r1") })
+        assertEquals(template, instantiateStoredModelFormula(template, declaration, "sheet", 2) { null })
+    }
+
+    @Test
+    fun `declaration association rejects changed positional and open endpoint shape`() {
+        fun h(value: String) = value.map { it.code.toString(16).padStart(4, '0') }.joinToString("")
+        val c = h("column")
+        val d = h("other")
+        assertNull(modelFormulaRecipes("=@~$c~$c[#1]", "=@A[1]"))
+        assertNull(modelFormulaRecipes("=@~$c~$c[0072]", "=@A[#1]"))
+        assertNull(modelFormulaRecipes("=@~$c~$c[0072]:~n$d~$d", "=@A[1]:B[2]"))
+        assertNull(modelFormulaRecipes("=@~$c~$c[0072]:~$d~$d[0072]", "=@A[1]:B"))
+    }
+
 }

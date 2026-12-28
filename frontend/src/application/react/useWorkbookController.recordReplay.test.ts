@@ -12,7 +12,7 @@ import { WorkbookApiError, workbookApi } from '@infrastructure/persistence/workb
 function fixture(loseFirstReplay = false, sorting = true) {
   const model: DataModel = { id: 'model', name: 'Model', columns: [
     { id: 'input', name: 'Input', kind: 'manual', type: 'float' },
-    { id: 'output', name: 'Output', kind: 'calculated', type: 'float', formula: '=SUM(@A[1])' },
+    { id: 'output', name: 'Output', kind: 'calculated', type: 'float', formula: '=SUM(@Input[1])' },
   ] };
   const sheet = sheetDocument({ id: 'sheet', name: 'Sheet', rowCount: 1, columnCount: 2, cells: { A1: '3' } });
   const other = sheetDocument({ id: 'other', name: 'Other', rowCount: 2, columnCount: 1, cells: { A1: '=@Sheet!A[#2]', A2: '2' } });
@@ -22,7 +22,7 @@ function fixture(loseFirstReplay = false, sorting = true) {
   const dependent = bound.value.documents.other!;
   const initial: Workbook = { ...bound.value, documents: { ...bound.value.documents,
     sheet: { ...target, sorting: sorting ? [{ columnId: target.modelColumnBindings!.output!, direction: 'ascending' }] : undefined },
-    other: { ...dependent, sorting: sorting ? [{ columnId: dependent.content.columns[0]!, direction: 'ascending' }] : undefined, content: { ...dependent.content, rows: [...dependent.content.rows].reverse(), cells: { ...dependent.content.cells, [cellIdentityKey({ rowId: dependent.content.rows[0]!, columnId: dependent.content.columns[0]! })]: prepareUserFormula('=@Sheet!A[#2]', bound.value, 'other') } } },
+    other: { ...dependent, sorting: sorting ? [{ columnId: dependent.content.columns[0]!, direction: 'ascending' }] : undefined, content: { ...dependent.content, rows: [...dependent.content.rows].reverse(), cells: { ...dependent.content.cells, [cellIdentityKey({ rowId: dependent.content.rows[0]!, columnId: dependent.content.columns[0]! })]: prepareUserFormula('=@Sheet!Input[#2]', bound.value, 'other') } } },
   } };
   const api = persistedWorkbookClient(initial);
   const admit = api.admitRecord.getMockImplementation()!;
@@ -91,7 +91,7 @@ function assertEndpoint(result: { current: ReturnType<typeof useWorkbookControll
   const output = target.modelColumnBindings!.output!;
   const inputKey = cellIdentityKey({ rowId, columnId: input });
   const outputKey = cellIdentityKey({ rowId, columnId: output });
-  const cells = admitted ? { ...target.content.cells, [inputKey]: '1', [outputKey]: `=SUM(@${input}[${rowId}])` } : target.content.cells;
+  const cells = admitted ? { ...target.content.cells, [inputKey]: '1', [outputKey]: prepareUserFormula('=SUM(@Input[1])', result.current.workbook, 'sheet') } : target.content.cells;
   expect(result.current.workbook.documents.sheet!.content).toEqual({
     ...target.content, rows: admitted ? [rowId, ...target.content.rows] : target.content.rows, cells,
   });
@@ -163,7 +163,7 @@ describe('persisted record replay integration', () => {
     const formula = admittedCells[cellIdentityKey({ rowId, columnId: output })];
     const input = admitted.documents.sheet!.modelColumnBindings!.input!;
     expect(admittedCells[cellIdentityKey({ rowId, columnId: input })]).toBe('1');
-    expect(formula).toBe(`=SUM(@${input}[${rowId}])`);
+    expect(formula).toBe(prepareUserFormula('=SUM(@Input[1])', result.current.workbook, 'sheet'));
     expect(Object.keys(admittedCells).filter((key) => key.startsWith(`${rowId}\0`)).sort()).toEqual([
       cellIdentityKey({ rowId, columnId: input }), cellIdentityKey({ rowId, columnId: output }),
     ].sort());
