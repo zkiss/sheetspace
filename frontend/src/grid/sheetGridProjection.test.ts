@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createGridAxisMetrics } from './gridAxisMetrics';
 import { projectGridAxes } from './gridAxisProjection';
 import { axisKey, savedAxisIndexAtOffset, parseCellAddress, isAddressInRange, hasDurableIndex, pinnedAxisIndices, dragTargetForSource, mergeVirtualIndexes, virtualItemsOrTestFallback } from './sheetGridProjection';
@@ -18,6 +18,16 @@ describe('grid projection selection boundaries', () => {
     expect(savedAxisIndexAtOffset(rows, metrics, 19)).toBe(2);
     expect(savedAxisIndexAtOffset(rows, metrics, -20)).toBe(0);
     expect(savedAxisIndexAtOffset(rows, metrics, 10000)).toBe(rows.length - 1);
+  });
+
+  it('uses the geometry hit directly without visiting unrelated axis entries', () => {
+    const visit = vi.fn();
+    const measured = new Proxy(rows, { get(entries, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) visit(key);
+      return Reflect.get(entries, key, receiver);
+    } });
+    expect(savedAxisIndexAtOffset(measured, metrics, 24)).toBe(2);
+    expect(visit.mock.calls).toEqual([['2']]);
   });
 
   it('distinguishes saved, pending and missing axis identities', () => {

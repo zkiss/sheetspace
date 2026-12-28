@@ -5,6 +5,7 @@ import { matchesShortcut } from '@shared/keyboard/keymap';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type SyntheticEvent } from 'react';
 import { cellKey, parseA1Address, type CellAddress, type CellRange } from '@workbook/core/address';
 import { sheetBounds } from '@workbook/read/queries';
+import { projectGridAxes } from './gridAxisProjection';
 import { createSheetGridAxisMetrics } from './gridAxisMetrics';
 import { gridCellReveal, gridRangeReveal } from './gridCellReveal';
 import {
@@ -46,7 +47,8 @@ export function SheetGrid({
   selectionTransition,
   activeSheetId,
   axisMetrics,
-  axisProjection,
+  axisProjection: suppliedAxisProjection,
+  creatingAxes,
   cellInteraction,
   editorInteraction,
   editingCell,
@@ -108,6 +110,9 @@ export function SheetGrid({
   const nextGridFocusRequestId = useRef(1);
   const columnHeaderRef = useRef<HTMLDivElement>(null);
   const rowHeaderRef = useRef<HTMLDivElement>(null);
+  const { rows: savedRows, columns: savedColumns } = sheet;
+  const axisProjection = useMemo(() => suppliedAxisProjection ?? projectGridAxes({ rows: savedRows, columns: savedColumns }, creatingAxes),
+    [suppliedAxisProjection, savedRows, savedColumns, creatingAxes]);
   const { columns, rows } = axisProjection;
   const selectionPresentation = useMemo(() => gridSelectionPresentation(sheet, logicalSelection, selectedRange), [sheet, logicalSelection, selectedRange]);
   const resize = useAxisResize({ sheet, selection: logicalSelection, selectionOwner, activeSheetId, commit: onWriteAxisSizes, interactionsEnabled });
@@ -159,8 +164,6 @@ export function SheetGrid({
     ? parseCellAddress(navigationRequestCellKey, sheet)
     : navigationRequestRange?.start
       ?? (navigationHighlightCellKey ? parseCellAddress(navigationHighlightCellKey, sheet) : navigationHighlightRange?.start);
-  const navigationTargetKey = navigationRequestCellKey
-    ?? (navigationRequestRange ? cellKey(navigationRequestRange.start) : null);
   const historyAddress = parseCellAddress(historyRevealCells?.keys().next().value ?? null, sheet);
   // Keep the selected cell mounted so native focus survives manual scrolling.
   const pinnedAddresses = [
@@ -209,11 +212,9 @@ export function SheetGrid({
     && nativeRows.some((virtualRow) => hasDurableIndex(rows[virtualRow.index], focusIntentAddress.rowIndex))
     && nativeColumns.some((virtualColumn) => hasDurableIndex(columns[virtualColumn.index], focusIntentAddress.columnIndex)));
   const registerCell = useCallback((key: string, cellElement: HTMLElement | null) => {
-    if (key === focusIntent?.targetKey || key === navigationTargetKey) {
-      if (cellElement) focusTargetsRef.current.set(key, cellElement);
-      else focusTargetsRef.current.delete(key);
-    }
-  }, [focusIntent?.targetKey, navigationTargetKey]);
+    if (cellElement) focusTargetsRef.current.set(key, cellElement);
+    else focusTargetsRef.current.delete(key);
+  }, []);
   useEffect(() => {
     if (!revealEnabled || !focusIntent || editingCell) return;
     // Native focus can cancel the lease before changed props reach this effect.
@@ -435,8 +436,8 @@ export function SheetGrid({
   return (
     <div
       aria-label={`${sheet.name} grid`}
-      aria-colcount={columns.filter((column) => column.kind === 'saved').length + 1}
-      aria-rowcount={rows.filter((row) => row.kind === 'saved').length + 1 + (entryRow ? 1 : 0)}
+      aria-colcount={savedColumns.length + 1}
+      aria-rowcount={savedRows.length + 1 + (entryRow ? 1 : 0)}
       className="sheet-grid"
       data-testid="sheet-grid"
       data-workspace-navigation

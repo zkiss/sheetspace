@@ -1,3 +1,4 @@
+import type { CreatingGridAxes } from '@application/core/gridAxisCreationState';
 import type { RefObject } from 'react';
 import type { CellRange } from '@workbook/core/address';
 import type { FormulaEvaluationSnapshot } from '@calculation/formulaValue';
@@ -52,7 +53,8 @@ export type SheetGridProps = {
    */
   activeSheetId?: string | null;
   axisMetrics?: SheetGridAxisMetrics;
-  axisProjection: GridAxisProjection;
+  axisProjection?: GridAxisProjection;
+  creatingAxes?: CreatingGridAxes;
   cellInteraction: SheetGridCellInteraction;
   editorInteraction: SheetGridCellEditorInteraction;
   editingCell: CellEditSession | null;

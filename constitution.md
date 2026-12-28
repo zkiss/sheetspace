@@ -20,6 +20,8 @@ Follow these rules for all coding and testing work in Sheetspace. Repository wor
 - Keep labels concise and useful. Expose implementation details only when they help users understand or operate the interface.
 - Follow established application patterns where they work. Correct local presentation problems rather than reproducing them mechanically.
 - Preserve accessibility and usability across relevant content lengths, viewport sizes, and interaction states.
+- Keep frequent UI interactions responsive, especially typing, selection, navigation, dragging, and scrolling. Keep state updates local and component inputs and subscriptions narrowly scoped. Preserve stable identities for unchanged inputs and derived results to avoid unnecessary rerenders, layout reads, and recomputation.
+- Keep performance optimizations focused and proportionate; avoid blanket memoization. Preserve correctness, focus, selection, and accessibility.
 
 ## Readability and comments
 

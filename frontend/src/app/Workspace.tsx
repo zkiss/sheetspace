@@ -9,7 +9,6 @@ import { addressRangeOf, cellAddressOf, cellIdentityAt } from '@workbook/core/ce
 import { rectangularSelectionAddressRange, selectionEndpointAddressRange } from './workspaceSelection';
 import { mappedExtractionSelection } from './extractionSelection';
 import { cellRawContent, findSheetById, frameProjection, sheetsInOrder, tabularProjection } from '@workbook/read/queries';
-import { projectGridAxes } from '@grid/gridAxisProjection';
 import type { AxisMotionFront } from '@grid/gridAxisMotion';
 import type { CreatingGridAxes } from '@application/core/gridAxisCreationState';
 import type { SelectionGesture, CellTarget, CellNavigationDirection, CellEditSession, CellSelection, CellSelectionMode, ReferenceNavigationTarget } from '@grid/cellInteractionContracts';
@@ -1467,9 +1466,7 @@ export function Workspace({
               rowCount={tabular.rows.length + (creatingSheetAxes?.rows.length ?? 0)}
               viewportScale={workspaceController.viewport.scale}
             >
-              {(scrollContainerRef) => {
-                const axisProjection = projectGridAxes(tabular, creatingSheetAxes);
-                return (
+              {(scrollContainerRef) => (
                   <SheetGrid
                     entryRow={entryModel && entrySession ? { model: entryModel, session: entrySession, onEntryFocus: () => { setEntrySheetId(sheet.id); onClearSelection(); }, commands: {
                       change: (id, raw) => commands.changeEntryField(sheet.id, id, raw),
@@ -1485,7 +1482,7 @@ export function Workspace({
                     selectionTransition={selectionTransition}
                     activeSheetId={activeSheetId ?? null}
                     selectionOwner={selectionOwner}
-                    axisProjection={axisProjection}
+                    creatingAxes={creatingSheetAxes}
                     presentation={sheet.presentation}
                     pendingCutCells={pendingCutCells}
                     columnLabels={columnLabels}
@@ -1540,7 +1537,7 @@ export function Workspace({
                         resolver: formulaResolver,
                         sheetNames: sheets.map((entry) => entry.name),
                         customFunctions: workbook.functions,
-                    propertyNames: [...modelColumnPresentation(sheet, workbook.dataModels).columnLabels.values()],
+                    propertyNames: [...columnLabels.values()],
                         referenceValues: (identity) => formulaPanelReferenceValues(identity, formulaResolver, formulaResults),
                         formulaPreview: sheetEditingCell ? formulaPreview : undefined,
                         inspectionReferences: sheetEditingCell ? formulaInspection?.references : undefined,
@@ -1581,8 +1578,7 @@ export function Workspace({
                     }}
                     sheet={tabular}
                   />
-                );
-              }}
+              )}
             </SheetFrame>
           );
         })}

@@ -1,8 +1,5 @@
 import { memo, useCallback, useMemo, useRef, type KeyboardEvent, type CSSProperties } from 'react';
-import { cellRawContent } from '@workbook/read/queries';
-import { type SheetTabularProjection } from '@workbook/core/model';
 import type { SelectionGesture, CellEditSession, CellNavigationDirection, CellNavigationRequest, CellTarget } from './cellInteractionContracts';
-import { cellTargetAt } from '@grid/cellInteraction';
 import { gridCellKeyboardAction } from './sheetGridModel';
 import { SheetGridCellEditor, type SheetGridCellEditorInteraction } from './SheetGridCellEditor';
 import '@grid/SheetGridCell.css';
@@ -51,11 +48,6 @@ const MemoCell = memo(Cell, (before, after) => {
       const b = after.style ?? {};
       const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof CSSProperties)[]);
       if ([...keys].some((name) => a[name] !== b[name])) return false;
-    } else if (key === 'sheet') {
-      const a = before.sheet;
-      const b = after.sheet;
-      if (a.id !== b.id || a.name !== b.name || a.revision !== b.revision
-        || a.rows !== b.rows || a.columns !== b.columns || a.cells !== b.cells) return false;
     } else if (key === 'editorInteraction' && !before.isEditing && !after.isEditing) {
       continue;
     } else if (before[key] !== after[key]) return false;
@@ -65,9 +57,11 @@ const MemoCell = memo(Cell, (before, after) => {
 
 function Cell({
   cellKey,
+  target,
   columnIndex,
   motionColumnId,
   displayText,
+  hasRawContent,
   editingCell,
   isActive,
   selectionFadeOut,
@@ -87,12 +81,14 @@ function Cell({
   registerCell,
   style,
   tabIndex = -1,
-  sheet,
+  sheetName,
 }: {
   cellKey: string;
+  target: CellTarget;
   columnIndex: number;
   motionColumnId?: string;
   displayText: string;
+  hasRawContent: boolean;
   editingCell: CellEditSession | null;
   isActive: boolean;
   selectionFadeOut?: number;
@@ -111,7 +107,7 @@ function Cell({
   editorInteraction: SheetGridCellEditorInteraction;
   onNativeFocusTarget?: (target: CellTarget) => void;
   registerCell?: (cellKey: string, element: HTMLElement | null) => void;
-  sheet: SheetTabularProjection;
+  sheetName: string;
   style?: CSSProperties;
   tabIndex?: number;
 }) {
@@ -122,8 +118,6 @@ function Cell({
   }, [cellKey, registerCell]);
   function handleCellKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.defaultPrevented) return;
-    const target = cellTargetAt(sheet, cellKey);
-    if (!target) return;
     const action = gridCellKeyboardAction({
       altKey: event.altKey,
       ctrlKey: event.ctrlKey,
@@ -168,7 +162,7 @@ function Cell({
 
   return (
     <div
-      aria-label={`${sheet.name} ${cellKey}${isCalculated ? ' calculated, read-only; edit it in Data models' : cellRawContent(sheet, cellKey) ? '' : ' empty'} cell`}
+      aria-label={`${sheetName} ${cellKey}${isCalculated ? ' calculated, read-only; edit it in Data models' : hasRawContent ? '' : ' empty'} cell`}
       aria-readonly={isCalculated ? 'true' : undefined}
       aria-colindex={columnIndex}
       aria-selected={isActive || isRangeSelected ? 'true' : undefined}
@@ -193,20 +187,17 @@ function Cell({
         // the completed range back to the pointer-down cell. Keyboard activation
         // has detail 0 and still uses this path.
         if (event.detail !== 0) return;
-        const target = cellTargetAt(sheet, cellKey);
-        if (!target) return;
         if (event.shiftKey && cellInteraction.extend) cellInteraction.extend(target);
         else cellInteraction.select(target);
       }}
       onFocus={() => {
-        const target = cellTargetAt(sheet, cellKey);
         // Application focus requests return focus to an existing stable
         // selection (for example after using presentation controls). They must
         // not convert an axis/range selection into a single-cell selection.
         if (!isActive && !isFocusTarget) {
-          if (target) cellInteraction.select(target);
+          cellInteraction.select(target);
         }
-        if (target) onNativeFocusTarget?.(target);
+        onNativeFocusTarget?.(target);
       }}
       onKeyDown={handleCellKeyDown}
       ref={attachCell}
@@ -222,7 +213,7 @@ function Cell({
           editingCell={editingCell}
           cellKey={cellKey}
           interaction={editorInteraction}
-          sheetName={sheet.name}
+          sheetName={sheetName}
         />
       ) : (
         displayText

@@ -21,6 +21,7 @@ function renderCell(overrides: Partial<Parameters<typeof SheetGridCell>[0]> = {}
   const props = {
     cellKey: 'A1',
     displayText: 'Value',
+    hasRawContent: false,
     editingCell: null,
     isActive: true,
     isEditing: false,
@@ -37,7 +38,8 @@ function renderCell(overrides: Partial<Parameters<typeof SheetGridCell>[0]> = {}
       updateValue: vi.fn(),
     },
     registerCell: vi.fn(),
-    sheet,
+    sheetName: sheet.name,
+    target: cellTargetAt(sheet, 'A1')!,
     ...overrides,
   };
 
@@ -59,7 +61,7 @@ describe('SheetGridCell', () => {
     const props = renderCell({ cellInteraction: { clear: vi.fn(), navigate: vi.fn(), select: vi.fn(), startEditing: vi.fn(), extend, navigateKeyboard } });
     const cell = screen.getByRole('cell');
     fireEvent.click(cell, { detail: 0, shiftKey: true });
-    expect(extend).toHaveBeenCalledWith(cellTargetAt(props.sheet, 'A1'));
+    expect(extend).toHaveBeenCalledWith(props.target);
     expect(props.cellInteraction.select).not.toHaveBeenCalled();
     fireEvent.keyDown(cell, { key: 'ArrowRight' });
     expect(navigateKeyboard).toHaveBeenCalledOnce();
@@ -70,7 +72,7 @@ describe('SheetGridCell', () => {
     const props = renderCell();
     const cell = screen.getByRole('cell');
     fireEvent.keyDown(cell, { key: 'ArrowRight', shiftKey: true });
-    expect(props.cellInteraction.navigate).toHaveBeenCalledWith(cellTargetAt(props.sheet, 'A1'), 'right', true);
+    expect(props.cellInteraction.navigate).toHaveBeenCalledWith(props.target, 'right', true);
     fireEvent.keyDown(cell, { key: 'Tab' });
     expect(props.cellInteraction.navigate).toHaveBeenCalledOnce();
   });
@@ -80,7 +82,7 @@ describe('SheetGridCell', () => {
     const cell = screen.getByRole('cell', { name: 'Inputs A1 empty cell' });
 
     fireEvent.click(cell);
-    const target = cellTargetAt(props.sheet, 'A1');
+    const target = props.target;
     expect(props.cellInteraction.select).toHaveBeenCalledWith(target);
 
     fireEvent.keyDown(cell, { key: 'F2' });
@@ -123,7 +125,7 @@ describe('SheetGridCell', () => {
   it('allows calculated cells to open for read-only inspection', () => {
     const props = renderCell({ isCalculated: true });
     const cell = screen.getByRole('cell', { name: 'Inputs A1 calculated, read-only; edit it in Data models cell' });
-    const target = cellTargetAt(props.sheet, 'A1');
+    const target = props.target;
 
     expect(cell).toHaveAttribute('aria-readonly', 'true');
     expect(cell).toHaveClass('sheet-grid-cell-calculated');

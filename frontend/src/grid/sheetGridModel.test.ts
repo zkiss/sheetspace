@@ -1,49 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { tabularProjection } from '@workbook/read/queries';
-import { type FormulaEvaluationSnapshot } from '@calculation/formulaValue';
 import { getSheetCellDisplayText, gridCellKeyboardAction } from './sheetGridModel';
-import { sheetDocument } from '@test-support/workbookFactories';
-
-function testSheet() {
-  return tabularProjection(sheetDocument({
-    id: 'sheet-inputs',
-    name: 'Inputs',
-    cells: {
-      A1: 'Raw value',
-      B1: '=SUM(@A[1])',
-    },
-  }));
-}
 
 describe('sheet grid model', () => {
-  it('prefers evaluated formula display text over raw cell content', () => {
-    const sheet = testSheet();
-    const formulaResults: FormulaEvaluationSnapshot = {
-      [sheet.id]: {
-        B1: { kind: 'number', value: 12, display: '12' },
-      },
-    };
-
-    expect(getSheetCellDisplayText({ cellKey: 'B1', formulaResults, sheet })).toBe('12');
-    expect(getSheetCellDisplayText({ cellKey: 'A1', formulaResults, sheet })).toBe('Raw value');
-    expect(getSheetCellDisplayText({ cellKey: 'C1', formulaResults, sheet })).toBe('');
+  it('prefers evaluated formula display text over raw content and displays empty cells', () => {
+    expect(getSheetCellDisplayText('=SUM(@A[1])', { kind: 'number', value: 12 })).toBe('12');
+    expect(getSheetCellDisplayText('Raw value')).toBe('Raw value');
+    expect(getSheetCellDisplayText(undefined)).toBe('');
   });
 
-  it('formats numeric raw content and evaluated formula values from sparse presentation overrides', () => {
-    const document = sheetDocument({
-      id: 'formats',
-      name: 'Formats',
-      cells: { A1: '1.25', B1: '=@A[1]' },
-      presentation: {
-        rowHeights: {}, columnWidths: {},
-        formatOverrides: { rows: {}, columns: { 'formats:column:1': { numberFormat: { kind: 'percent', precision: 1 } } }, cells: {} },
-      },
-    });
-    const sheet = tabularProjection(document);
-    const formulaResults: FormulaEvaluationSnapshot = { [sheet.id]: { B1: { kind: 'number', value: 1.25, display: '1.25' } } };
-
-    expect(getSheetCellDisplayText({ cellKey: 'A1', formulaResults, presentation: document.presentation, sheet })).toBe('125.0%');
-    expect(getSheetCellDisplayText({ cellKey: 'B1', formulaResults, presentation: document.presentation, sheet })).toBe('1.25');
+  it('uses the resolved number format for raw content and formula values', () => {
+    const percent = { kind: 'percent', precision: 1 } as const;
+    expect(getSheetCellDisplayText('1.25', undefined, percent)).toBe('125.0%');
+    expect(getSheetCellDisplayText('=@A[1]', { kind: 'number', value: 1.25 }, percent)).toBe('125.0%');
   });
 
   it('maps active cell keyboard input to spreadsheet intents', () => {

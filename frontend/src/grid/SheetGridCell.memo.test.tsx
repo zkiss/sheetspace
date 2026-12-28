@@ -5,25 +5,22 @@ import { SheetGridCell } from './SheetGridCell';
 import { cellTargetAt } from './cellInteraction';
 import { sheetDocument } from '@test-support/workbookFactories';
 import { tabularProjection } from '@workbook/read/queries';
-import * as queries from '@workbook/read/queries';
 
 afterEach(cleanup);
 function setup() {
   const sheet = tabularProjection(sheetDocument({ id: 'inputs', name: 'Inputs' }));
   const commands = () => ({ clear: vi.fn(), navigate: vi.fn(), select: vi.fn(), startEditing: vi.fn(), extend: vi.fn(), navigateKeyboard: vi.fn(() => true) });
   const editor = () => ({ FormulaEditor: FormulaEditorPanel, cancel: vi.fn(), commit: vi.fn(), commitAndNavigate: vi.fn(), updateValue: vi.fn() });
-  const props = { cellKey: 'A1', columnIndex: 1, displayText: 'Value', editingCell: null, isActive: true, isEditing: false, cellInteraction: commands(), editorInteraction: editor(), registerCell: vi.fn(), onNativeFocusTarget: vi.fn(), sheet, style: { width: 80 } };
-  return { ...render(<SheetGridCell {...props} />), props, commands, editor, target: cellTargetAt(sheet, 'A1')! };
+  const target = cellTargetAt(sheet, 'A1')!;
+  const props = { cellKey: 'A1', columnIndex: 1, displayText: 'Value', hasRawContent: true, editingCell: null, isActive: true, isEditing: false, cellInteraction: commands(), editorInteraction: editor(), registerCell: vi.fn(), onNativeFocusTarget: vi.fn(), sheetName: sheet.name, target, style: { width: 80 } };
+  return { ...render(<SheetGridCell {...props} />), props, commands, editor, target };
 }
 it('uses replacement commands and focus callbacks without reattaching an unchanged cell', () => {
-  const rawContent = vi.spyOn(queries, 'cellRawContent');
   const { props, commands, target, rerender, unmount } = setup();
-  const renderReads = rawContent.mock.calls.length;
   const cell = screen.getByRole('cell');
   const next = commands();
   const onNativeFocusTarget = vi.fn();
   rerender(<SheetGridCell {...props} cellInteraction={next} onNativeFocusTarget={onNativeFocusTarget} style={{ width: 80 }} />);
-  expect(rawContent).toHaveBeenCalledTimes(renderReads);
   expect(props.registerCell).toHaveBeenCalledTimes(1);
   fireEvent.focus(cell);
   fireEvent.click(cell, { detail: 0 });
@@ -40,7 +37,6 @@ it('uses replacement commands and focus callbacks without reattaching an unchang
   expect(props.cellInteraction.select).not.toHaveBeenCalled();
   unmount();
   expect(props.registerCell).toHaveBeenLastCalledWith('A1', null);
-  rawContent.mockRestore();
 });
 it('updates presentation and registration when their inputs change', () => {
   const { props, rerender } = setup();

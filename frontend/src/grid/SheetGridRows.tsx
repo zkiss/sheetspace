@@ -1,8 +1,8 @@
-import { Component, type CSSProperties, type RefObject } from 'react';
+import { Component, useMemo, type CSSProperties, type RefObject } from 'react';
 import type { VirtualItem } from '@tanstack/react-virtual';
 import { cellKey } from '@workbook/core/address';
 import { cellKeyForTarget } from '@grid/cellInteraction';
-import { cellIdentityAt } from '@workbook/core/cellIdentity';
+import { cellIdentityKey } from '@workbook/core/cellIdentity';
 import { resolveCellAppearance } from '@workbook/core/numberFormat';
 import type { FormulaEvaluationSnapshot } from '@calculation/formulaValue';
 import type { AxisSizeWrite, SheetPresentation, SheetTabularProjection } from '@workbook/core/model';
@@ -179,10 +179,16 @@ function SavedCell({ column, props, row, virtualColumn, virtualRow }: {
   const key = cellKey(address);
   const rangeSelected = props.selectionPresentation.rows.has(address.rowIndex) && props.selectionPresentation.columns.has(address.columnIndex);
   const historyFeedback = props.historyFeedbackCells?.get(key);
-  const identity = cellIdentityAt(props.sheet, key);
-  const appearance = identity
-    ? resolveCellAppearance(props.presentation?.formatOverrides ?? EMPTY_FORMAT_OVERRIDES, identity)
-    : undefined;
+  const formatOverrides = props.presentation?.formatOverrides ?? EMPTY_FORMAT_OVERRIDES;
+  const appearance = useMemo(() => resolveCellAppearance(formatOverrides, { rowId: row.id, columnId: column.id }),
+    [formatOverrides, row.id, column.id]);
+  const target = useMemo<CellTarget>(() => ({ sheetId: props.sheet.id, cell: { rowId: row.id, columnId: column.id } }),
+    [props.sheet.id, row.id, column.id]);
+  const cells = props.sheet.cells;
+  const raw = useMemo(() => cells[cellIdentityKey(target.cell)], [cells, target]);
+  const formulaResult = props.formulaResults[props.sheet.id]?.[key];
+  const displayText = useMemo(() => getSheetCellDisplayText(raw, formulaResult, appearance.numberFormat),
+    [raw, formulaResult, appearance.numberFormat]);
 
   return <SheetGridCell
     cellInteraction={props.cellInteraction}
@@ -190,7 +196,8 @@ function SavedCell({ column, props, row, virtualColumn, virtualRow }: {
     cellKey={key}
     columnIndex={column.durableIndex + 2}
     motionColumnId={column.id}
-    displayText={getSheetCellDisplayText({ cellKey: key, formulaResults: props.formulaResults, presentation: props.presentation, sheet: props.sheet })}
+    displayText={displayText}
+    hasRawContent={Boolean(raw)}
     editingCell={props.editingCell}
     editorInteraction={props.editorInteraction}
     historyEdges={historyFeedback ? historySelectionEdges(address, props.historyFeedbackCells) : undefined}
@@ -203,13 +210,14 @@ function SavedCell({ column, props, row, virtualColumn, virtualRow }: {
     isNavigationTarget={props.navigationHighlightRange
       ? isAddressInRange(address, props.navigationHighlightRange)
       : props.navigationHighlightCellKey === key}
-    isPendingCut={props.pendingCutCells?.has(key)}
+    isPendingCut={props.pendingCutCells?.has(key) ?? false}
     isRangeSelected={rangeSelected}
     navigationHighlightIdentity={props.navigationHighlightIdentity}
     onNativeFocusTarget={props.onNativeFocusTarget}
     registerCell={props.registerCell}
     selectionEdges={rangeSelected ? selectionEdges(address, props.selectionPresentation) : undefined}
-    sheet={props.sheet}
+    sheetName={props.sheet.name}
+    target={target}
     style={cellStyle(virtualColumn, virtualRow, appearance)}
     tabIndex={props.activeCellKey === key ? 0 : -1}
   />;

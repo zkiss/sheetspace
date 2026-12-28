@@ -38,7 +38,7 @@ export function projectGridAxis<Id extends string>(
 }
 
 export function projectGridAxes(
-  content: TabularContent,
+  content: Pick<TabularContent, 'rows' | 'columns'>,
   creatingAxes: CreatingGridAxes = emptyCreatingGridAxes,
 ): GridAxisProjection {
   return {

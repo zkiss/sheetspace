@@ -1,9 +1,6 @@
 import { matchesShortcut, type KeyboardInput, type Keymap, type Platform } from '@shared/keyboard/keymap';
-import { cellRawContent } from '@workbook/read/queries';
-import { displayFormulaValue, displayRawCellValue, type FormulaEvaluationSnapshot } from '@calculation/formulaValue';
-import { cellIdentityAt } from '@workbook/core/cellIdentity';
-import { resolveNumberFormat } from '@workbook/core/numberFormat';
-import { type SheetPresentation, type SheetTabularProjection } from '@workbook/core/model';
+import { displayFormulaValue, displayRawCellValue, type FormulaScalarValue } from '@calculation/formulaValue';
+import type { NumberFormat } from '@workbook/core/model';
 import type { CellNavigationRequest } from './cellInteractionContracts';
 
 export type ColumnHeader = {
@@ -17,22 +14,8 @@ export type GridCellKeyboardAction =
   | { kind: 'clear-cell' }
   | { kind: 'navigate'; request: CellNavigationRequest };
 
-export function getSheetCellDisplayText({
-  cellKey,
-  formulaResults,
-  presentation,
-  sheet,
-}: {
-  cellKey: string;
-  formulaResults: FormulaEvaluationSnapshot;
-  presentation?: SheetPresentation;
-  sheet: SheetTabularProjection;
-}) {
-  const identity = cellIdentityAt(sheet, cellKey);
-  const format = identity ? resolveNumberFormat(presentation?.formatOverrides ?? { rows: {}, columns: {}, cells: {} }, identity) : undefined;
-  const formulaResult = formulaResults[sheet.id]?.[cellKey];
+export function getSheetCellDisplayText(raw: string | undefined, formulaResult?: FormulaScalarValue, format?: NumberFormat) {
   if (formulaResult) return displayFormulaValue(formulaResult, format).display;
-  const raw = cellRawContent(sheet, cellKey);
   return raw === undefined ? '' : displayRawCellValue(raw, format).display;
 }
 

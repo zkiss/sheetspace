@@ -24,13 +24,13 @@ export function savedAxisIndexAtOffset(
   offset: number,
 ) {
   if (!Number.isFinite(offset)) return undefined;
+  const directIndex = metrics.indexAtOffset(offset);
+  if (directIndex !== undefined && entries[directIndex]?.kind === 'saved') return directIndex;
+
   const saved = entries
     .map((entry, index) => entry?.kind === 'saved' ? index : undefined)
     .filter((index): index is number => index !== undefined);
   if (!saved.length) return undefined;
-
-  const directIndex = metrics.indexAtOffset(offset);
-  if (directIndex !== undefined && entries[directIndex]?.kind === 'saved') return directIndex;
 
   let nearestIndex = saved[0];
   let nearestDistance = Number.POSITIVE_INFINITY;
