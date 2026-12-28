@@ -92,7 +92,7 @@ internal fun instantiateStoredModelFormula(template: String, declaration: String
     return content
 }
 
-private fun formatInlineEndpoint(endpoint: InlineFormulaEndpoint, row: String): String {
+internal fun formatInlineEndpoint(endpoint: InlineFormulaEndpoint, row: String): String {
     fun hex(value: String) = value.map { it.code.toString(16).padStart(4, '0') }.joinToString("")
     val column = if (endpoint.open) "~${endpoint.property?.let { "n${hex(it)}" } ?: ""}~${hex(endpoint.column)}" else endpoint.property?.let { "~${hex(it)}~${hex(endpoint.column)}" } ?: endpoint.column
     if (endpoint.open) return (if (endpoint.columnAnchor) "$" else "") + column

@@ -5,14 +5,11 @@ import io.ktor.client.request.post
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
 import java.sql.DriverManager
-import java.util.concurrent.Callable
-import java.util.concurrent.Executors
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class RecordFormulaValidationTest {
@@ -27,93 +24,50 @@ class RecordFormulaValidationTest {
     }
 
     @Test
-    fun `shared interpreter serializes independent validation requests from different threads`() {
-        val numeric = workbook(ModelColumnType.INT)
-        val textual = workbook(ModelColumnType.STRING)
-        Executors.newFixedThreadPool(2).use { executor ->
-            executor.submit { SharedCalculationRuntime.warmUp() }.get()
-            val results = executor.invokeAll(listOf(
-                Callable { SharedRecordValueValidation.valid(numeric, sheetId, mapOf(property to "=42")) },
-                Callable { SharedRecordValueValidation.valid(textual, sheetId, mapOf(property to "=42")) },
-                Callable { SharedRecordValueValidation.valid(textual, sheetId, mapOf(property to "text")) },
-                Callable { SharedRecordValueValidation.valid(numeric, sheetId, mapOf(property to "text")) },
-            ))
-            assertEquals(listOf(true, false, true, false), results.map { it.get() })
-        }
-    }
-
-    @Test
-    fun `JVM runtime shares scalar function and error semantics rather than accepting formula prefixes`() {
+    fun `static guards reject known mismatches and accept unknown formula result types`() {
         val cases = listOf(
-            Triple(ModelColumnType.INT, "=1+2*3", true),
-            Triple(ModelColumnType.INT, "=-(2+4)/3", true),
-            Triple(ModelColumnType.INT, "=1/2", false),
-            Triple(ModelColumnType.FLOAT, "=1/2", true),
-            Triple(ModelColumnType.STRING, "=\"text\"", true),
-            Triple(ModelColumnType.BOOLEAN, "=1<2", true),
+            Triple(ModelColumnType.INT, "42", true),
+            Triple(ModelColumnType.INT, "1.5", false),
+            Triple(ModelColumnType.FLOAT, "1.5", true),
+            Triple(ModelColumnType.INT, "1e3", true),
+            Triple(ModelColumnType.INT, "1e999", false),
+            Triple(ModelColumnType.INT, "0x10", false),
+            Triple(ModelColumnType.STRING, "\"42\"", true),
+            Triple(ModelColumnType.STRING, "42", false),
+            Triple(ModelColumnType.STRING, "text", true),
+            Triple(ModelColumnType.BOOLEAN, " false ", true),
+            Triple(ModelColumnType.STRING, "\"a\"\"b\"", true),
+            Triple(ModelColumnType.INT, "=FALSE", false),
+            Triple(ModelColumnType.INT, "=\"a\"\"b\"", false),
+            Triple(ModelColumnType.INT, "=\"a\"b\"", true),
+            Triple(ModelColumnType.INT, "=\"\"\"", true),
+            Triple(ModelColumnType.BOOLEAN, "1", false),
+            Triple(ModelColumnType.FLOAT, "", true),
+            Triple(ModelColumnType.DATE, "@date:2024-02-29", true),
+            Triple(ModelColumnType.DATE, "@date:2026-02-29", false),
+            Triple(ModelColumnType.DATE, "@date:0000-01-01", false),
+            Triple(ModelColumnType.DATE, "@date:2026/01/01", false),
+            Triple(ModelColumnType.DATETIME, "@datetime:2026-02-28 12:34", true),
+            Triple(ModelColumnType.DATETIME, "@datetime:2026-02-28 24:00", false),
+            Triple(ModelColumnType.DATETIME, "@datetime:2026-02-28", false),
+            Triple(ModelColumnType.DATETIME, "@datetime:2026-02-30 12:00", false),
+            Triple(ModelColumnType.DATETIME, "@datetime:2026-02-28 12:00Z", false),
+            Triple(ModelColumnType.DATETIME, "@datetime:2026-02-28 12:34:56.123456789", true),
+            Triple(ModelColumnType.DATETIME, "@date:2026-02-28", false),
+            Triple(ModelColumnType.INT, "=42", true),
+            Triple(ModelColumnType.INT, "=1.5", false),
+            Triple(ModelColumnType.FLOAT, "=42", true),
             Triple(ModelColumnType.INT, "=TRUE", false),
-            Triple(ModelColumnType.INT, "=", false),
-            Triple(ModelColumnType.INT, "=1+", false),
-            Triple(ModelColumnType.INT, "=1/0", false),
-            Triple(ModelColumnType.INT, "=ABS()", false),
-            Triple(ModelColumnType.INT, "=ABS(1,2)", false),
-            Triple(ModelColumnType.INT, "=UNKNOWN(1)", false),
-            Triple(ModelColumnType.INT, "=IFERROR(1/0,1)", true),
-            Triple(ModelColumnType.BOOLEAN, "=ISERROR(1/0)", true),
-            Triple(ModelColumnType.INT, "=1+\"2\"", false),
-            Triple(ModelColumnType.STRING, "=\"a\"+UPPER(\"b\")", true),
-            Triple(ModelColumnType.INT, "=IF(ROUND(1.005,2)=1.01,3,1/0)", true),
-            Triple(ModelColumnType.BOOLEAN, "=ISLOGICAL(FALSE)", true),
-            Triple(ModelColumnType.INT, "=IFERROR(1/0,INT(-1.2))", true),
-            Triple(ModelColumnType.INT, "=CONCAT(1)", false),
-            Triple(ModelColumnType.INT, "=SQRT(-1)", false),
-            Triple(ModelColumnType.INT, "=IF(TRUE,2,1/0)", true),
-            Triple(ModelColumnType.INT, "=IF(FALSE,1/0,2)", true),
-            Triple(ModelColumnType.BOOLEAN, "=OR(TRUE,1/0)", true),
-            Triple(ModelColumnType.BOOLEAN, "=AND(TRUE,NOT(FALSE))", true),
-            Triple(ModelColumnType.INT, "=SUM(1,2)+AVERAGE(2,4)+MIN(1,2)+MAX(1,2)+COUNT(1,2)+COUNTA(1,TRUE)+ABS(-2)+SQRT(4)", true),
-            Triple(ModelColumnType.INT, "=~{broken}", false),
-            Triple(ModelColumnType.INT, "=~{0041}+1", false),
-            Triple(ModelColumnType.INT, "=@A[1]", false),
-            Triple(ModelColumnType.STRING, "=\"@A[1]\"", true),
-            Triple(ModelColumnType.INT, "=globalThis.process.exit()", false),
+            Triple(ModelColumnType.STRING, "=\"text\"", true),
+            Triple(ModelColumnType.INT, "=\"text\"", false),
+            Triple(ModelColumnType.INT, "=1/2", true),
+            Triple(ModelColumnType.INT, "=1/0", true),
+            Triple(ModelColumnType.INT, "=UNKNOWN(1)", true),
+            Triple(ModelColumnType.INT, "=@A[1]", true),
         )
         cases.forEach { (type, content, expected) ->
-            assertEquals(expected, SharedRecordValueValidation.valid(workbook(type), sheetId, mapOf(property to content)), "$type $content")
+            assertEquals(expected, matchesStaticType(content, type), "$type $content")
         }
-    }
-
-    @Test
-    fun `canonical references follow committed ordered ranges and typed transitive dependencies`() {
-        val initial = workbook()
-        val source = SheetDocument(id = SheetId.generate(), name = "Source", content = TabularContent(rowCount = 3, columnCount = 2))
-        val rows = source.tabularContent.rows
-        val columns = source.tabularContent.columns
-        fun reference(row: Int, column: Int = 0) = "@${source.id.value}!${columns[column].value}[${rows[row].value}]"
-        val inputs = mapOf(
-            CellCoordinate(rows[0], columns[0]) to "2",
-            CellCoordinate(rows[1], columns[0]) to "4",
-            CellCoordinate(rows[0], columns[1]) to "=${reference(0)}*2",
-            CellCoordinate(rows[1], columns[1]) to "text",
-        )
-        val workbook = initial.addSheet(source.copy(content = TabularContent(rows, columns, inputs)))
-        fun valid(content: String, current: WorkbookState = workbook) = SharedRecordValueValidation.valid(current, sheetId, mapOf(property to content))
-        val range = "${reference(0)}:${columns[0].value}[${rows[2].value}]"
-        assertTrue(valid("=${reference(0, 1)}"))
-        assertTrue(valid("=${reference(2)}"))
-        assertTrue(valid("=SUM($range)"))
-        assertTrue(valid("=COUNTIF($range,\">2\")"))
-        assertTrue(valid("=SUMIF($range,\">2\")"))
-        assertFalse(valid("=$range"))
-        assertFalse(valid("=@${source.id.value}!${columns[0].value}[${RowId.generate().value}]"))
-        val cyclic = workbook.replaceSheet(source.copy(content = TabularContent(rows, columns, inputs + (CellCoordinate(rows[0], columns[0]) to "=${reference(0, 1)}"))))
-        assertFalse(valid("=${reference(0)}", cyclic))
-        assertFalse(valid("=IFERROR(${reference(0)},1)", cyclic))
-        assertTrue(valid("=IF(TRUE,1,${reference(0)})", cyclic))
-        val lazyCycle = workbook.replaceSheet(source.copy(content = TabularContent(rows, columns, inputs + (CellCoordinate(rows[0], columns[0]) to "=IFERROR(2,${reference(0)})"))))
-        assertFalse(valid("=IFERROR(${reference(0)},1)", lazyCycle))
-        val reordered = workbook.replaceSheet(source.copy(content = TabularContent(rows.reversed(), columns, inputs)))
-        assertTrue(valid("=SUM($range)", reordered))
     }
 
     @Test
@@ -143,7 +97,7 @@ class RecordFormulaValidationTest {
     }
 
     @Test
-    fun `real store rejection is atomic and exact formula retry never revalidates changed dependencies`() {
+    fun `native rejection is atomic and formula admissions do not depend on calculated values`() {
         SqliteWorkbookStore.inMemory().use { store ->
             val source = SheetDocument(id = SheetId.generate(), name = "Source", content = TabularContent(rowCount = 1, columnCount = 1))
             val coordinate = CellCoordinate(source.tabularContent.rows.single(), source.tabularContent.columns.single())
@@ -153,7 +107,7 @@ class RecordFormulaValidationTest {
             val before = store.loadWorkbookBundle()
             val row = RowId.generate()
             val column = before.documents.getValue(sheetId).tabularContent.columns.single()
-            for (content in listOf("=", "=1+", "=1/0", "=\"wrong\"", "=@${column.value}[${row.value}]")) {
+            for (content in listOf("wrong", "1.5", "=TRUE", "=\"wrong\"")) {
                 val failure = assertFailsWith<WorkbookApplicationException> { app.admitRecord(sheetId.value, 0, row.value, mapOf(property to content), WorkbookReadTransportAdapter.bundle(before)) }
                 assertEquals(WorkbookApplicationError.INVALID_MODEL_RECORD, failure.error)
                 assertEquals(before, store.loadWorkbookBundle())
@@ -165,9 +119,9 @@ class RecordFormulaValidationTest {
             assertEquals(1, receipts(store))
             app.writeCells(CellPatchCommand(listOf(ExpectedSheetRevision(source.id.value, source.revision)), listOf(SheetCellWrite(source.id.value, coordinate.rowId.value, coordinate.columnId.value, "wrong type"))))
             assertEquals(first.sheet, app.admitRecord(sheetId.value, 0, row.value, mapOf(property to expression), WorkbookReadTransportAdapter.bundle(before)).sheet)
-            assertFailsWith<WorkbookApplicationException> { app.admitRecord(sheetId.value, first.sheet.revision, RowId.generate().value, mapOf(property to expression), WorkbookReadTransportAdapter.bundle(app.loadWorkbookBundle())) }
-            assertEquals(1, receipts(store))
-            assertEquals(1, store.loadSheet(sheetId)!!.tabularContent.rowCount)
+            app.admitRecord(sheetId.value, first.sheet.revision, RowId.generate().value, mapOf(property to expression), WorkbookReadTransportAdapter.bundle(app.loadWorkbookBundle()))
+            assertEquals(2, receipts(store))
+            assertEquals(2, store.loadSheet(sheetId)!!.tabularContent.rowCount)
         }
     }
 
@@ -187,14 +141,14 @@ class RecordFormulaValidationTest {
     }
 
     @Test
-    fun `direct HTTP formula submission cannot bypass validation or persist a failed receipt`() {
+    fun `direct HTTP rejects known type mismatches but persists unevaluated formulas`() {
         SqliteWorkbookStore.inMemory().use { store ->
             store.saveWorkbook(workbook())
             testApplication {
                 application { module(DefaultWorkbookApplication(store)) }
                 val before = store.loadWorkbookBundle()
                 val row = RowId.generate().value
-                for (formula in listOf("=", "=1/0", "=TRUE")) {
+                for (formula in listOf("text", "=1.5", "=TRUE")) {
                     val response = client.post("/api/sheets/${sheetId.value}/records") {
                         header("If-Match", 0)
                         jsonBody(Json.encodeToString(RecordAdmissionRequest(row, mapOf(property to formula), WorkbookReadTransportAdapter.bundle(before))))
@@ -205,7 +159,7 @@ class RecordFormulaValidationTest {
                 }
                 val accepted = client.post("/api/sheets/${sheetId.value}/records") {
                     header("If-Match", 0)
-                    jsonBody(Json.encodeToString(RecordAdmissionRequest(row, mapOf(property to "=IF(TRUE,2,1/0)"), WorkbookReadTransportAdapter.bundle(before))))
+                    jsonBody(Json.encodeToString(RecordAdmissionRequest(row, mapOf(property to "=UNKNOWN(1)/0"), WorkbookReadTransportAdapter.bundle(before))))
                 }
                 assertEquals(HttpStatusCode.OK, accepted.status)
                 assertEquals(1, receipts(store))

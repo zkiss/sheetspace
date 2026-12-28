@@ -48,7 +48,6 @@ it.each([
   [{ ...functions[0], parameters: [null] }],
   [{ ...functions[0], parameters: [[]] }],
   [{ ...functions[0], parameters: [{ name: 'x', type: 'date' }] }],
-  [{ ...functions[0], parameters: [{ name: 'TRUE', type: 'int' }] }],
   [{ ...functions[0], body: null }],
   [{ ...functions[0], bodyBindings: null }],
   [{ ...functions[0], bodyBindings: [] }],
@@ -59,9 +58,6 @@ it.each([
   [{ ...functions[0], identity: '' }],
   [functions[0], { ...functions[1], identity: functions[0].identity }],
   [functions[0], { ...functions[1], name: 'zero' }],
-  [{ ...functions[0], name: 'SUM' }],
-  [{ ...functions[0], name: '1bad' }],
-  [{ ...functions[0], parameters: [{ name: 'a', type: 'int' }, { name: 'A', type: 'int' }] }],
 ])('rejects incoherent durable functions in load and mutation responses', async (...invalid) => {
   const bundle = { ...encodeWorkbookBundle(workbook), functions: invalid };
   const fetch = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(bundle)))
@@ -74,6 +70,12 @@ it.each([
 
 it.each([undefined, null, {}, 'bad'])('rejects non-array authoritative function lists', (invalid) => {
   expect(() => decodeWorkbookBundle({ ...encodeWorkbookBundle(workbook), functions: invalid } as never)).toThrow('invalid function declarations');
+});
+
+it('loads declarations even when their formula semantics would be invalid in the editor', () => {
+  const invalidInEditor = { ...functions[0], name: 'SUM', parameters: [{ name: 'TRUE', type: 'int' as const }] };
+  const decoded = decodeWorkbookBundle(encodeWorkbookBundle({ ...saved, functions: [invalidInEditor] }));
+  expect(decoded.functions).toEqual([invalidInEditor]);
 });
 
 it('preserves opaque and malformed bodies without regenerating bindings', () => {

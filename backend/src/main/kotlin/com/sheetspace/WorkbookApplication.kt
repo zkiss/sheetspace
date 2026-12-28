@@ -80,10 +80,8 @@ interface WorkbookApplication {
 
 class DefaultWorkbookApplication(
     private val store: WorkbookStore,
-    private val recordValidation: RecordValueValidation = SharedRecordValueValidation,
-    private val functionAdmission: FunctionAdmission = SharedFunctionAdmission,
 ) : WorkbookApplication {
-    private val functionMutations = FunctionMutations(store, functionAdmission)
+    private val functionMutations = FunctionMutations(store)
     override fun admitFunctionWrite(request: FunctionWriteRequest) = functionMutations.admitFunctionWrite(request)
     override fun admitFunctionDelete(request: FunctionDeleteRequest) = functionMutations.admitFunctionDelete(request)
     override fun replayLifecycle(transitionId: String, request: LifecycleReplayRequest): ModelLifecycleResponse {
@@ -132,7 +130,7 @@ class DefaultWorkbookApplication(
     override fun saveModelLifecycle(request: ModelLifecycleRequest): ModelLifecycleResponse {
         val prepared = prepareLifecycleAdmission(request.operationId, request.before, request.after)
         val result = store.admitLifecycle(prepared) { current ->
-            val reconciled = reconcileModelLifecycle(current, prepared.before, prepared.after, functionAdmission)
+            val reconciled = reconcileModelLifecycle(current, prepared.before, prepared.after)
             if (!calculatedTransitionIsValid(current, reconciled)) {
                 throw WorkbookApplicationException(WorkbookApplicationError.CALCULATED_CELL_WRITE)
             }
@@ -172,7 +170,7 @@ class DefaultWorkbookApplication(
                 is SheetNameResult.Invalid -> throw WorkbookApplicationException(result.reason.applicationError)
             }
             val added = workbook.addSheet(createdSheet)
-            if (added.functions.isEmpty()) added else added.copy(functions = functionAdmission.bindSheet(added, createdSheet.id))
+            if (added.functions.isEmpty()) added else added.copy(functions = FunctionAdmission.bindSheet(added, createdSheet.id))
         }
         return SheetCreationResult(createdSheet.id, updated)
     }
@@ -327,7 +325,7 @@ class DefaultWorkbookApplication(
             val model = sheet.modelId?.let(workbook.dataModels::get) ?: throw WorkbookApplicationException(WorkbookApplicationError.INVALID_MODEL_RECORD)
             val manual = model.columns.filterIsInstance<ManualModelColumn>()
             if (values.keys != manual.map { it.id }.toSet() || model.columns.any { sheet.modelColumnBindings[it.id] !in sheet.tabularContent.columns } ||
-                !recordValidation.valid(workbook, id, values)) {
+                manual.any { !matchesStaticType(values.getValue(it.id), it.type) }) {
                 throw WorkbookApplicationException(WorkbookApplicationError.INVALID_MODEL_RECORD)
             }
             val contents = sheet.tabularContent.cellContents

@@ -27,8 +27,6 @@ detekt {
 }
 
 dependencies {
-    implementation("org.graalvm.polyglot:polyglot:25.6.5.1")
-    runtimeOnly("org.graalvm.polyglot:js-community:25.6.5.1")
     implementation("io.ktor:ktor-server-core-jvm:3.6.2")
     implementation("io.ktor:ktor-server-netty-jvm:3.6.2")
     implementation("io.ktor:ktor-server-content-negotiation-jvm:3.6.2")
@@ -59,24 +57,6 @@ sourceSets.test {
     resources.srcDir(file("../test-fixtures"))
 }
 
-val checkCalculation = tasks.register<Exec>("checkCalculation") {
-    commandLine("node", "../frontend/node_modules/typescript-native/bin/tsc", "--project", "src/main/typescript/tsconfig.json")
-}
-
-val bundleCalculation = tasks.register<Exec>("bundleCalculation") {
-    dependsOn(checkCalculation)
-    inputs.dir("../frontend/src/calculation")
-    inputs.dir("../frontend/src/workbook")
-    inputs.file("../frontend/tsconfig.json")
-    inputs.file("../frontend/package-lock.json")
-    inputs.dir("src/main/typescript")
-    val output = layout.buildDirectory.file("generated-resources/calculation/record-admission.js")
-    outputs.file(output)
-    commandLine("../frontend/node_modules/esbuild/bin/esbuild", "src/main/typescript/recordAdmission.ts",
-        "--bundle", "--format=iife", "--global-name=RecordAdmission", "--platform=neutral", "--target=es2022",
-        "--tsconfig=../frontend/tsconfig.json", "--outfile=${output.get().asFile}")
-}
-
 val frontendResources = layout.buildDirectory.dir("frontend-resources")
 val copyFrontendDist = tasks.register<Sync>("copyFrontendDist") {
     from("../frontend/dist")
@@ -84,10 +64,9 @@ val copyFrontendDist = tasks.register<Sync>("copyFrontendDist") {
 }
 
 sourceSets.main {
-    resources.srcDir(layout.buildDirectory.dir("generated-resources"))
     resources.srcDir(frontendResources)
 }
-tasks.processResources { dependsOn(bundleCalculation, copyFrontendDist) }
+tasks.processResources { dependsOn(copyFrontendDist) }
 
 tasks.test {
     useJUnitPlatform()

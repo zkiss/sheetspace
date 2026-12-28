@@ -5,7 +5,7 @@ import { prepareUserFormula } from '@workbook/formula/formulaPreparation';
 import { cellIdentityKey } from '@workbook/core/cellIdentity';
 import { calculationProjection } from '@workbook/read/calculationProjection';
 import { FormulaEvaluator } from './formulaEvaluator';
-import { validRecordValue, validRecordValues } from './recordValidation';
+import { createRecordValueValidator } from './recordValidation';
 import * as dependencies from './formulaDependencies';
 
 function records(type: ModelColumnType = 'int'): Workbook {
@@ -19,10 +19,10 @@ function records(type: ModelColumnType = 'int'): Workbook {
 }
 
 function valid(raw: string, type: ModelColumnType = 'int', workbook = records(type)): boolean {
-  return validRecordValues(workbook, 'records', { value: raw.startsWith('=') ? prepareUserFormula(raw, workbook, 'records') : raw });
+  return createRecordValueValidator(workbook, 'records')(raw.startsWith('=') ? prepareUserFormula(raw, workbook, 'records') : raw, type);
 }
 
-describe('detached record value validation with the shared formula engine', () => {
+describe('detached record value validation with the UI formula engine', () => {
   it.each([
     ['int', '', true], ['int', '1e2', true], ['int', '1.5', false], ['int', '"1"', false],
     ['float', '1.5', true], ['float', '1e999', false], ['boolean', ' true ', true],
@@ -54,7 +54,7 @@ describe('detached record value validation with the shared formula engine', () =
   it('rejects malformed opaque content and noncanonical stored input rather than treating it as user text', () => {
     const workbook = records();
     for (const content of ['=~{not-hex}', '=~{1234', '=@Value[1]', '=~{0041}+1']) {
-      expect(validRecordValues(workbook, 'records', { value: content })).toBe(false);
+      expect(createRecordValueValidator(workbook, 'records')(content, 'int')).toBe(false);
     }
   });
 
@@ -110,24 +110,12 @@ describe('detached record value validation with the shared formula engine', () =
     expect(valid('=@Source!A[1]', 'int', workbook)).toBe(true);
     const named = prepareUserFormula('=@Value[1]', workbook, 'records');
     workbook.documents.records.modelColumnBindings = {};
-    expect(validRecordValues(workbook, 'records', { value: named })).toBe(false);
+    expect(createRecordValueValidator(workbook, 'records')(named, 'int')).toBe(false);
     delete workbook.documents.source;
     expect(valid('=@Source!A[1]', 'int', workbook)).toBe(false);
   });
 
-  it('rejects absent model, extra and missing fields', () => {
-    const workbook = records();
-    expect(validRecordValues(workbook, 'records', {})).toBe(false);
-    expect(validRecordValues(workbook, 'records', { other: '1' })).toBe(false);
-    expect(validRecordValues(workbook, 'records', { value: '1', other: '2' })).toBe(false);
-    expect(validRecordValues(workbook, 'missing', {})).toBe(false);
-    delete workbook.dataModels;
-    expect(validRecordValues(workbook, 'records', { value: '1' })).toBe(false);
-    delete workbook.documents.records.modelId;
-    expect(validRecordValues(workbook, 'records', { value: '1' })).toBe(false);
-  });
-
-  it('evaluates existing calculated properties with their declared types, but never accepts calculated draft writes', () => {
+  it('evaluates existing calculated properties with their declared types', () => {
     const workbook = records();
     const sheet = workbook.documents.records;
     sheet.modelColumnBindings = { ...sheet.modelColumnBindings, output: sheet.content.columns[1] };
@@ -138,7 +126,6 @@ describe('detached record value validation with the shared formula engine', () =
     const key = cellIdentityKey({ rowId: sheet.content.rows[0], columnId: sheet.content.columns[1] });
     sheet.content.cells[key] = prepareUserFormula('=@Value[1]*2', workbook, 'records');
     expect(valid('=@Output[1]', 'int', workbook)).toBe(true);
-    expect(validRecordValues(workbook, 'records', { value: '1', output: '2' })).toBe(false);
     sheet.content.cells[key] = '=1.5';
     expect(valid('=@Output[1]', 'int', workbook)).toBe(false);
   });
@@ -151,7 +138,9 @@ describe('detached record value validation with the shared formula engine', () =
       ...workbook.dataModels!.model.columns, { id: 'other', name: 'Other', kind: 'manual', type: 'int' },
     ] } };
     const referencingCommittedText = prepareUserFormula('=@Other[1]', workbook, sheet.id);
-    expect(validRecordValues(workbook, sheet.id, { value: referencingCommittedText, other: '2' })).toBe(false);
+    const validate = createRecordValueValidator(workbook, sheet.id);
+    expect(validate('2', 'int')).toBe(true);
+    expect(validate(referencingCommittedText, 'int')).toBe(false);
   });
 
   it('evaluates detached content without requiring a synthetic cell even through the default parser', () => {
@@ -169,8 +158,8 @@ it('admits only matching temporal kinds including formula references', () => {
   sheet.content.cells[key] = '@date:2026-02-28';
   expect(valid('@date:2026-02-28', 'date', workbook)).toBe(true);
   expect(valid('=@Value[1]', 'date', workbook)).toBe(true);
-  expect(validRecordValue(workbook, 'records', prepareUserFormula('=@Value[1]', workbook, 'records'), 'datetime')).toBe(false);
-  expect(validRecordValue(workbook, 'records', '@datetime:2026-02-28 12:00:01.123456789', 'datetime')).toBe(true);
+  expect(createRecordValueValidator(workbook, 'records')(prepareUserFormula('=@Value[1]', workbook, 'records'), 'datetime')).toBe(false);
+  expect(createRecordValueValidator(workbook, 'records')('@datetime:2026-02-28 12:00:01.123456789', 'datetime')).toBe(true);
   for (const raw of ['@date:2026-02-30', '"2026-02-28"', '@datetime:2026-02-28 12:00', '4']) expect(valid(raw, 'date', workbook)).toBe(false);
 });
 
@@ -183,10 +172,11 @@ it('does not build a dependency graph for literals and shares one graph for subm
   ] } };
   const graph = vi.spyOn(dependencies, 'buildFormulaDependencyGraph');
   try {
-    expect(validRecordValues(workbook, sheet.id, { value: '1', other: '2' })).toBe(true);
+    const validate = createRecordValueValidator(workbook, sheet.id);
+    expect(validate('1', 'int') && validate('2', 'int')).toBe(true);
     expect(graph).not.toHaveBeenCalled();
     const reference = prepareUserFormula('=@Value[1]', workbook, sheet.id);
-    expect(validRecordValues(workbook, sheet.id, { value: reference, other: reference })).toBe(true);
+    expect(validate(reference, 'int') && validate(reference, 'int')).toBe(true);
     expect(graph).toHaveBeenCalledOnce();
   } finally { graph.mockRestore(); }
 });

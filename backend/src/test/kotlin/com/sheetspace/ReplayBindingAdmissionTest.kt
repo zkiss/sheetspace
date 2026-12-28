@@ -21,13 +21,13 @@ class ReplayBindingAdmissionTest {
             val absent = before.removeSheet(caller.id)
             val next = declaration.copy(body = "=@A[1]+@Caller!A[1]")
 
-            val unresolved = SharedFunctionAdmission.reconcileAbsentBinding(absent, state, next)!!
+            val unresolved = FunctionAdmission.reconcileAbsentBinding(absent, state, next)!!
             assertContains(unresolved, before.documents.getValue(caller.id).tabularContent.columns.first().value)
             assertContains(unresolved, "~{")
             assertFalse(unresolved.contains("@${caller.id.value}!"))
 
             val reused = absent.replaceSheet(absent.documents.getValue(replacement.id).rename("Caller"))
-            val resolved = SharedFunctionAdmission.reconcileAbsentBinding(reused, state, next)!!
+            val resolved = FunctionAdmission.reconcileAbsentBinding(reused, state, next)!!
             assertContains(resolved, "@${replacement.id.value}!")
             assertContains(resolved, before.documents.getValue(caller.id).tabularContent.columns.first().value)
             assertFalse(resolved.contains("~{"))
@@ -50,11 +50,11 @@ class ReplayBindingAdmissionTest {
             val newRow = RowId.generate()
             val changed = absent.replaceSheet(targetSheet.copy(content = TabularContent(listOf(newRow) + targetSheet.tabularContent.rows, targetSheet.tabularContent.columns, targetSheet.tabularContent.cellContents)))
             val next = declaration.copy(body = "=@Target!A[1]+@A[1]+1")
-            val binding = SharedFunctionAdmission.reconcileAbsentBinding(changed, state, next)!!
+            val binding = FunctionAdmission.reconcileAbsentBinding(changed, state, next)!!
             assertContains(binding, targetSheet.tabularContent.rows.first().value)
             assertContains(binding, before.documents.getValue(caller.id).tabularContent.rows.first().value)
-            assertEquals(state.binding, SharedFunctionAdmission.reconcileAbsentBinding(changed, state, declaration))
-            assertNull(SharedFunctionAdmission.reconcileAbsentBinding(changed, state, declaration.copy(body = "draft")))
+            assertEquals(state.binding, FunctionAdmission.reconcileAbsentBinding(changed, state, declaration))
+            assertNull(FunctionAdmission.reconcileAbsentBinding(changed, state, declaration.copy(body = "draft")))
             assertEquals(absent.manifest.sheetIds, changed.manifest.sheetIds)
         }
     }

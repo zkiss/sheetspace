@@ -3,17 +3,17 @@ import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactori
 import { calculationProjection } from '@workbook/read/calculationProjection';
 import { setCustomFunction } from './customFunctions';
 import { FormulaCalculation } from './formulaCalculation';
-import { validRecordValues } from './recordValidation';
+import { createRecordValueValidator } from './recordValidation';
 
 describe('record validation with workbook functions', () => {
   it('validates everyday formulas with the same value and type rules', () => {
     const sheet = sheetDocument({ id: 'records', name: 'Records' });
     sheet.modelId = 'model';
     sheet.modelColumnBindings = { value: sheet.content.columns[0] };
-    const validate = (type: 'int' | 'string' | 'boolean', formula: string) => validRecordValues({
+    const validate = (type: 'int' | 'string' | 'boolean', formula: string) => createRecordValueValidator({
       ...workbookWithSheets([sheet]),
       dataModels: { model: { id: 'model', name: 'Model', columns: [{ id: 'value', name: 'Value', kind: 'manual', type }] } },
-    }, sheet.id, { value: formula });
+    }, sheet.id)(formula, type);
     expect(validate('int', '=IF(ROUND(1.005,2)=1.01,3,1/0)')).toBe(true);
     expect(validate('string', '="a"+UPPER("b")')).toBe(true);
     expect(validate('boolean', '=ISLOGICAL(FALSE)')).toBe(true);
@@ -34,7 +34,7 @@ describe('record validation with workbook functions', () => {
     const workbook = { ...admitted.workbook, documents: { records: reordered } };
     const result = new FormulaCalculation().update(calculationProjection(workbook), { kind: 'structure' });
     expect(result.records.B2).toMatchObject({ kind: 'number', value: 3 });
-    expect(validRecordValues(workbook, sheet.id, { value: '=1/firstvalue()' })).toBe(true);
-    expect(validRecordValues({ ...workbook, functions: [] }, sheet.id, { value: '=firstvalue()' })).toBe(false);
+    expect(createRecordValueValidator(workbook, sheet.id)('=1/firstvalue()', 'float')).toBe(true);
+    expect(createRecordValueValidator({ ...workbook, functions: [] }, sheet.id)('=firstvalue()', 'float')).toBe(false);
   });
 });

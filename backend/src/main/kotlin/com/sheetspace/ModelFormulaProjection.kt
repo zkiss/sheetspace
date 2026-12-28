@@ -21,18 +21,23 @@ internal fun projectOpaqueModelTemplate(content: String, declaration: String, ed
     return applyFormulaNameEdits(content, replacements)
 }
 
+internal data class NamedColumnTarget(val column: String, val name: String, val propertyId: String?)
+
+internal fun namedColumnTargets(workbook: WorkbookState, sheet: SheetDocument): List<NamedColumnTarget> {
+    val properties = sheet.modelId?.let(workbook.dataModels::get)?.columns.orEmpty()
+    val bound = properties.mapNotNull { property ->
+        sheet.modelColumnBindings[property.id]?.takeIf { it in sheet.tabularContent.columns }?.let { NamedColumnTarget(it.value, property.name, property.id) }
+    }
+    return bound + sheet.columnNames.mapNotNull { (column, name) ->
+        if (ColumnId(column) in sheet.tabularContent.columns && bound.none { it.column == column }) NamedColumnTarget(column, name, null) else null
+    }
+}
+
 internal fun projectedColumnToken(workbook: WorkbookState, sheet: SheetDocument, column: String): String? {
     val index = sheet.tabularContent.columns.indexOfFirst { it.value == column }
     if (index < 0) return null
-    val properties = sheet.modelId?.let(workbook.dataModels::get)?.columns.orEmpty()
-    val active = properties.mapNotNull { property ->
-        val id = sheet.modelColumnBindings[property.id]?.value
-        if (id != null && sheet.tabularContent.columns.any { it.value == id }) id to property.name else null
-    }
-    val names = active + sheet.columnNames.entries.filter { entry ->
-        sheet.tabularContent.columns.any { it.value == entry.key } && active.none { it.first == entry.key }
-    }.map { it.key to it.value }
-    val name = names.find { it.first == column }?.second
+    val names = namedColumnTargets(workbook, sheet)
+    val name = names.find { it.column == column }?.name
     if (name != null) return if (Regex("[A-Za-z][A-Za-z0-9_]*").matches(name)) name else "'${name.replace("'", "''")}'"
     var number = index + 1
     val label = buildString {
@@ -42,7 +47,7 @@ internal fun projectedColumnToken(workbook: WorkbookState, sheet: SheetDocument,
             number /= 26
         }
     }.reversed()
-    return (if (names.any { it.second == label }) "%" else "") + label
+    return (if (names.any { it.name == label }) "%" else "") + label
 }
 
 internal fun columnTokenEdit(endpoint: InlineFormulaEndpoint, declaration: String, token: String): FormulaNameEdit =
@@ -80,17 +85,7 @@ private fun resolveProjectedToken(before: WorkbookState, after: WorkbookState, m
 
 private fun resolveNamedTarget(before: WorkbookState, sheet: SheetDocument, name: String, escaped: Boolean): Pair<String, String>? {
     if (escaped) return null
-    val property = sheet.modelId?.let(before.dataModels::get)?.columns?.find {
-        it.name == name && sheet.modelColumnBindings[it.id]?.let { id -> id in sheet.tabularContent.columns } == true
-    }
-    if (property != null) {
-        val column = sheet.modelColumnBindings[property.id] ?: return null
-        return column.value to property.id
-    }
-    return sheet.columnNames.entries.find { entry ->
-        entry.value == name && sheet.tabularContent.columns.any { it.value == entry.key } &&
-            sheet.modelId?.let(before.dataModels::get)?.columns.orEmpty().none { sheet.modelColumnBindings[it.id]?.value == entry.key }
-    }?.key?.let { it to "" }
+    return namedColumnTargets(before, sheet).find { it.name == name }?.let { it.column to it.propertyId.orEmpty() }
 }
 
 private fun resolvePositionalTarget(before: WorkbookState, after: WorkbookState, sheet: SheetDocument, next: SheetDocument, endpoint: InlineFormulaEndpoint, declaration: String, rangeEndpoint: Boolean): String? {

@@ -8,5 +8,5 @@ it('validates large function sets and rejects case-insensitive duplicates at the
   expect(validLifecycleFunctions(functions)).toBe(true);
   expect(validLifecycleFunctions([...functions, { ...functions[0]!, identity: 'other', name: 'FUNCTION0' }])).toBe(false);
   expect(validLifecycleFunctions([...functions, { ...functions[0]!, name: 'other' }])).toBe(false);
-  expect(validLifecycleFunctions([...functions, { ...functions[0]!, identity: 'other', name: 'SUM' }])).toBe(false);
+  expect(validLifecycleFunctions([...functions, { ...functions[0]!, identity: 'other', name: 'SUM' }])).toBe(true);
 });

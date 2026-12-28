@@ -31,18 +31,3 @@ export function createRecordValueValidator(workbook: Workbook, sheetId: string) 
     }
   };
 }
-
-export function validRecordValue(workbook: Workbook, sheetId: string, content: string, type: ModelColumnType): boolean {
-  return createRecordValueValidator(workbook, sheetId)(content, type);
-}
-
-/** Values are stored content; the candidate is never inserted into reference membership. */
-export function validRecordValues(workbook: Workbook, sheetId: string, values: Readonly<Record<string, string>>): boolean {
-  const sheet = workbook.documents[sheetId];
-  const model = sheet?.modelId ? workbook.dataModels?.[sheet.modelId] : undefined;
-  if (!model) return false;
-  const manual = model.columns.filter((column) => column.kind === 'manual');
-  if (Object.keys(values).length !== manual.length || manual.some((column) => !Object.prototype.hasOwnProperty.call(values, column.id))) return false;
-  const validate = createRecordValueValidator(workbook, sheetId);
-  return manual.every((column) => validate(values[column.id], column.type));
-}

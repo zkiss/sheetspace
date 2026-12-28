@@ -51,7 +51,7 @@ internal fun replayLifecycleWorkbook(current: WorkbookState, expected: WorkbookS
     val added = result.documents.keys - current.documents.keys
     result = result.copy(functions = result.functions.map { it.copy(bodyBindings = it.bodyBindings - removed.map { id -> id.value }.toSet()) })
     for (id in added) {
-        val prepared = if (result.functions.isEmpty()) emptyList() else SharedFunctionAdmission.bindSheet(result, id)
+        val prepared = if (result.functions.isEmpty()) emptyList() else FunctionAdmission.bindSheet(result, id)
         result = result.copy(functions = result.functions.mapIndexed { index, function ->
             val captured = provenance.find { it.caller.id == id.value && function.identity.isNotEmpty() && it.declaration.identity == function.identity && it.declaration.hasSameBindingSource(function) }
             val binding = if (captured != null) captured.binding else prepared[index].bodyBindings[id.value]

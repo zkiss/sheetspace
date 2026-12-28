@@ -5,7 +5,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.encodeToJsonElement
 
-internal class FunctionMutations(private val store: WorkbookStore, private val functionAdmission: FunctionAdmission) {
+internal class FunctionMutations(private val store: WorkbookStore) {
     fun admitFunctionWrite(request: FunctionWriteRequest): FunctionMutationResponse {
         val payload = JsonObject(mapOf("declaration" to Json.encodeToJsonElement(request.declaration), "previousName" to Json.encodeToJsonElement(request.previousName)))
         val (prepared, before) = prepareFunctionMutation(request.operationId, request.before, "write", payload)
@@ -43,7 +43,7 @@ internal class FunctionMutations(private val store: WorkbookStore, private val f
             if (declaration.bodyBindings.isNotEmpty() || declaration.identity.isNotEmpty() || previousName != null && current.functions.none { it.name.equals(previousName, ignoreCase = true) }) {
                 throw WorkbookApplicationException(WorkbookApplicationError.INVALID_FUNCTION)
             }
-            val functions = functionAdmission.set(current, declaration, previousName)
+            val functions = FunctionAdmission.set(current, declaration, previousName)
                 ?: throw WorkbookApplicationException(WorkbookApplicationError.INVALID_FUNCTION)
             val previous = current.functions.find { it.name.equals(previousName, ignoreCase = true) }
             val identity = previous?.takeIf {

@@ -1,5 +1,0 @@
-{
-  "extends": "../../../../frontend/tsconfig.json",
-  "compilerOptions": { "types": [] },
-  "include": ["recordAdmission.ts"]
-}

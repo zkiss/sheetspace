@@ -103,7 +103,7 @@ class FunctionReplayProvenanceBoundaryTest {
             assertEquals(WorkbookApplicationError.MODEL_LIFECYCLE_CONFLICT, assertFailsWith<WorkbookApplicationException> { app.admitFunctionWrite(staleRequest) }.error)
             assertEquals(current, bundle(app))
             assertEquals(savedShadows, shadows(store))
-            val invalid = FunctionWriteRequest(id(), current, CustomFunction("sum", emptyList(), "=1"))
+            val invalid = FunctionWriteRequest(id(), current, CustomFunction("sum", emptyList(), "=1", identity = "supplied"))
             assertEquals(WorkbookApplicationError.INVALID_FUNCTION, assertFailsWith<WorkbookApplicationException> { app.admitFunctionWrite(invalid) }.error)
             assertEquals(current, bundle(app))
             assertEquals(savedShadows, shadows(store))

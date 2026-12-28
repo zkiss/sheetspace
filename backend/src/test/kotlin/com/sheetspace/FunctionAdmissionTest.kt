@@ -29,12 +29,12 @@ class FunctionAdmissionTest {
     }
 
     @Test
-    fun `reject invalid metadata and supplied bindings without partial writes`() {
+    fun `reject supplied identity and bindings without partial writes`() {
         val application = DefaultWorkbookApplication(InMemoryWorkbookStore())
         application.createSheet(CreateSheetCommand("Inputs"))
         val before = application.loadWorkbookBundle()
         val invalid = listOf(
-            CustomFunction("sum", emptyList(), "=1"),
+            CustomFunction("ok", emptyList(), "=1", identity = "supplied"),
             CustomFunction("ok", listOf(CustomFunctionParameter("x", "wrong")), "=1"),
             CustomFunction("ok", emptyList(), "=1", mapOf("forged" to "=@evil")),
         )

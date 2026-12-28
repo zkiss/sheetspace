@@ -162,7 +162,7 @@ class FunctionReceiptTest {
             val app = DefaultWorkbookApplication(store)
             val before = bundle(app)
             val operation = id()
-            val invalid = FunctionWriteRequest(operation, before, CustomFunction("sum", emptyList(), "=1"))
+            val invalid = FunctionWriteRequest(operation, before, CustomFunction("sum", emptyList(), "=1", identity = "supplied"))
             assertFailsWith<WorkbookApplicationException> { app.admitFunctionWrite(invalid) }
             assertEquals(before, bundle(app))
             val valid = invalid.copy(declaration = CustomFunction("ok", emptyList(), "=1"))

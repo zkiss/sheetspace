@@ -1,5 +1,4 @@
 import type { Workbook } from '@workbook/core/model';
-import { validateCustomFunction } from '@calculation/customFunctions';
 import { requireStoredFormula } from '@workbook/formula/storedFormula';
 
 export function validLifecycleFunctions(functions: Workbook['functions'], sheetIds?: readonly string[]): boolean {
@@ -14,7 +13,7 @@ export function validLifecycleFunctions(functions: Workbook['functions'], sheetI
   const names = new Set<string>();
   for (const fn of functions) {
     const name = fn.name.toUpperCase();
-    if (names.has(name) || validateCustomFunction(fn, [])) return false;
+    if (names.has(name)) return false;
     names.add(name);
     if (fn.identity !== undefined) {
       if (!fn.identity.trim() || identities.has(fn.identity)) return false;

@@ -28,7 +28,7 @@ internal class SqliteReplayBindingProvenance(private val connection: Connection)
             }
             val live = documents[state.caller.id]
             val binding = if (live != null) next.bodyBindings[live.id]
-                else SharedFunctionAdmission.reconcileAbsentBinding(current, state, next)
+                else FunctionAdmission.reconcileAbsentBinding(current, state, next)
             advance(transition, state, ReplayBindingProvenance(live ?: state.caller, next.copy(bodyBindings = emptyMap()), binding))
         }
     }

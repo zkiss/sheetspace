@@ -25,7 +25,7 @@ internal fun inlineFormulaReferences(text: String, stored: Boolean): List<Inline
 
 private fun readInlineReference(text: String, start: Int, stored: Boolean): InlineFormulaReference? {
     var cursor = start + 1
-    val qualifierMatch = Regex("(?:'((?:[^']|'')*)'|([A-Za-z0-9_:.\\-]+))!").find(text, cursor)?.takeIf { it.range.first == cursor }
+    val qualifierMatch = Regex("(?:'((?:[^']|'')*)'|([A-Za-z0-9_:.\\-]+|#REF))\\s*!\\s*").find(text, cursor)?.takeIf { it.range.first == cursor }
     val qualifier = qualifierMatch?.let { it.groups[1]?.value?.replace("''", "'") ?: it.groupValues[2] }
     if (qualifierMatch != null) cursor = qualifierMatch.range.last + 1
     val first = (readInlineEndpoint(text, cursor, stored) ?: return null).copy(open = false)
