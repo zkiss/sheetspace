@@ -6,10 +6,10 @@ import kotlinx.serialization.Serializable
 data class HealthResponse(val status: String, val service: String)
 
 @Serializable
-data class FunctionWriteRequest(val operationId: String, val before: WorkbookBundleResponse, val declaration: CustomFunction, val previousName: String? = null)
+data class FunctionWriteRequest(val before: WorkbookBundleResponse, val declaration: CustomFunction, val previousName: String? = null)
 
 @Serializable
-data class FunctionDeleteRequest(val operationId: String, val before: WorkbookBundleResponse, val name: String)
+data class FunctionDeleteRequest(val before: WorkbookBundleResponse, val name: String)
 
 @Serializable
 data class CreateSheetRequest(

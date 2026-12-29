@@ -3,7 +3,7 @@ import type { SaveStatus } from '@application/core/state';
 import { findSheetById } from '@workbook/read/queries';
 import { type SheetId, type Workbook } from '@workbook/core/model';
 import type { SetWorkbook } from '@calculation/workbookCalculation';
-import type { WorkbookApi } from '@infrastructure/persistence/workbookApi';
+import { workbookApi, type WorkbookApi } from '@infrastructure/persistence/workbookApi';
 import { WorkbookPersistenceCoordinator } from '@infrastructure/persistence/workbookPersistenceCoordinator';
 import type { WorkbookOperationId, WorkbookPersistenceIntent } from '@application/core/userActions';
 import {
@@ -13,21 +13,20 @@ import {
   type TransportResult,
 } from '@infrastructure/persistence/workbookOutbox';
 import { WorkbookPersistenceTransport } from '@infrastructure/persistence/workbookPersistenceTransport';
-import { removeCustomFunctionSheetBindings } from '@calculation/customFunctions';
 
 function removeSheets(workbook: Workbook, sheetIds: readonly SheetId[]): Workbook {
   const removed = new Set(sheetIds);
   if (!workbook.manifest.sheetIds.some((sheetId) => removed.has(sheetId))) return workbook;
   const documents = { ...workbook.documents };
   for (const sheetId of removed) delete documents[sheetId];
-  return removeCustomFunctionSheetBindings({
+  return {
     ...workbook,
     manifest: {
       ...workbook.manifest,
       sheetIds: workbook.manifest.sheetIds.filter((sheetId) => !removed.has(sheetId)),
     },
     documents,
-  }, sheetIds);
+  };
 }
 
 /** React integration for the framework-independent, data-only saved-sheet outbox. */
@@ -52,6 +51,8 @@ export function useSavedSheetAutosave({
   const coordinatorRef = useRef<WorkbookPersistenceCoordinator | undefined>(undefined);
   coordinatorRef.current ??= persistenceCoordinator ?? new WorkbookPersistenceCoordinator();
   const coordinator = coordinatorRef.current;
+  const reloading = useRef(false);
+  const [reloadPending, setReloadPending] = useState(false);
   const [snapshot, setSnapshot] = useState<OutboxSnapshot>(() => outbox.snapshot());
   const transport = useMemo(() => new WorkbookPersistenceTransport(
     resolvedApiClient,
@@ -111,6 +112,7 @@ export function useSavedSheetAutosave({
   }), [reconcileResult, transport]);
 
   const pump = useCallback(function pumpAvailable() {
+    if (reloading.current) return;
     for (const execution of outbox.executeAvailable(persistenceTransport)) {
       void execution.finally(pumpAvailable);
     }
@@ -122,12 +124,23 @@ export function useSavedSheetAutosave({
     pump();
   }, [autosaveEnabled, outbox, pump]);
 
-  const retryFailedSaves = useCallback(() => {
-    for (const entry of outbox.snapshot()) {
-      if (entry.status === 'failed' || entry.status === 'blocked') outbox.retry(entry.operationId);
-    }
-    pump();
-  }, [outbox, pump]);
+  const retryFailedSaves = useCallback(async () => {
+    if (reloading.current) return false;
+    reloading.current = true;
+    setReloadPending(true);
+    try {
+      const running = outbox.snapshot().filter((entry) => entry.status === 'running');
+      await Promise.all(running.map((entry) => outbox.waitFor(entry.operationId)));
+      await coordinator.transactWorkbook({
+        currentWorkbook: () => workbookRef.current,
+        loadWorkbook: resolvedApiClient.loadWorkbook ?? workbookApi.loadWorkbook,
+        reconcile: (next) => setWorkbook(next, { kind: 'structure' }),
+      }, ({ capture }) => capture());
+      outbox.discardUnsettled();
+      return true;
+    } catch { return false; }
+    finally { reloading.current = false; setReloadPending(false); }
+  }, [coordinator, outbox, resolvedApiClient, setWorkbook]);
 
   const supersedeSheetOperations = useCallback((sheetId: SheetId) => {
     outbox.supersedeSheetOperations(sheetId);
@@ -138,11 +151,12 @@ export function useSavedSheetAutosave({
   const discard = useCallback((operationId: string) => { outbox.remove(operationId); pump(); }, [outbox, pump]);
 
   const hasRetryableFailures = snapshot.some((entry) => entry.status === 'failed' || entry.status === 'blocked');
-  const hasPendingSaves = snapshot.some((entry) => entry.status === 'queued' || entry.status === 'running');
+  const hasPendingSaves = reloadPending || snapshot.some((entry) => entry.status === 'queued' || entry.status === 'running');
   const saveStatus: SaveStatus = hasRetryableFailures ? 'failed' : hasPendingSaves ? 'saving' : 'saved';
 
   return {
     enqueue,
+    reloading: () => reloading.current,
     hasPendingSaves,
     hasRetryableFailures,
     markSaved: useCallback(() => undefined, []),

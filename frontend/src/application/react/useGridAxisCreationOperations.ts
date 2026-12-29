@@ -27,6 +27,7 @@ class GridAxisCreationQueue {
   private idleWaiters: Array<{ sheetId: string; resolve: () => void }> = [];
 
   snapshot() { return this.entries.map((entry) => ({ ...entry })); }
+  hasRunning() { return this.running.size > 0; }
   hasUnsettled() { return this.entries.some((entry) => ['queued', 'running', 'failed'].includes(entry.status)); }
   admitsOwner(operationId: string) {
     const owner = this.entries.find((entry) => entry.operationId === operationId);
@@ -45,7 +46,6 @@ class GridAxisCreationQueue {
   }
   enqueue(entry: Omit<AxisCreation, 'sequence' | 'status'>) {
     if (this.deletingSheets.has(entry.sheetId) || this.missingSheets.has(entry.sheetId)) return;
-    this.retireFailedPredecessors(entry.sheetId, this.nextSequence);
     this.entries.push({ ...entry, sequence: this.nextSequence++, status: 'queued' });
     this.publish();
   }
@@ -78,7 +78,6 @@ class GridAxisCreationQueue {
     const executions: Promise<void>[] = [];
     let entry = this.nextRunnable();
     while (entry) {
-      this.retireFailedPredecessors(entry.sheetId, entry.sequence);
       entry.status = 'running';
       this.running.add(entry.operationId);
       this.publish();
@@ -107,12 +106,13 @@ class GridAxisCreationQueue {
       && !this.entries.some((earlier) =>
       earlier.sequence < candidate.sequence
       && earlier.sheetId === candidate.sheetId
-      && (earlier.status === 'queued' || earlier.status === 'running')));
+      && (earlier.status === 'queued' || earlier.status === 'running' || earlier.status === 'failed')));
   }
-  private retireFailedPredecessors(sheetId: string, sequence: number) {
+  discardUnsettled() {
     for (const entry of this.entries) {
-      if (entry.sheetId === sheetId && entry.sequence < sequence && entry.status === 'failed') entry.status = 'superseded';
+      if (entry.status === 'queued' || entry.status === 'failed') entry.status = 'superseded';
     }
+    this.publish();
   }
   private hasRunningSheetEntry(sheetId: string) {
     return this.entries.some((entry) => entry.sheetId === sheetId && this.running.has(entry.operationId));
@@ -194,23 +194,14 @@ export function useGridAxisCreationOperations({
         : (resolvedApiClient.appendColumn ?? workbookApi.appendColumn)(entry.sheetId, { revision });
       const revision = () => persistenceCoordinator.revision(entry.sheetId)
         ?? findSheetById(currentWorkbook(), entry.sheetId)?.revision;
-      let response;
-      try {
-        response = await request(revision());
-      } catch (failure) {
-        if (!(failure instanceof WorkbookApiError) || failure.status !== 409 || failure.code !== 'sheet-revision-conflict') throw failure;
-        try {
-          const latest = await (resolvedApiClient.loadSheet ?? workbookApi.loadSheet)(entry.sheetId);
-          recordRevision(latest.id, latest.revision);
-          response = await request(revision());
-        } catch (reloadFailure) {
-          if (reloadFailure instanceof WorkbookApiError && reloadFailure.status === 404 && reloadFailure.code === 'sheet-not-found') {
-            persistenceCoordinator.confirmSheetMissing(entry.sheetId, { axisOperationId: entry.operationId });
-            return;
-          }
-          throw reloadFailure;
+      const response = await request(revision()).catch((error: unknown) => {
+        if (error instanceof WorkbookApiError && error.status === 404 && error.code === 'sheet-not-found') {
+          persistenceCoordinator.confirmSheetMissing(entry.sheetId, { axisOperationId: entry.operationId });
+          return undefined;
         }
-      }
+        throw error;
+      });
+      if (!response) return;
       recordRevision(response.sheetId, response.revision);
       if ('rowId' in response) reconcileRef.current({ kind: 'append-row', sheetId: entry.sheetId, rowId: response.rowId });
       else reconcileRef.current({ kind: 'append-column', sheetId: entry.sheetId, columnId: response.columnId });
@@ -248,6 +239,8 @@ export function useGridAxisCreationOperations({
     appendColumn: (sheetId: string) => append(sheetId, 'column'),
     appendRow: (sheetId: string) => append(sheetId, 'row'),
     creatingAxes,
+    discardUnsettled: () => queue.discardUnsettled(),
+    hasRunning: () => queue.hasRunning(),
     hasUnsettled: () => queue.hasUnsettled(),
     admitsOwner: (operationId: string) => queue.admitsOwner(operationId),
     hasUnsettledSheet: (sheetId: string) => queue.hasUnsettledSheet(sheetId),

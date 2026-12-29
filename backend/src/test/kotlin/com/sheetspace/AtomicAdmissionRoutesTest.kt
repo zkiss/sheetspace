@@ -8,12 +8,10 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 class AtomicAdmissionRoutesTest {
     @Test
-    fun `HTTP serializes full atomic result and receipt retry even after target deletion`() = withSqliteStore { store ->
+    fun `HTTP serializes full atomic result and rejects stale admission`() = withSqliteStore { store ->
         val scenario = AtomicAdmissionScenario(store)
         testApplication {
             application { module(scenario.app) }
@@ -25,16 +23,12 @@ class AtomicAdmissionRoutesTest {
             val response = submit()
             assertEquals(HttpStatusCode.OK, response.status)
             val result = response.decodeBody<RecordAdmissionResponse>()
-            assertFalse(result.alreadyCommitted)
             assertEquals(scenario.row.value, result.rowId)
             assertEquals(store.loadWorkbookBundle(), result.workbook.toLifecycleWorkbook())
             assertEquals(3, result.workbook.documents.size)
-            assertEquals(result.copy(alreadyCommitted = true), submit().decodeBody<RecordAdmissionResponse>())
+            assertEquals(HttpStatusCode.Conflict, submit().status)
             scenario.app.deleteSheet(scenario.target.id.value, store.loadSheet(scenario.target.id)!!.revision)
-            val retry = submit().decodeBody<RecordAdmissionResponse>()
-            assertTrue(retry.alreadyCommitted)
-            assertEquals(store.loadWorkbookBundle(), retry.workbook.toLifecycleWorkbook())
-            assertEquals(2, retry.workbook.documents.size)
+            assertEquals(HttpStatusCode.NotFound, submit().status)
         }
     }
 
@@ -63,12 +57,11 @@ class AtomicAdmissionRoutesTest {
             val missing = submit(scenario.request.copy(before = currentGuard))
             assertEquals(HttpStatusCode.NotFound, missing.status)
             assertEquals(ErrorResponse("sheet-not-found", sheetId = scenario.untouched.id.value), missing.decodeBody())
-            assertEquals(0, admissionReceipts(store))
         }
     }
 
     @Test
-    fun `HTTP rejects missing guards malformed orders and manual overrides without a receipt`() = withSqliteStore { store ->
+    fun `HTTP rejects missing guards malformed orders and manual overrides without writes`() = withSqliteStore { store ->
         val scenario = AtomicAdmissionScenario(store)
         testApplication {
             application { module(scenario.app) }
@@ -84,7 +77,6 @@ class AtomicAdmissionRoutesTest {
                 }
                 assertEquals(HttpStatusCode.BadRequest, response.status)
                 assertEquals(scenario.before, store.loadWorkbookBundle())
-                assertEquals(0, admissionReceipts(store))
             }
         }
     }

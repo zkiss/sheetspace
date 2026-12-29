@@ -102,13 +102,15 @@ class SqliteModelLifecycleSnapshotTest {
             val undone = application.saveModelLifecycle(extracted, initial)
             val historical = withUniformRevision(extractedFrom(initial), 99)
 
-            assertEquals(WorkbookApplicationError.INVALID_MODEL_LIFECYCLE,
-                assertFailsWith<WorkbookApplicationException> { application.saveModelLifecycle(undone, historical) }.error)
-            assertEquals(undone, store.loadWorkbookBundle())
+            val redone = application.saveModelLifecycle(undone, historical)
+            val target = redone.documents.getValue(SheetId(EXTRACTION_TARGET))
+            assertEquals(0, target.revision)
+            assertEquals(semanticSnapshot(historical), semanticSnapshot(redone))
+            assertEquals(redone, store.loadWorkbookBundle())
         }
 
     @Test
-    fun `exact retry of a committed snapshot succeeds without duplicating the target`() =
+    fun `stale snapshot is rejected without duplicating the target`() =
         withSqliteStore { store ->
             val application = DefaultWorkbookApplication(store)
             val initial = extractionWorkbook()
@@ -116,10 +118,9 @@ class SqliteModelLifecycleSnapshotTest {
             val after = extractedFrom(initial)
 
             val saved = application.saveModelLifecycle(initial, after)
-            val replayed = application.saveModelLifecycle(initial, after)
+            assertFailsWith<WorkbookApplicationException> { application.saveModelLifecycle(initial, after) }
             val semanticReplay = application.saveModelLifecycle(saved, after)
 
-            assertEquals(saved, replayed)
             assertEquals(saved, semanticReplay)
             assertEquals(listOf(EXTRACTION_TARGET), store.loadManifest().sheetIds.map { it.value }.filter { it == EXTRACTION_TARGET })
         }
@@ -147,8 +148,7 @@ class SqliteModelLifecycleSnapshotTest {
                 ),
             )
 
-            val retry = application.saveModelLifecycle(initial, after)
-            assertEquals(store.loadWorkbookBundle(), retry)
+            assertFailsWith<WorkbookApplicationException> { application.saveModelLifecycle(initial, after) }
             assertEquals("concurrent", store.loadSheet(SheetId(EXTRACTION_SOURCE))!!.tabularContent.cells["A1"])
             assertEquals(listOf(EXTRACTION_STAYING, EXTRACTION_REMAINING), store.loadSheet(SheetId(EXTRACTION_SOURCE))!!.tabularContent.columns)
             assertEquals("moved-1", store.loadSheet(SheetId(EXTRACTION_TARGET))!!.tabularContent.cells["A1"])

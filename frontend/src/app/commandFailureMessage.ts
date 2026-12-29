@@ -8,10 +8,10 @@ const workbookFailureMessages: Record<MutationFailure, string> = {
   'pending-model-transition': 'Wait for the pending workbook change to finish, then try again.',
   'pending-axis-creation': 'Wait for row or column creation to finish saving, then try again.',
   'pending-sheet-creation': 'Wait for sheet creation to finish saving, then try again.',
-  'blocked-persistence-prerequisite': 'Retry earlier failed saves, then try again.',
+  'blocked-persistence-prerequisite': 'Reload the workbook, then try again.',
   'sorting-history-too-large': 'This change is too large to undo while sorting is active. Reduce the change or clear sorting and try again.',
   'stale-history': 'The workbook has changed since this step. Undo or redo would overwrite those changes.',
-  'history-save-failed': 'Could not confirm the undo or redo. Retry failed saves if available.',
+  'history-save-failed': 'Could not confirm the undo or redo. Reload workbook if available.',
 };
 
 export function workbookMutationFailureMessage(reason: MutationFailure) {

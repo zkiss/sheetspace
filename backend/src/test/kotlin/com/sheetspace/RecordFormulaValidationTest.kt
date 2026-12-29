@@ -4,7 +4,6 @@ import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
-import java.sql.DriverManager
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
@@ -111,16 +110,13 @@ class RecordFormulaValidationTest {
                 val failure = assertFailsWith<WorkbookApplicationException> { app.admitRecord(sheetId.value, 0, row.value, mapOf(property to content), WorkbookReadTransportAdapter.bundle(before)) }
                 assertEquals(WorkbookApplicationError.INVALID_MODEL_RECORD, failure.error)
                 assertEquals(before, store.loadWorkbookBundle())
-                assertEquals(0, receipts(store))
             }
             val expression = "=@${source.id.value}!${coordinate.columnId.value}[${coordinate.rowId.value}]"
             val first = app.admitRecord(sheetId.value, 0, row.value, mapOf(property to expression), WorkbookReadTransportAdapter.bundle(before))
             assertEquals(expression, first.sheet.tabularContent.cellContents.getValue(CellCoordinate(row, column)))
-            assertEquals(1, receipts(store))
             app.writeCells(CellPatchCommand(listOf(ExpectedSheetRevision(source.id.value, source.revision)), listOf(SheetCellWrite(source.id.value, coordinate.rowId.value, coordinate.columnId.value, "wrong type"))))
-            assertEquals(first.sheet, app.admitRecord(sheetId.value, 0, row.value, mapOf(property to expression), WorkbookReadTransportAdapter.bundle(before)).sheet)
+            assertFailsWith<SheetRevisionConflict> { app.admitRecord(sheetId.value, 0, row.value, mapOf(property to expression), WorkbookReadTransportAdapter.bundle(before)) }
             app.admitRecord(sheetId.value, first.sheet.revision, RowId.generate().value, mapOf(property to expression), WorkbookReadTransportAdapter.bundle(app.loadWorkbookBundle()))
-            assertEquals(2, receipts(store))
             assertEquals(2, store.loadSheet(sheetId)!!.tabularContent.rowCount)
         }
     }
@@ -155,19 +151,14 @@ class RecordFormulaValidationTest {
                     }
                     assertEquals(HttpStatusCode.BadRequest, response.status)
                     assertEquals(before, store.loadWorkbookBundle())
-                    assertEquals(0, receipts(store))
                 }
                 val accepted = client.post("/api/sheets/${sheetId.value}/records") {
                     header("If-Match", 0)
                     jsonBody(Json.encodeToString(RecordAdmissionRequest(row, mapOf(property to "=UNKNOWN(1)/0"), WorkbookReadTransportAdapter.bundle(before))))
                 }
                 assertEquals(HttpStatusCode.OK, accepted.status)
-                assertEquals(1, receipts(store))
             }
         }
     }
 
-    private fun receipts(store: SqliteWorkbookStore): Int = DriverManager.getConnection(store.jdbcUrl).use { connection ->
-        connection.createStatement().use { statement -> statement.executeQuery("SELECT COUNT(*) FROM record_admissions").use { result -> result.next(); result.getInt(1) } }
-    }
 }

@@ -24,8 +24,6 @@ class SheetCreationReceiptTest {
             }
         }
         val app = DefaultWorkbookApplication(store)
-        val target = app.createSheet(CreateSheetCommand("Target"))
-        val initial = app.createSheet(CreateSheetCommand("Initial"))
         val definitions = listOf(
             CustomFunction("zero", emptyList(), "=@Target!A[1]"),
             CustomFunction("many", listOf(CustomFunctionParameter("x", "int"), CustomFunctionParameter("y", "string")), "=SUM(x,@A[1])"),
@@ -36,11 +34,7 @@ class SheetCreationReceiptTest {
         mutateAfterCommit = true
         val receipt = app.createSheetWithReceipt(CreateSheetCommand("New"))
         val functions = receipt.workbook.functions
-        assertEquals(definitions.map { it.body }, functions.map { it.body })
-        assertEquals(before.functions.map { it.bodyBindings[initial.id.value] }, functions.map { it.bodyBindings[initial.id.value] })
-        assertTrue(functions.first().bodyBindings.getValue(initial.id.value).contains(target.id.value))
-        assertTrue(functions.take(2).all { receipt.sheetId.value in it.bodyBindings })
-        assertTrue(functions.last().bodyBindings.isEmpty())
+        assertEquals(definitions, functions)
         assertEquals("New", receipt.workbook.documents.getValue(receipt.sheetId).name)
         assertNotEquals(receipt.workbook.functions, app.loadWorkbookBundle().functions)
         assertEquals(before.manifest.revision + 1, receipt.workbook.manifest.revision)
@@ -82,6 +76,5 @@ class SheetCreationReceiptTest {
         val receipt = response.decodeBody<SheetCreationResponse>()
         assertEquals("New", receipt.createdDocument().name)
         assertEquals(WorkbookReadTransportAdapter.bundle(app.loadWorkbookBundle()), receipt.workbook)
-        assertTrue(receipt.workbook.functions.single().bodyBindings.containsKey(receipt.sheetId))
     }
 }

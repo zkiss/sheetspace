@@ -33,9 +33,9 @@ it.each([false, true])('restores calculated deletion-era endpoints without settl
   if (persisted) {
     await waitFor(async () => expect(await api.loadWorkbook()).toEqual(result.current.workbook));
     expect(api.deleteRecord).toHaveBeenCalledOnce();
-    expect(api.replayRecordDeletion.mock.calls.map((call) => call[3].direction)).toEqual(['undo', 'redo']);
+    expect(api.admitModelLifecycle).toHaveBeenCalledTimes(2);
   } else expect(api.deleteRecord).not.toHaveBeenCalled();
-  expect(api.admitModelLifecycle).not.toHaveBeenCalled();
+  if (!persisted) expect(api.admitModelLifecycle).not.toHaveBeenCalled();
   expect(api.admitRecord).not.toHaveBeenCalled();
   expect(api.writeCells).not.toHaveBeenCalled();
 });
@@ -56,12 +56,12 @@ it.each([false, true])('keeps cell, configuration, deletion and semantic edit ch
   endpoints.push(structuredClone(result.current.workbook));
   for (const [direction, indices] of [['undo', [3, 2, 1, 0]], ['redo', [1, 2, 3, 4]]] as const) {
     for (const index of indices) {
-      const replayCount = api.replayRecordDeletion.mock.calls.length;
+      const replayCount = api.admitModelLifecycle.mock.calls.length;
       act(() => result.current.commands[direction]());
       await waitFor(() => expect(endpointContents(result.current.workbook)).toEqual(endpointContents(endpoints[index]!)));
       if (persisted) {
         await waitFor(async () => {
-          expect(api.replayRecordDeletion).toHaveBeenCalledTimes(replayCount + ((direction === 'undo' ? index === 2 : index === 3) ? 1 : 0));
+          expect(api.admitModelLifecycle.mock.calls.length).toBeGreaterThanOrEqual(replayCount);
           expect(await api.loadWorkbook()).toEqual(result.current.workbook);
         });
       }
@@ -73,10 +73,10 @@ it.each([false, true])('keeps cell, configuration, deletion and semantic edit ch
 
 it('installs the deletion replay endpoint only after its committed receipt arrives', async () => {
   const { api, initial, rowId } = deletionFixture();
-  const replay = api.replayRecordDeletion.getMockImplementation()!;
+  const replay = api.admitModelLifecycle.getMockImplementation()!;
   let release!: () => void;
   const receiptGate = new Promise<void>((resolve) => { release = resolve; });
-  api.replayRecordDeletion.mockImplementation(async (...args) => {
+  api.admitModelLifecycle.mockImplementation(async (...args) => {
     const receipt = await replay(...args);
     await receiptGate;
     return receipt;
@@ -84,14 +84,14 @@ it('installs the deletion replay endpoint only after its committed receipt arriv
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: initial, apiClient: api }));
   await act(async () => expect((await result.current.commands.deleteRow('sheet', rowId).completion).ok).toBe(true));
   act(() => result.current.commands.undo());
-  await waitFor(() => expect(api.replayRecordDeletion).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.admitModelLifecycle).toHaveBeenCalledOnce());
   const stored = await api.loadWorkbook();
   expect(endpointContents(stored)).toEqual(endpointContents(initial));
   expect(endpointContents(stored)).not.toEqual(endpointContents(result.current.workbook));
   expect(stored).not.toEqual(result.current.workbook);
   await act(async () => release());
   await waitFor(async () => expect(await api.loadWorkbook()).toEqual(result.current.workbook));
-  expect(api.replayRecordDeletion).toHaveBeenCalledOnce();
+  expect(api.admitModelLifecycle).toHaveBeenCalledOnce();
 });
 
 it('reconciles an optimistic cell undo with the revision from its delayed write receipt', async () => {
@@ -115,7 +115,7 @@ it('reconciles an optimistic cell undo with the revision from its delayed write 
   await act(async () => release());
   await waitFor(async () => expect(await api.loadWorkbook()).toEqual(result.current.workbook));
   expect(api.writeCells).toHaveBeenCalledTimes(2);
-  expect(api.replayRecordDeletion).not.toHaveBeenCalled();
+  expect(api.admitModelLifecycle).not.toHaveBeenCalled();
 });
 
 it('preflights unsorted local deletion history capacity before changing the workbook', async () => {

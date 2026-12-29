@@ -51,36 +51,6 @@ describe('live atomic admission wiring', () => {
     await waitFor(() => expect(api.writeCells).toHaveBeenCalledWith([{ sheetId: 'first', revision: 4 }], expect.anything()));
   });
 
-  it('reuses the session request after loss and adopts current membership, models and cross-sheet orders without stale replay', async () => {
-    const before = workbook();
-    const api = persistedWorkbookClient(before);
-    api.admitRecord.mockImplementation(workbookApi.admitRecord);
-    const fetch = vi.fn().mockRejectedValueOnce(new Error('lost response')).mockImplementationOnce(async (_url, init) => {
-      const { rowId } = JSON.parse(init.body);
-      const other = before.documents.other!;
-      const added = sheetDocument({ id: 'added', name: 'Added', rowCount: 1, columnCount: 1 });
-      const current = workbookWithSheets([{ ...other, revision: 3, content: { ...other.content, rows: [...other.content.rows].reverse() } }, added]);
-      current.manifest.revision = 2;
-      current.dataModels = { ...before.dataModels, addedModel: { id: 'addedModel', name: 'Added', columns: [] } };
-      return response(rowId, current, true);
-    });
-    vi.stubGlobal('fetch', fetch);
-    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: before, apiClient: api }));
-    act(() => result.current.commands.changeEntryField('first', 'input', '12'));
-    await act(async () => { await result.current.commands.submitEntryDraft('first'); });
-    act(() => { expect(result.current.commands.updateCellContent('other', 'A1', '7')).toMatchObject({ ok: true }); });
-    await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
-    await act(async () => { expect((await result.current.commands.submitEntryDraft('first')).result).toMatchObject({ rowId: expect.any(String), sheet: undefined }); });
-
-    expect(fetch.mock.calls[1]).toEqual(fetch.mock.calls[0]);
-    expect(api.loadWorkbook).toHaveBeenCalledOnce();
-    expect(result.current.workbook.manifest).toMatchObject({ revision: 2, sheetIds: ['other', 'added'] });
-    expect(result.current.workbook.documents.first).toBeUndefined();
-    expect(result.current.workbook.documents.other!.content.rows).toEqual([...before.documents.other!.content.rows].reverse());
-    expect(result.current.workbook.dataModels?.addedModel?.name).toBe('Added');
-    expect(result.current.entrySessions.first).toBeUndefined();
-  });
-
   it('drains an unrelated predecessor before capturing complete committed guards and fences successors', async () => {
     const before = workbook();
     const api = persistedWorkbookClient(before);
@@ -112,7 +82,6 @@ describe('live atomic admission wiring', () => {
     expect(api.loadWorkbook).not.toHaveBeenCalled();
     expect(api.admitRecord).not.toHaveBeenCalled();
     expect(result.current.entrySessions.first!.failure).toContain('Resolve failed saves');
-    expect(result.current.entrySessions.first!.retryRequired).toBeUndefined();
     act(() => {
       result.current.commands.changeEntryField('first', 'input', '13');
       expect(result.current.commands.updateCellContent('first', 'A1', '8')).toMatchObject({ ok: true });
@@ -136,7 +105,6 @@ describe('live atomic admission wiring', () => {
     expect(api.loadWorkbook).not.toHaveBeenCalled();
     expect(api.admitRecord).not.toHaveBeenCalled();
     expect(result.current.entrySessions.first!.failure).toContain('pending sheet and axis creation');
-    expect(result.current.entrySessions.first!.retryRequired).toBeUndefined();
     act(() => {
       result.current.commands.changeEntryField('first', 'input', '13');
       expect(result.current.commands.updateCellContent('first', 'A1', '8')).toMatchObject({ ok: true });

@@ -1,6 +1,7 @@
 import { deleteCustomFunction, setCustomFunction, type CustomFunctionDeclarationError } from '@calculation/customFunctions';
 import type { CustomFunction, Workbook } from '@workbook/core/model';
 
+/** User-editable declaration; the command prepares its body for canonical storage. */
 export type FunctionDeclaration = Pick<CustomFunction, 'name' | 'parameters' | 'body'>;
 export type FunctionCommandResult =
   | { ok: true; value: Workbook }

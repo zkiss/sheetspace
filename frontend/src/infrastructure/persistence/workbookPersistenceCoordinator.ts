@@ -16,14 +16,6 @@ export class WorkbookPersistenceCoordinator implements WorkbookTransactionCoordi
   private readonly missingSheetIds = new Set<SheetId>();
   private readonly missingSheetListeners = new Set<MissingSheetListener>();
   private workbookTail?: Promise<void>;
-  private replayPending = false;
-
-  beginRecordReplay() {
-    if (this.replayPending) throw new Error('Record replay is already pending.');
-    this.replayPending = true;
-    return () => { this.replayPending = false; };
-  }
-
   async transactWorkbook<T>(context: WorkbookTransactionContext, request: (transaction: WorkbookTransaction) => Promise<T>): Promise<T> {
     if (context.waitForPredecessors) await context.waitForPredecessors();
     return this.serializeWorkbook(async () => {
@@ -36,13 +28,14 @@ export class WorkbookPersistenceCoordinator implements WorkbookTransactionCoordi
       return request({
         capture,
         adopt,
-        dispatch: (send, onReconciledRejection) => send().catch((error: unknown) => {
-          if (!context.recover) throw error;
-          return context.recover(error, async () => {
-            await capture();
-            onReconciledRejection?.();
-          });
-        }),
+        dispatch: async (send) => {
+          try { return await send(); }
+          catch (error) {
+            try { await capture(); }
+            catch { throw new Error('Could not save or reload the workbook. Reload before continuing.'); }
+            throw error;
+          }
+        },
       });
     });
   }

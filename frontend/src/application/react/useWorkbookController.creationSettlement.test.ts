@@ -8,40 +8,6 @@ import { encodeWorkbookBundle, workbookApi } from '@infrastructure/persistence/w
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('keeps a reversed receipt unresolved rather than dropping its server-only sheet', async () => {
-  const first = positionedSheet('first', 'First', { x: 0, y: 0 });
-  const second = sheetDocument({ id: 'second', name: 'Second', position: { x: 1, y: 1 }, zIndex: 2 });
-  const definition = { identity: 'fn', name: 'Fn', parameters: [], body: '=1', bodyBindings: {} };
-  const initial = { ...workbookWithSheets([]), functions: [definition] };
-  const firstReceipt = creationReceipt(first, initial);
-  firstReceipt.workbook.manifest.revision = 1;
-  firstReceipt.workbook.functions = [{ ...definition, bodyBindings: { first: '=1' as never } }];
-  const secondReceipt = creationReceipt(second, firstReceipt.workbook);
-  secondReceipt.workbook.manifest.revision = 2;
-  secondReceipt.workbook.functions = [{ ...definition, bodyBindings: { first: '=1' as never, second: '=2' as never } }];
-  const firstResponse = deferred<typeof firstReceipt>();
-  const secondResponse = deferred<typeof secondReceipt>();
-  const firstCallback = vi.fn(), secondCallback = vi.fn();
-  const api = autosaveClient({ createSheet: vi.fn().mockReturnValueOnce(firstResponse.promise).mockReturnValueOnce(secondResponse.promise) });
-  const { result } = renderHook(() => useWorkbookController({ apiClient: api, initialWorkbook: initial }));
-  act(() => {
-    result.current.commands.createSheet('First', { x: 0, y: 0 }, 1, firstCallback);
-    result.current.commands.createSheet('Second', { x: 1, y: 1 }, 1, secondCallback);
-  });
-  await act(async () => { secondResponse.resolve(secondReceipt); await secondResponse.promise; });
-  await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
-  expect(result.current.creatingFrames.map((frame) => frame.name)).toEqual(['First', 'Second']);
-  expect(result.current.workbook.functions?.[0].bodyBindings).toEqual({});
-  await act(async () => { firstResponse.resolve(firstReceipt); await firstResponse.promise; });
-  await waitFor(() => expect(result.current.creatingFrames.map((frame) => frame.name)).toEqual(['Second']));
-  expect(result.current.workbook.functions?.[0].bodyBindings).toEqual({ first: '=1' });
-  expect(result.current.workbook.manifest.revision).toBe(1);
-  expect(Object.keys(result.current.workbook.documents)).toEqual(['first']);
-  expect(firstCallback).not.toHaveBeenCalled();
-  expect(secondCallback).not.toHaveBeenCalled();
-  expect(result.current.saveStatus).toBe('failed');
-});
-
 it('does not overwrite a saved edit or revision when a conflicting receipt arrives', async () => {
   const old = positionedSheet('old', 'Old', { x: 0, y: 0 });
   const created = sheetDocument({ id: 'new', name: 'New', position: { x: 1, y: 1 }, zIndex: 2 });
@@ -62,7 +28,7 @@ it('does not overwrite a saved edit or revision when a conflicting receipt arriv
   expect(result.current.workbook.documents.old.revision).toBe(3);
   expect(result.current.workbook.documents.old.frame.position).toEqual({ x: 0, y: 0 });
   expect(result.current.workbook.documents.new).toBeUndefined();
-  expect(result.current.creatingFrames.map((frame) => frame.name)).toEqual(['New']);
+  expect(result.current.creatingFrames).toEqual([]);
   expect(api.writeCells).toHaveBeenCalledOnce();
   expect(callback).not.toHaveBeenCalled();
   act(() => { result.current.commands.updateCellContent('old', 'B1', 'after conflict'); });
@@ -72,23 +38,7 @@ it('does not overwrite a saved edit or revision when a conflicting receipt arriv
   expect(cellRawContent(result.current.workbook.documents.old, 'B1')).toBe('after conflict');
 });
 
-it('keeps a malformed HTTP success unresolved through the real creation adapter', async () => {
-  const fetch = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
-  vi.stubGlobal('fetch', fetch);
-  const callback = vi.fn();
-  const api = autosaveClient({ createSheet: workbookApi.createSheet });
-  const { result } = renderHook(() => useWorkbookController({ apiClient: api, initialWorkbook: workbookWithSheets([]) }));
-  act(() => { result.current.commands.createSheet('Unknown', { x: 0, y: 0 }, 1, callback); });
-  await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
-  expect(result.current.creatingFrames.map((frame) => frame.name)).toEqual(['Unknown']);
-  expect(result.current.workbook.documents).toEqual({});
-  act(() => expect(result.current.commands.createSheet('Unknown', { x: 0, y: 0 })).toEqual({ ok: false, reason: 'duplicate' }));
-  expect(fetch).toHaveBeenCalledOnce();
-  expect(fetch).toHaveBeenCalledWith('/api/sheets', expect.objectContaining({ method: 'POST' }));
-  expect(callback).not.toHaveBeenCalled();
-});
-
-it.each(['name', 'position', 'size', 'visualScale', 'zIndex'] as const)('keeps a valid HTTP receipt with a mismatched %s unresolved', async (field) => {
+it.each(['name', 'position', 'size', 'visualScale', 'zIndex'] as const)('rejects a valid HTTP receipt with a mismatched %s without retaining a placeholder', async (field) => {
   const original = positionedSheet('wrong', 'Requested', { x: 4, y: 5 });
   const wrong = field === 'name' ? { ...original, name: 'Other' } : {
     ...original,
@@ -104,8 +54,7 @@ it.each(['name', 'position', 'size', 'visualScale', 'zIndex'] as const)('keeps a
   act(() => { result.current.commands.createSheet('Requested', { x: 4, y: 5 }, 1, callback); });
   await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
   expect(result.current.workbook.documents).toEqual({});
-  expect(result.current.creatingFrames).toMatchObject([{ name: 'Requested', position: { x: 4, y: 5 } }]);
-  act(() => expect(result.current.commands.createSheet('Requested', { x: 4, y: 5 })).toEqual({ ok: false, reason: 'duplicate' }));
+  expect(result.current.creatingFrames).toEqual([]);
   expect(fetch).toHaveBeenCalledOnce();
   expect(callback).not.toHaveBeenCalled();
 });

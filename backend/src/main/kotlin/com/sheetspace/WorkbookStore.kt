@@ -29,15 +29,9 @@ data class SheetZOrderWrite(
 )
 
 interface WorkbookStore {
-    fun updateFunction(transform: (WorkbookState) -> FunctionMutationResult): WorkbookState = updateWorkbook { transform(it).workbook }
-    fun admitFunction(request: PreparedFunctionMutation, transform: (WorkbookState) -> FunctionMutationResult): StoredFunctionMutation
-    fun replayLifecycle(replay: PreparedLifecycleReplay): StoredLifecycleAdmission
     /** Validate calculated-cell changes against the current workbook in the transaction that saves them. */
-    fun admitLifecycle(request: PreparedLifecycleAdmission, transform: (WorkbookState) -> WorkbookState): StoredLifecycleAdmission
-    fun deleteRecord(request: PreparedRecordDeletion, transform: (WorkbookState) -> RecordAdmissionStages): StoredRecordAdmission
-    fun replayDeletion(replay: PreparedDeletionReplay): StoredRecordAdmission
-    fun replayRecord(replay: PreparedRecordReplay): StoredRecordAdmission
-    fun admitRecord(sheetId: SheetId, rowId: RowId, fingerprint: String, transform: (WorkbookState) -> RecordAdmissionStages): StoredRecordAdmission
+    fun mutateLifecycle(transform: (WorkbookState) -> WorkbookState): WorkbookState
+    fun mutateRecord(transform: (WorkbookState) -> RecordAdmissionStages): WorkbookState
     fun loadManifest(): WorkbookManifest
 
     fun loadSheet(sheetId: SheetId): SheetDocument?

@@ -2,7 +2,6 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { workbookWithSheets } from '@test-support/workbookFactories';
 import { autosaveClient } from '@test-support/apiClients';
-import { setCustomFunction } from '@calculation/customFunctions';
 import { App } from './App';
 
 it('opens the workbook function manager from the toolbar and restores focus', async () => {
@@ -19,11 +18,9 @@ it('saves an invalid body through the API and reopens it after reloading', async
   let persisted = workbookWithSheets([]);
   const api = autosaveClient({
     loadWorkbook: async () => structuredClone(persisted),
-    setFunction: async (operationId, _before, declaration, previousName) => {
-      const result = setCustomFunction(persisted, { ...declaration, identity: 'function-identity' }, previousName);
-      if (!result.ok) throw new Error(result.error);
-      persisted = structuredClone(result.workbook);
-      return { operationId, committedIdentity: 'function-identity', alreadyCommitted: false, workbook: structuredClone(persisted) };
+    setFunction: async (_before, declaration, previousName) => {
+      persisted = { ...persisted, functions: [...(persisted.functions ?? []).filter((fn) => fn.name !== previousName), declaration] };
+      return persisted;
     },
   });
   const app = render(<App apiClient={api} />);

@@ -7,7 +7,7 @@ import { bindSheetToModel } from '@application/core/modelLifecycle';
 import type { DataModel, Workbook } from '@workbook/core/model';
 import { useWorkbookController } from './useWorkbookController';
 
-const receipt = (operationId: string, workbook: Workbook) => ({ operationId, transitionId: 'dd36b1da-89af-4d7d-b81e-17a9c426f6e4', alreadyCommitted: false, workbook });
+const receipt = (_before: unknown, workbook: Workbook) => ({ workbook });
 
 function fixture() {
   const a = sheetDocument({ id: 'a', name: 'A', rowCount: 2, columnCount: 1, cells: { A1: '1', A2: '2' } });
@@ -18,7 +18,7 @@ function fixture() {
 it('blocks sorted writes while an unrelated sheet has an unsettled creation', () => {
   const { a, workbook } = fixture();
   const axis = deferred<Workbook>();
-  const api = autosaveClient({ admitModelLifecycle: vi.fn(async (id: string) => receipt(id, await axis.promise)) });
+  const api = autosaveClient({ admitModelLifecycle: vi.fn(async (id: Workbook) => receipt(id, await axis.promise)) });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
   act(() => result.current.commands.appendRow('b'));
   const before = result.current.commands.currentWorkbook();

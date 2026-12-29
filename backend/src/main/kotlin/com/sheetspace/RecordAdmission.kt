@@ -1,6 +1,5 @@
 package com.sheetspace
 
-import java.security.MessageDigest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -13,8 +12,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class RecordRowOrder(val sheetId: String, val order: List<String>)
 
-data class RecordAdmissionResult(val rowId: RowId, val alreadyCommitted: Boolean, val workbook: WorkbookState)
-data class StoredRecordAdmission(val workbook: WorkbookState, val alreadyCommitted: Boolean)
+data class RecordAdmissionResult(val rowId: RowId, val workbook: WorkbookState)
 data class RecordAdmissionStages(val appended: WorkbookState, val ordered: WorkbookState)
 
 internal fun recordIdentity(value: String): String {
@@ -28,7 +26,6 @@ internal data class PreparedRecordAdmission(
     val before: WorkbookState,
     val values: Map<String, String>,
     val orders: List<RecordRowOrder>,
-    val fingerprint: String,
 )
 
 internal fun prepareRecordAdmission(revision: Long, values: Map<String, String>, before: WorkbookBundleResponse, orders: List<RecordRowOrder>): PreparedRecordAdmission {
@@ -37,13 +34,7 @@ internal fun prepareRecordAdmission(revision: Long, values: Map<String, String>,
     val normalizedOrders = orders.map { order -> RecordRowOrder(recordIdentity(order.sheetId), order.order.map(::recordIdentity)) }
     if (normalizedOrders.map { it.sheetId }.distinct().size != orders.size) throw invalidRecord()
     val normalizedBefore = normalizeRecordGuard(before)
-    val payload = JsonObject(mapOf(
-        "revision" to JsonPrimitive(revision),
-        "values" to Json.encodeToJsonElement(normalizedValues),
-        "before" to Json.encodeToJsonElement(WorkbookReadTransportAdapter.bundle(normalizedBefore)),
-        "orders" to Json.encodeToJsonElement(normalizedOrders.sortedBy { it.sheetId }),
-    ))
-    return PreparedRecordAdmission(normalizedBefore, normalizedValues, normalizedOrders, recordFingerprint(payload))
+    return PreparedRecordAdmission(normalizedBefore, normalizedValues, normalizedOrders)
 }
 
 internal fun normalizeRecordGuard(before: WorkbookBundleResponse): WorkbookState = try {
@@ -53,9 +44,6 @@ internal fun normalizeRecordGuard(before: WorkbookBundleResponse): WorkbookState
 } catch (_: WorkbookApplicationException) {
     throw invalidRecord()
 }
-
-internal fun recordFingerprint(payload: JsonElement): String = MessageDigest.getInstance("SHA-256")
-    .digest(canonicalRecordJson(payload).toString().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
 private val identityFields = setOf("id", "rowId", "columnId", "sheetId", "modelId", "rows", "columns", "sheetIds", "modelColumnBindings")
 private val identityMaps = setOf("modelColumnBindings", "columnNames", "rowHeights", "columnWidths", "modelFormulaBindings", "rows", "columns")
@@ -75,15 +63,6 @@ private fun normalizeGuard(element: JsonElement, field: String = ""): JsonElemen
     }
     is JsonArray -> JsonArray(element.map { normalizeGuard(it, if (it is JsonPrimitive) field else "") })
     is JsonPrimitive -> if (element.isString && field in identityFields) JsonPrimitive(recordIdentity(element.content)) else element
-}
-
-private fun canonicalRecordJson(element: JsonElement, field: String = ""): JsonElement = when (element) {
-    is JsonObject -> JsonObject(element.toSortedMap().mapValues { (key, value) -> canonicalRecordJson(value, key) })
-    is JsonArray -> {
-        val values = element.map { canonicalRecordJson(it) }
-        JsonArray(if (field in setOf("documents", "dataModels", "cells")) values.sortedBy { it.toString() } else values)
-    }
-    else -> element
 }
 
 internal fun guardRecordWorkbook(current: WorkbookState, before: WorkbookState) {

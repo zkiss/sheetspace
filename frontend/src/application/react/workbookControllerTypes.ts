@@ -54,7 +54,6 @@ export type WorkbookCommands = {
   moveCells: (sheetId: string, destination: CellKey, source: import('@application/core/clipboardPayload').ClipboardSourceSnapshot) => MoveCellsResult;
   renameSheet: (sheetId: string, name: string) => RenameSheetResult;
   retryFailedSaves: () => void;
-  confirmRecordDeletion: () => void;
   undo: () => void;
   redo: () => void;
   resizeSheetFrame: (sheetId: string, position: WorkspacePosition, frameSize: SheetFrameSize) => WorkbookOperationResult;
@@ -116,8 +115,8 @@ export type WorkbookController = {
   contentHistoryFeedback: ContentHistoryFeedback | undefined;
   extractionReplayFailure: ExtractionReplayFailure | undefined;
   orderReplayFailure: 'pending-model-transition' | 'pending-axis-creation' | 'order-conflict' | undefined;
-  recordReplay: Readonly<{ pending: boolean; unresolved: boolean; error?: string }>;
-  recordDeletion: Readonly<{ pending: boolean; unresolved: boolean; error?: string }>;
+  recordReplay: Readonly<{ pending: boolean; error?: string }>;
+  recordDeletion: Readonly<{ pending: boolean; error?: string }>;
   mutationFailure: 'pending-model-transition' | 'pending-axis-creation' | 'pending-sheet-creation' | 'blocked-persistence-prerequisite' | 'sorting-history-too-large' | 'stale-history' | 'history-save-failed' | undefined;
   formulaResults: FormulaEvaluationSnapshot;
   retryStartupLoad: () => void;

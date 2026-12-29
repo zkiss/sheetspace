@@ -13,7 +13,7 @@ it.each([
   ['pending-model-transition', 'pending workbook change'],
   ['pending-axis-creation', 'row or column creation'],
   ['pending-sheet-creation', 'sheet creation'],
-  ['blocked-persistence-prerequisite', 'earlier failed saves'],
+  ['blocked-persistence-prerequisite', 'Reload the workbook'],
   ['sorting-history-too-large', 'too large to undo'],
 ] as const)('presents actionable feedback for %s', (reason, message) => {
   feedback.reason = reason;

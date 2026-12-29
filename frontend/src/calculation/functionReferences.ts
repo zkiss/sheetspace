@@ -3,7 +3,7 @@ import { collectFormulaReferences } from '@workbook/formula/syntax';
 import { analyzeFunctionBody } from '@workbook/formula/functionBodyAnalysis';
 import type { Workbook } from '@workbook/core/model';
 
-export function functionReferences(expression: FormulaExpression, workbook: Workbook | undefined, sheetId: string): FormulaReference[] {
+export function functionReferences(expression: FormulaExpression, workbook: Workbook | undefined): FormulaReference[] {
   const references = collectFormulaReferences(expression);
   const visited = new Set<string>();
   const visit = (node: FormulaExpression) => {
@@ -16,7 +16,7 @@ export function functionReferences(expression: FormulaExpression, workbook: Work
       const definition = workbook?.functions?.find((item) => item.name.toUpperCase() === name);
       if (!definition || !workbook || visited.has(name)) return;
       visited.add(name);
-      const body = analyzeFunctionBody(definition, workbook, sheetId).bound?.result;
+      const body = analyzeFunctionBody(definition, workbook).bound?.result;
       if (body?.kind === 'formula') {
         references.push(...collectFormulaReferences(body.expression));
         visit(body.expression);

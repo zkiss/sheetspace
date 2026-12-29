@@ -14,7 +14,7 @@ import type { ExtractionRequest } from '@application/core/extractionPreparation'
 import type { DataModel, SheetDocument, Workbook } from '@workbook/core/model';
 import { useWorkbookController } from './useWorkbookController';
 
-const receipt = (operationId: string, workbook: Workbook) => ({ operationId, transitionId: 'dd36b1da-89af-4d7d-b81e-17a9c426f6e4', alreadyCommitted: false, workbook });
+const receipt = (_before: unknown, workbook: Workbook) => ({ workbook });
 
 function fixture() {
   const sheet = sheetDocument({ id: 's', name: 'Source', rowCount: 1, columnCount: 1 });
@@ -106,7 +106,7 @@ describe('extraction admission', () => {
     const { sheet, request } = fixture();
     const other = sheetDocument({ id: 'other', name: 'Other', rowCount: 2, columnCount: 1, cells: { A1: '2', A2: '1' } });
     const sorted = { ...other, sorting: [{ columnId: other.content.columns[0]!, direction: 'ascending' as const }] };
-    const api = autosaveClient({ admitModelLifecycle: vi.fn().mockRejectedValue(new WorkbookApiError('conflict', 409, 'model-lifecycle-conflict')) });
+    const api = autosaveClient({ admitModelLifecycle: vi.fn().mockRejectedValue(new WorkbookApiError('conflict', 409, 'model-lifecycle-conflict')), loadWorkbook: async () => { throw new Error('reload unavailable'); } });
     const publication = vi.fn();
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet, sorted]), apiClient: api }));
     let submission!: ReturnType<typeof result.current.commands.extractSelection>;
@@ -193,7 +193,7 @@ describe('extraction admission', () => {
   it('rejects a second extraction while a lifecycle submission is pending', async () => {
     const { sheet, request } = fixture();
     const save = deferred<Workbook>();
-    const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (operationId: string) => receipt(operationId, await save.promise)) });
+    const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (operationId: Workbook) => receipt(operationId, await save.promise)) });
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]), apiClient: api }));
     let first!: ReturnType<typeof result.current.commands.extractSelection>;
     let second!: ReturnType<typeof result.current.commands.extractSelection>;
@@ -213,7 +213,7 @@ describe('extraction admission', () => {
 describe('extraction protected rejection', () => {
   it('releases history after a definite server rejection of extraction', async () => {
     const { sheet, request } = fixture();
-    const api = autosaveClient({ admitModelLifecycle: vi.fn().mockRejectedValue(new WorkbookApiError('conflict', 409, 'model-lifecycle-conflict')) });
+    const api = autosaveClient({ admitModelLifecycle: vi.fn().mockRejectedValue(new WorkbookApiError('conflict', 409, 'model-lifecycle-conflict')), loadWorkbook: async () => { throw new Error('reload unavailable'); } });
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]), apiClient: api }));
     act(() => result.current.commands.updateCellContent('s', 'A1', '1'));
     await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
@@ -225,24 +225,6 @@ describe('extraction protected rejection', () => {
     expect(result.current.canRetryFailedSaves).toBe(false);
     act(() => result.current.commands.undo());
     expect(cellRawContent(result.current.workbook.documents.s!, 'A1')).toBeUndefined();
-  });
-
-  it.each([408, 500])('retains an ambiguous HTTP %s failure for exact retry', async (status) => {
-    const { sheet, request } = fixture();
-    const save = vi.fn().mockRejectedValueOnce(new WorkbookApiError('server error', status))
-      .mockImplementation(async (operationId: string, _before: Workbook, after: Workbook) => receipt(operationId, after));
-    const api = autosaveClient({ admitModelLifecycle: save });
-    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]), apiClient: api }));
-    let attempt!: ReturnType<typeof result.current.commands.extractSelection>;
-    act(() => { attempt = result.current.commands.extractSelection(request); });
-    await act(async () => expect(await attempt.completion).toEqual({ ok: false, reason: 'persistence-failed' }));
-    expect(result.current.canRetryFailedSaves).toBe(true);
-    expect(result.current.canUndo).toBe(false);
-    act(() => result.current.commands.retryFailedSaves());
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(result.current.canUndo).toBe(true));
-    expect(save.mock.calls[1]).toEqual(save.mock.calls[0]);
-    expect(result.current.workbook.documents[request.targetSheetId]).toBeDefined();
   });
 
   it('rejects extraction that would rewrite a sheet with an unfinished entry draft', async () => {
@@ -274,7 +256,7 @@ describe('extraction protected rejection', () => {
     const source = sheetDocument({ id: 'source', name: 'Source', rowCount: 1, columnCount: 1, cells: { A1: '3' } });
     const workbook = boundWorkbook('=@A[1]*2', [bound, source]);
     const request = requestFor(workbook, 'source', 'A1');
-    const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (operationId: string, _before: Workbook, after: Workbook) => receipt(operationId, after)) });
+    const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (_before: Workbook, after: Workbook) => receipt(_before, after)) });
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
     act(() => result.current.commands.updateCellContent('bound', 'A1', '=@Source!A[1]'));
     await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
@@ -348,7 +330,7 @@ describe('extraction protected rejection', () => {
     const api = autosaveClient({
       loadWorkbook: vi.fn().mockImplementation(async () => result.current.workbook),
       admitRecord: vi.fn().mockImplementation((_sheetId: string, request: { rowId: string }) => { admitRowId = request.rowId; return admission.promise; }),
-      admitModelLifecycle: vi.fn().mockImplementation(async (operationId: string, _before: Workbook, after: Workbook) => receipt(operationId, after)),
+      admitModelLifecycle: vi.fn().mockImplementation(async (_before: Workbook, after: Workbook) => receipt(_before, after)),
     });
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
     act(() => result.current.commands.updateCellContent('source', 'A1', '8'));
@@ -398,7 +380,7 @@ describe('extraction protected rejection', () => {
     const api = autosaveClient({
       loadWorkbook: vi.fn().mockResolvedValue(workbook),
       admitRecord: vi.fn().mockImplementation((_sheetId: string, request: { rowId: string }) => { admitRowId = request.rowId; return admission.promise; }),
-      admitModelLifecycle: vi.fn().mockImplementation(async (operationId: string, _before: Workbook, after: Workbook) => receipt(operationId, after)),
+      admitModelLifecycle: vi.fn().mockImplementation(async (_before: Workbook, after: Workbook) => receipt(_before, after)),
     });
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
 

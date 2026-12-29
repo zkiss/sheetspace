@@ -1,3 +1,4 @@
+import { prepareFunctionBody } from '@workbook/formula/formulaPreparation';
 import { describe, expect, it } from 'vitest';
 import { calculationProjection } from '@workbook/read/calculationProjection';
 import { evaluateFormulaCells } from './formulaEvaluator';
@@ -74,7 +75,7 @@ describe('error handling and inspection', () => {
 
   it('detects cycles through an unvisited workbook-function body', () => {
     const sheet = sheetDocument({ id: 's', name: 'Sheet', cells: { A1: '=IFERROR(1,loop())', B1: '=ISERROR(@A[1])' } });
-    const workbook = { ...workbookWithSheets([sheet]), functions: [{ name: 'loop', body: '=@A[1]', parameters: [] }] };
+    const workbook = { ...workbookWithSheets([sheet]), functions: [{ name: 'loop', body: prepareFunctionBody('=@Sheet!A[1]', workbookWithSheets([sheet]), []), parameters: [] }] };
     const result = new FormulaCalculation().update(calculationProjection(workbook), { kind: 'structure' }).s;
     for (const key of ['A1', 'B1']) expect(result[key]).toMatchObject({ kind: 'error', error: '#CYCLE!' });
   });

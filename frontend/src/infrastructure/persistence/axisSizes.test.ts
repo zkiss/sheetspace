@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { decodeSheetDocument, workbookApi, WorkbookApiError, type SheetDocumentResponse } from './workbookApi';
+import { decodeSheetDocument, workbookApi, type SheetDocumentResponse } from './workbookApi';
 import { WorkbookOutbox } from './workbookOutbox';
 import { WorkbookPersistenceTransport } from './workbookPersistenceTransport';
 import { WorkbookPersistenceCoordinator } from './workbookPersistenceCoordinator';
@@ -93,31 +93,6 @@ describe('presentation persistence', () => {
     pending.resolve({ sheetId: document.id, revision: 2 });
     await Promise.all([presentation, structure]);
     expect(append).toHaveBeenCalledTimes(1);
-  });
-
-  it('retries a conflict with a reloaded revision and preserves exact intent', async () => {
-    const save = vi.fn().mockRejectedValueOnce(new WorkbookApiError('conflict', 409, 'sheet-revision-conflict')).mockResolvedValue({ sheetId: document.id, revision: 9 });
-    const transport = new WorkbookPersistenceTransport({ writeAxisSizes: save, loadSheet: vi.fn().mockResolvedValue(sheetDocument({ id: document.id, name: 'Sizes', revision: 8 })) });
-    transport.recordRevision(document.id, 3);
-    expect(await transport.execute({ intent, affectedSheetIds: [document.id] })).toEqual({ kind: 'saved', revisions: [{ sheetId: document.id, revision: 9 }] });
-    expect(save).toHaveBeenNthCalledWith(1, document.id, writes, { revision: 3 });
-    expect(save).toHaveBeenNthCalledWith(2, document.id, writes, { revision: 8 });
-  });
-
-  it('retries failures without losing following targets and handles missing sheets', async () => {
-    const outbox = new WorkbookOutbox();
-    outbox.enqueue('one', intent);
-    outbox.enqueue('two', { ...intent, writes: [{ axis: 'column', axisId: column, size: 140 }] });
-    const save = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ sheetId: document.id, revision: 1 });
-    const transport = new WorkbookPersistenceTransport({ writeAxisSizes: save });
-    expect((await outbox.executeNext(transport))?.status).toBe('failed');
-    expect(await outbox.executeNext(transport)).toBeUndefined();
-    outbox.retry('one');
-    await outbox.executeNext(transport);
-    await outbox.executeNext(transport);
-    expect(save).toHaveBeenCalledTimes(3);
-    const missing = new WorkbookPersistenceTransport({ writeAxisSizes: vi.fn().mockRejectedValue(new WorkbookApiError('missing', 404, 'sheet-not-found')) });
-    expect(await missing.execute({ intent, affectedSheetIds: [document.id] })).toEqual({ kind: 'missing-sheet', sheetIds: [document.id] });
   });
 });
 

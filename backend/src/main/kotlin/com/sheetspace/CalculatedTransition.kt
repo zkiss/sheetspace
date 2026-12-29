@@ -2,6 +2,9 @@ package com.sheetspace
 
 /** Persisted instances, not current positions, authorize surviving calculated cells. */
 internal fun calculatedTransitionIsValid(current: WorkbookState, updated: WorkbookState): Boolean =
+    calculatedTransitionIsValid(current, updated, false)
+
+private fun calculatedTransitionIsValid(current: WorkbookState, updated: WorkbookState, allowNewCanonicalInstances: Boolean): Boolean =
     calculatedTemplatesAreValid(updated) && calculatedOwnershipIsPreserved(current, updated) && updated.documents.values.all { sheet ->
         val model = sheet.modelId?.let(updated.dataModels::get) ?: return@all true
         val calculated = model.columns.filterIsInstance<CalculatedModelColumn>()
@@ -12,18 +15,25 @@ internal fun calculatedTransitionIsValid(current: WorkbookState, updated: Workbo
             val template = sheet.modelFormulaBindings.orEmpty().getValue(property.id)
             val previous = continuingCalculatedSheet(current, updated, sheet, property, column, template)
             val oldProperty = current.dataModels[sheet.modelId]?.columns?.find { it.id == property.id } as? CalculatedModelColumn
-            if (previous != null && oldProperty?.formula == property.formula && previous.modelFormulaBindings.orEmpty()[property.id] != template) return@propertyCheck false
-            sheet.tabularContent.rows.withIndex().all { (rowIndex, row) ->
+            if (!preservesTemplate(previous, oldProperty, property, template)) return@propertyCheck false
+            sheet.tabularContent.rows.withIndex().all rowCheck@ { (rowIndex, row) ->
                 val coordinate = CellCoordinate(row, column)
+                val actual = sheet.tabularContent.cellContents[coordinate]
+                if (allowNewCanonicalInstances && (previous == null || row !in previousRows)) {
+                    return@rowCheck actual != null && compatibleCalculatedInstance(template, property.formula, actual)
+                }
                 val expected = if (previous != null && row in previousRows) {
                     previous.tabularContent.cellContents[coordinate]
                 } else {
                     derivedFormulaRaw(template, updated, rowIndex, property.formula, sheet.id.value)
                 }
-                expected != null && sheet.tabularContent.cellContents[coordinate] == expected
+                expected != null && actual == expected
             }
         }
     }
+
+private fun preservesTemplate(previous: SheetDocument?, oldProperty: CalculatedModelColumn?, property: CalculatedModelColumn, template: BoundModelFormula): Boolean =
+    previous == null || oldProperty?.formula != property.formula || previous.modelFormulaBindings.orEmpty()[property.id] == template
 
 internal fun calculatedTemplatesAreValid(workbook: WorkbookState): Boolean =
     workbook.documents.values.all { sheet ->
@@ -34,9 +44,32 @@ internal fun calculatedTemplatesAreValid(workbook: WorkbookState): Boolean =
             calculated.all { boundModelTemplateIsValid(templates.getValue(it.id), it.formula) }
     }
 
-internal fun rejectCalculatedOverrides(current: WorkbookState, updated: WorkbookState) {
-    if (!calculatedTransitionIsValid(current, updated)) {
+internal fun rejectCalculatedOverrides(current: WorkbookState, updated: WorkbookState) =
+    rejectCalculatedOverrides(current, updated, false)
+
+internal fun rejectCalculatedOverrides(current: WorkbookState, updated: WorkbookState, allowNewCanonicalInstances: Boolean) {
+    if (!calculatedTransitionIsValid(current, updated, allowNewCanonicalInstances)) {
         throw WorkbookApplicationException(WorkbookApplicationError.CALCULATED_CELL_WRITE)
+    }
+}
+
+/**
+ * A client restoring a row supplies its canonical formula instances. The server has no
+ * historical axis order to prove a relative row binding, but it can protect the expression,
+ * column/property identity and qualifier, while allowing deleted row references to stay broken.
+ */
+private fun compatibleCalculatedInstance(template: BoundModelFormula, declaration: String, raw: String): Boolean {
+    return try {
+        val expected = modelFormulaAssociations(template.content, declaration) ?: return false
+        val actual = modelFormulaAssociations(raw, declaration) ?: return false
+        expected.zip(actual).all { (source, instance) ->
+            val bound = source.stored
+            val stored = instance.stored
+            stored == null || (bound != null && stored.qualifier == bound.qualifier &&
+                stored.endpoints.zip(bound.endpoints).all { (a, b) -> a.column == b.column && a.property == b.property })
+        }
+    } catch (_: IllegalArgumentException) {
+        false
     }
 }
 

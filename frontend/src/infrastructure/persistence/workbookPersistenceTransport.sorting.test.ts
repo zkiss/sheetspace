@@ -29,15 +29,6 @@ it('reports a remotely deleted sorted sheet rather than attempting to recreate i
   expect(writeSorting).not.toHaveBeenCalled();
 });
 
-it('acknowledges already-applied sorting without sending another write', async () => {
-  const { sheet, entry, transport, writeSorting, loadSheet, applied } = setup();
-  transport.recordRevision(sheet.id, 6);
-  loadSheet.mockResolvedValue(applied);
-  await expect(transport.execute(entry)).resolves.toEqual({ kind: 'saved', revisions: [{ sheetId: sheet.id, revision: 8 }] });
-  expect(writeSorting).not.toHaveBeenCalled();
-  expect(transport.revision(sheet.id)).toBe(8);
-});
-
 it('does not mistake a matching row order with different criteria for an applied sort', async () => {
   const { sheet, entry, transport, writeSorting, loadSheet, applied } = setup();
   transport.recordRevision(sheet.id, 6);
@@ -46,19 +37,11 @@ it('does not mistake a matching row order with different criteria for an applied
   expect(writeSorting).not.toHaveBeenCalled();
 });
 
-it.each([
-  ['domain refusal', new WorkbookApiError('forbidden', 403, 'forbidden'), 1, 1],
-  ['ambiguous disconnect', new TypeError('network disconnected'), 1, 2],
-  ['repeated conflict', new WorkbookApiError('conflict', 409, 'sheet-revision-conflict'), 2, 3],
-] as const)('does not write sorting again beyond its recovery budget on %s', async (_failure, error, writes, reads) => {
+it.each([new TypeError('offline'), new WorkbookApiError('conflict', 409, 'sheet-revision-conflict')])('fails a disputed sorting write without replaying it: %s', async (failure) => {
   const { sheet, entry, transport, writeSorting, loadSheet } = setup();
-  transport.recordRevision(sheet.id, 6);
-  loadSheet.mockImplementation(async () => ({ ...sheet, revision: 6 + loadSheet.mock.calls.length }));
-  writeSorting.mockRejectedValue(error);
-  await expect(transport.execute(entry)).rejects.toBe(error);
-  expect(loadSheet).toHaveBeenCalledTimes(reads);
-  expect(writeSorting).toHaveBeenCalledTimes(writes);
-  for (let i = 1; i <= writes; i += 1) {
-    expect(writeSorting).toHaveBeenNthCalledWith(i, sheet.id, entry.intent.after.sorting, entry.intent.after.rows, 6 + i);
-  }
+  transport.recordRevision(sheet.id, sheet.revision);
+  writeSorting.mockRejectedValue(failure);
+  await expect(transport.execute(entry)).rejects.toBe(failure);
+  expect(writeSorting).toHaveBeenCalledOnce();
+  expect(loadSheet).toHaveBeenCalledOnce();
 });

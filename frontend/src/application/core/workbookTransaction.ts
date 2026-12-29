@@ -8,13 +8,12 @@ export type WorkbookSnapshotContext = {
 
 export type WorkbookTransactionContext = WorkbookSnapshotContext & {
   waitForPredecessors?: () => Promise<void>;
-  recover?: (error: unknown, refresh: () => Promise<void>) => Promise<never>;
 };
 
 export type WorkbookTransaction = {
   capture: () => Promise<Workbook>;
   adopt: (workbook: Workbook) => void;
-  dispatch<T>(request: () => Promise<T>, onReconciledRejection?: () => void): Promise<T>;
+  dispatch<T>(request: () => Promise<T>): Promise<T>;
 };
 
 export type WorkbookTransactionCoordinator = {

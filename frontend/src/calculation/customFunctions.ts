@@ -1,7 +1,8 @@
 import { builtInFormulaFunctions } from './formulaBuiltins';
 import type { CustomFunction, Workbook } from '@workbook/core/model';
-import { prepareFunctionBody, prepareFunctionBodyEdit, planFunctionBodyEdit } from '@workbook/formula/formulaPreparation';
-import type { StoredFormulaContent } from '@workbook/core/storedFormulaContent';
+import { prepareFunctionBody, prepareFunctionBodyEdit } from '@workbook/formula/formulaPreparation';
+import { projectStoredFormula } from '@workbook/formula/storedFormulaProjection';
+import { storedFunctionBody } from '@workbook/formula/functionBodyAnalysis';
 
 export type CustomFunctionDeclarationError =
   | 'invalid-name'
@@ -14,15 +15,11 @@ export type CustomFunctionDeclarationError =
 const identifier = /^[A-Za-z][A-Za-z0-9_]*$/;
 const parameterTypes = new Set(['int', 'float', 'string', 'boolean']);
 
-export function reconcileFunctionBodyBinding(
-  workbook: Workbook, sheetId: string, previous: CustomFunction, binding: StoredFormulaContent | undefined, next: CustomFunction, excludedQualifiedSheetId?: string,
-): StoredFormulaContent | undefined {
-  if (!next.body.startsWith('=')) return undefined;
-  const parameters = next.parameters.map((parameter) => parameter.name);
-  const previousParameters = previous.parameters.map((parameter) => parameter.name);
-  if (!binding || JSON.stringify(parameters) !== JSON.stringify(previousParameters)) return prepareFunctionBody(next.body, workbook, sheetId, parameters, excludedQualifiedSheetId);
-  if (next.body === previous.body) return binding;
-  return prepareFunctionBodyEdit(next.body, previous.body, binding, workbook, sheetId, parameters, previousParameters, excludedQualifiedSheetId);
+export function displayFunctionBody(definition: CustomFunction, workbook?: Workbook): string {
+  const content = storedFunctionBody(definition.body);
+  return workbook && content
+    ? projectStoredFormula(content, workbook, '', definition.parameters.map((parameter) => parameter.name)).text
+    : definition.body;
 }
 
 /** Validates the declaration independently of its editable formula body. */
@@ -56,41 +53,15 @@ export function setCustomFunction(
   if (error) return { ok: false, error };
   const previous = functions.find((item) => item.name.toUpperCase() === previousName?.toUpperCase());
   const parameters = definition.parameters.map((parameter) => parameter.name);
-  const sameBody = previous?.body === definition.body && JSON.stringify(previous.parameters.map((parameter) => parameter.name)) === JSON.stringify(parameters);
-  const plan = previous && !sameBody && definition.body.startsWith('=') ? planFunctionBodyEdit(definition.body, previous.body, parameters, previous.parameters.map((parameter) => parameter.name)) : undefined;
-  const bodyBindings = Object.fromEntries((definition.body.startsWith('=') ? Object.keys(workbook.documents) : []).map((sheetId) => [sheetId,
-    sameBody && previous.bodyBindings?.[sheetId] || (previous?.bodyBindings?.[sheetId]
-      ? prepareFunctionBodyEdit(definition.body, previous.body, previous.bodyBindings[sheetId], workbook, sheetId, parameters, previous.parameters.map((parameter) => parameter.name), undefined, plan)
-      : prepareFunctionBody(definition.body, workbook, sheetId, parameters)),
-  ]));
+  const previousParameters = previous?.parameters.map((parameter) => parameter.name) ?? [];
+  const priorBody = previous && storedFunctionBody(previous.body);
+  const body = !definition.body.startsWith('=') ? definition.body
+    : priorBody ? prepareFunctionBodyEdit(definition.body, priorBody, workbook, parameters, previousParameters)
+      : prepareFunctionBody(definition.body, workbook, parameters);
   const retained = functions.filter((item) => item.name.toUpperCase() !== previousName?.toUpperCase());
-  return { ok: true, workbook: { ...workbook, functions: [...retained, { ...definition, bodyBindings }] } };
+  return { ok: true, workbook: { ...workbook, functions: [...retained, { name: definition.name, parameters: definition.parameters, body }] } };
 }
 
 export function deleteCustomFunction(workbook: Workbook, name: string): Workbook {
   return { ...workbook, functions: (workbook.functions ?? []).filter((item) => item.name.toUpperCase() !== name.toUpperCase()) };
-}
-
-export function bindCustomFunctionsForSheet(workbook: Workbook, sheetId: string): Workbook {
-  if (!workbook.documents[sheetId] || !workbook.functions?.length) return workbook;
-  return {
-    ...workbook,
-    functions: workbook.functions.map((definition) => !definition.body.startsWith('=') || definition.bodyBindings?.[sheetId] !== undefined ? definition : ({
-      ...definition,
-      bodyBindings: {
-        ...definition.bodyBindings,
-        [sheetId]: prepareFunctionBody(definition.body, workbook, sheetId, definition.parameters.map((parameter) => parameter.name)),
-      },
-    })),
-  };
-}
-
-export function removeCustomFunctionSheetBindings(workbook: Workbook, sheetIds: readonly string[]): Workbook {
-  if (!workbook.functions?.length) return workbook;
-  return { ...workbook, functions: workbook.functions.map((definition) => {
-    if (!definition.bodyBindings) return definition;
-    const bodyBindings = { ...definition.bodyBindings };
-    for (const sheetId of sheetIds) delete bodyBindings[sheetId];
-    return { ...definition, bodyBindings };
-  }) };
 }

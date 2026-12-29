@@ -1,4 +1,3 @@
-import { bindCustomFunctionsForSheet, removeCustomFunctionSheetBindings } from '@calculation/customFunctions';
 import { applyAxisSizeWrites } from '@workbook/core/axisSizePolicy';
 import { cellIdentityKey } from '@workbook/core/cellIdentity';
 import type { AxisSizeWrite } from '@workbook/core/model';
@@ -10,17 +9,7 @@ import { instantiateModelFormula } from '@workbook/formula/modelTemplate';
 import { findSheetById, sheetsInOrder } from '@workbook/read/queries';
 import { type SheetDocument, type SheetFrameSize, type Workbook, type WorkspacePosition } from '@workbook/core/model';
 import type { WorkbookApi } from '@infrastructure/persistence/workbookApi';
-import { replayDelta, semantic } from '@application/core/extractionHistory';
 import { sheetDocument, workbookWithSheets } from './workbookFactories';
-
-function reconcileMockLifecycleFunctions(current: Workbook, target: Workbook): Workbook {
-  if (!target.functions?.length) return target;
-  const removed = current.manifest.sheetIds.filter((id) => !target.documents[id]);
-  const functions = (removeCustomFunctionSheetBindings(target, removed).functions ?? []).map((fn) => ({
-    ...fn, identity: fn.identity ?? crypto.randomUUID(),
-  }));
-  return target.manifest.sheetIds.reduce<Workbook>(bindCustomFunctionsForSheet, { ...target, functions });
-}
 
 export function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -53,7 +42,7 @@ export function autosaveClient(overrides: Partial<WorkbookApi> = {}) {
     appendColumn: vi.fn().mockImplementation(async (sheetId: string) => ({ sheetId, revision: 0, columnCount: 0, columnId: 'column-appended' })),
     writeSorting: vi.fn(),
     writeAxisOrder: vi.fn(),
-    saveModelLifecycle: vi.fn(),
+    admitModelLifecycle: vi.fn(),
     ...overrides,
   } satisfies Partial<WorkbookApi>;
 }
@@ -61,10 +50,6 @@ export function autosaveClient(overrides: Partial<WorkbookApi> = {}) {
 export function persistedWorkbookClient(initialWorkbook: Workbook = workbookWithSheets([])) {
   let persistedWorkbook = initialWorkbook;
   let nextSheetId = sheetsInOrder(initialWorkbook).length + 1;
-  let nextTransitionId = 1;
-  const receipts = new Map<string, string>();
-  const transitions = new Map<string, { before: Workbook; after: Workbook }>();
-
   const updateSheet = (sheetId: string, update: (sheet: SheetDocument) => SheetDocument) => {
     const sheet = findSheetById(persistedWorkbook, sheetId);
     if (!sheet) throw new Error('sheet-not-found');
@@ -78,10 +63,6 @@ export function persistedWorkbookClient(initialWorkbook: Workbook = workbookWith
   return {
     writeSorting: vi.fn(),
     writeAxisOrder: vi.fn(),
-    saveModelLifecycle: vi.fn().mockImplementation(async (_before: Workbook, after: Workbook) => {
-      persistedWorkbook = structuredClone(after);
-      return persistedWorkbook;
-    }),
     writeAxisSizes: vi.fn().mockImplementation(async (sheetId: string, writes: readonly AxisSizeWrite[]) =>
       revisionResponse(updateSheet(sheetId, (sheet) => ({ ...sheet, presentation: applyAxisSizeWrites(sheet.presentation, writes) })), sheetId)),
     writeNumberFormats: vi.fn().mockImplementation(async (sheetId: string, writes: readonly FormatWrite[]) =>
@@ -112,6 +93,7 @@ export function persistedWorkbookClient(initialWorkbook: Workbook = workbookWith
       const { [sheetId]: deletedDocument, ...documents } = persistedWorkbook.documents;
       void deletedDocument;
       persistedWorkbook = {
+        ...persistedWorkbook,
         manifest: {
           ...persistedWorkbook.manifest,
           sheetIds: persistedWorkbook.manifest.sheetIds.filter((id) => id !== sheetId),
@@ -165,9 +147,7 @@ export function persistedWorkbookClient(initialWorkbook: Workbook = workbookWith
       }
       return { sheets: expectedRevisions.map(({ sheetId }) => revisionResponse(persistedWorkbook, sheetId)) };
     }),
-    replayRecord: vi.fn().mockRejectedValue(new Error('Record replay is not implemented by this test client.')),
     deleteRecord: vi.fn().mockRejectedValue(new Error('Record deletion is not implemented by this test client.')),
-    replayRecordDeletion: vi.fn().mockRejectedValue(new Error('Record deletion replay is not implemented by this test client.')),
     admitRecord: vi.fn().mockImplementation(async (sheetId: string, request: Parameters<WorkbookApi['admitRecord']>[1]) => {
       const { rowId, values } = request;
       updateSheet(sheetId, (sheet) => {
@@ -182,7 +162,7 @@ export function persistedWorkbookClient(initialWorkbook: Workbook = workbookWith
       for (const { sheetId: id, order } of request.rowOrders) {
         updateSheet(id, (sheet) => ({ ...sheet, content: { ...sheet.content, rows: [...order] } }));
       }
-      return { rowId, alreadyCommitted: false, workbook: persistedWorkbook };
+      return { rowId, workbook: persistedWorkbook };
     }),
     appendRow: vi.fn().mockImplementation(async (sheetId: string) => {
       const current = findSheetById(persistedWorkbook, sheetId)!;
@@ -206,31 +186,19 @@ export function persistedWorkbookClient(initialWorkbook: Workbook = workbookWith
         columnId,
       };
     }),
-    admitModelLifecycle: vi.fn().mockImplementation(async (operationId: string, before: Workbook, after: Workbook) => {
-      const existing = receipts.get(operationId);
-      if (existing) return { operationId, transitionId: existing, alreadyCommitted: true, workbook: structuredClone(persistedWorkbook) };
-      const transitionId = deterministicSheetId(nextTransitionId++);
-      receipts.set(operationId, transitionId);
-      persistedWorkbook = reconcileMockLifecycleFunctions(before, structuredClone(after));
-      transitions.set(transitionId, { before: structuredClone(before), after: structuredClone(persistedWorkbook) });
-      return { operationId, transitionId, alreadyCommitted: false, workbook: structuredClone(persistedWorkbook) };
+    admitModelLifecycle: vi.fn().mockImplementation(async (_before: Workbook, after: Workbook) => {
+      persistedWorkbook = structuredClone(after);
+      return { workbook: persistedWorkbook };
     }),
-    replayModelLifecycle: vi.fn().mockImplementation(async (operationId: string, transitionId: string, direction: 'undo' | 'redo') => {
-      const existing = receipts.get(operationId);
-      if (existing) return { operationId, transitionId: existing, alreadyCommitted: true, workbook: structuredClone(persistedWorkbook) };
-      const transition = transitions.get(transitionId);
-      if (!transition) throw new Error('Unknown lifecycle transition');
-      const expected = direction === 'undo' ? transition.after : transition.before;
-      const target = direction === 'undo' ? transition.before : transition.after;
-      const functions = persistedWorkbook.functions;
-      const replay = replayDelta(semantic(persistedWorkbook), semantic({ ...expected, functions }), semantic({ ...target, functions }));
-      if (!replay.ok) throw new Error('Stale lifecycle transition');
-      persistedWorkbook = reconcileMockLifecycleFunctions(persistedWorkbook, replay.value as Workbook);
-      receipts.set(operationId, transitionId);
-      return { operationId, transitionId, alreadyCommitted: false, workbook: structuredClone(persistedWorkbook) };
+    setFunction: vi.fn().mockImplementation(async (_before, declaration, previousName) => {
+      const retained = (persistedWorkbook.functions ?? []).filter((fn) => fn.name.toUpperCase() !== previousName?.toUpperCase());
+      persistedWorkbook = { ...persistedWorkbook, functions: [...retained, declaration] };
+      return persistedWorkbook;
     }),
-    setFunction: vi.fn(),
-    deleteFunction: vi.fn(),
+    deleteFunction: vi.fn().mockImplementation(async (_before, name) => {
+      persistedWorkbook = { ...persistedWorkbook, functions: (persistedWorkbook.functions ?? []).filter((fn) => fn.name.toUpperCase() !== name.toUpperCase()) };
+      return persistedWorkbook;
+    }),
   } satisfies WorkbookApi;
 }
 

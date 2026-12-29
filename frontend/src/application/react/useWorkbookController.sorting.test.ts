@@ -8,12 +8,12 @@ import { WorkbookApiError } from '@infrastructure/persistence/workbookApi';
 import { prepareUserFormula } from '@workbook/formula/formulaPreparation';
 import { useWorkbookController } from './useWorkbookController';
 
-const receipt = (operationId: string, workbook: Workbook) => ({ operationId, transitionId: 'dd36b1da-89af-4d7d-b81e-17a9c426f6e4', alreadyCommitted: false, workbook });
+const receipt = (_before: unknown, workbook: Workbook) => ({ workbook });
 
 it('applies and clears sorting as exact undoable aggregate transactions', async () => {
   const sheet = sheetDocument({ id: 's', name: 'S', rowCount: 2, columnCount: 1, cells: { A1: '2', A2: '1' } });
   const workbook = workbookWithSheets([sheet]);
-  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (id: string, _before: Workbook, after: Workbook) => receipt(id, after)) });
+  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (_before: Workbook, after: Workbook) => receipt(_before, after)) });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
   const criteria = [{ columnId: sheet.content.columns[0]!, direction: 'ascending' as const }];
   await act(async () => { await result.current.commands.configureSorting('s', criteria).completion; });
@@ -34,27 +34,11 @@ it('applies and clears sorting as exact undoable aggregate transactions', async 
   expect(api.admitModelLifecycle).toHaveBeenCalledTimes(saves);
 });
 
-it('rolls back an ambiguous sorting save and recovers the same transaction on retry', async () => {
-  const sheet = sheetDocument({ id: 's', name: 'S', rowCount: 2, columnCount: 1, cells: { A1: '2', A2: '1' } });
-  const workbook = workbookWithSheets([sheet]);
-  const save = deferred<Workbook>();
-  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementationOnce(async (id: string) => receipt(id, await save.promise)).mockImplementation(async (id: string, _before: Workbook, after: Workbook) => receipt(id, after)) });
-  const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
-  let submission: ReturnType<typeof result.current.commands.configureSorting>;
-  act(() => { submission = result.current.commands.configureSorting('s', [{ columnId: sheet.content.columns[0]!, direction: 'ascending' }]); });
-  await act(async () => { save.reject(new Error('offline')); await submission!.completion; });
-  expect(result.current.workbook.documents.s!.content.rows).toEqual(sheet.content.rows);
-  expect(result.current.canUndo).toBe(false);
-  act(() => result.current.commands.retryFailedSaves());
-  await waitFor(() => expect(result.current.canUndo).toBe(true));
-  expect(result.current.workbook.documents.s!.content.rows).toEqual([...sheet.content.rows].reverse());
-});
-
 it('settles all active sheets in one request and replays their exact orders', async () => {
   const a = sheetDocument({ id: 'a', name: 'A', rowCount: 2, columnCount: 1, cells: { A1: '2', A2: '1' } });
   const b = sheetDocument({ id: 'b', name: 'B', rowCount: 2, columnCount: 1, cells: { A1: '4', A2: '3' } });
   const workbook = workbookWithSheets([a, { ...b, sorting: [{ columnId: b.content.columns[0]!, direction: 'ascending' }] }]);
-  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (id: string, _before: Workbook, after: Workbook) => receipt(id, after)) });
+  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (_before: Workbook, after: Workbook) => receipt(_before, after)) });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
   await act(async () => { await result.current.commands.configureSorting('a', [{ columnId: a.content.columns[0]!, direction: 'ascending' }]).completion; });
   expect(api.admitModelLifecycle).toHaveBeenCalledTimes(1);
@@ -75,7 +59,7 @@ it('redoes the recorded permutation without re-sorting positional keys', async (
     const id = cellIdentityKey(cellIdentityAt(document.content, cell!)!);
     workbook = { ...workbook, documents: { ...workbook.documents, s: { ...document, content: { ...document.content, cells: { ...document.content.cells, [id]: prepareUserFormula(formula!, workbook, 's') } } } } };
   }
-  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (id: string, _before: Workbook, after: Workbook) => receipt(id, after)) });
+  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (_before: Workbook, after: Workbook) => receipt(_before, after)) });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
   await act(async () => { await result.current.commands.configureSorting('s', [{ columnId: sheet.content.columns[1]!, direction: 'ascending' }]).completion; });
   const after = result.current.workbook.documents.s!.content.rows;
@@ -87,32 +71,10 @@ it('redoes the recorded permutation without re-sorting positional keys', async (
   expect(result.current.workbook.documents.s!.content.rows).toEqual(after);
 });
 
-
-it('keeps the undo cursor on a rejected replay and retries ambiguous replay exactly', async () => {
-  const sheet = sheetDocument({ id: 's', name: 'S', rowCount: 2, columnCount: 1, cells: { A1: '2', A2: '1' } });
-  const workbook = workbookWithSheets([sheet]);
-  const save = vi.fn().mockImplementation(async (id: string, _before: Workbook, after: Workbook) => receipt(id, after));
-  const api = autosaveClient({ admitModelLifecycle: save });
-  const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
-  await act(async () => { await result.current.commands.configureSorting('s', [{ columnId: sheet.content.columns[0]!, direction: 'ascending' }]).completion; });
-  save.mockRejectedValueOnce(new WorkbookApiError('rejected', 400));
-  act(() => result.current.commands.undo());
-  await waitFor(() => expect(result.current.canUndo).toBe(true));
-  expect(result.current.canRedo).toBe(false);
-  expect(result.current.workbook.documents.s!.content.rows).toEqual([...sheet.content.rows].reverse());
-  save.mockRejectedValueOnce(new Error('offline'));
-  act(() => result.current.commands.undo());
-  await waitFor(() => expect(result.current.canRetryFailedSaves).toBe(true));
-  expect(result.current.canRedo).toBe(false);
-  act(() => result.current.commands.retryFailedSaves());
-  await waitFor(() => expect(result.current.canRedo).toBe(true));
-  expect(result.current.workbook.documents.s!.content.rows).toEqual(sheet.content.rows);
-});
-
 it('preserves later frame presentation through sorting replay and does not sort on reload', async () => {
   const sheet = sheetDocument({ id: 's', name: 'S', rowCount: 2, columnCount: 1, cells: { A1: '2', A2: '1' } });
   const workbook = workbookWithSheets([sheet]);
-  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (id: string, _before: Workbook, after: Workbook) => receipt(id, after)) });
+  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (_before: Workbook, after: Workbook) => receipt(_before, after)) });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
   await act(async () => { await result.current.commands.configureSorting('s', [{ columnId: sheet.content.columns[0]!, direction: 'ascending' }]).completion; });
   const loaded = result.current.workbook;
@@ -143,7 +105,7 @@ it('returns the settled row order rather than the requested manual permutation',
   const base = sheetDocument({ id: 's', name: 'S', rowCount: 3, columnCount: 1, cells: { A1: '3', A2: '1', A3: '2' } });
   const sheet = { ...base, sorting: [{ columnId: base.content.columns[0]!, direction: 'ascending' as const }] };
   const [a, b, c] = sheet.content.rows;
-  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (id: string, _before: Workbook, after: Workbook) => receipt(id, after)) });
+  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (_before: Workbook, after: Workbook) => receipt(_before, after)) });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]), apiClient: api }));
   act(() => {
     const move = result.current.commands.shiftAxis('s', 'row', [a!], 1);
@@ -177,7 +139,7 @@ it('keeps induced changes on another sheet when the moved axis returns to its or
   const first = sheetDocument({ id: 's', name: 'S', rowCount: 2, columnCount: 1, cells: { A1: '1', A2: '2' } });
   const second = sheetDocument({ id: 't', name: 'T', rowCount: 2, columnCount: 1, cells: { A1: '2', A2: '1' } });
   const sorted = (sheet: typeof first) => ({ ...sheet, sorting: [{ columnId: sheet.content.columns[0]!, direction: 'ascending' as const }] });
-  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (id: string, _before: Workbook, after: Workbook) => receipt(id, after)) });
+  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (_before: Workbook, after: Workbook) => receipt(_before, after)) });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sorted(first), sorted(second)]), apiClient: api }));
   act(() => {
     const move = result.current.commands.shiftAxis('s', 'row', [first.content.rows[0]!], 1);
@@ -204,7 +166,7 @@ it('settles a manual column move with stable criteria and exact semantic replay'
   }
   const criteria = [{ columnId: base.content.columns[1]!, direction: 'ascending' as const }];
   const sheet = { ...base, sorting: criteria };
-  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (id: string, _before: Workbook, after: Workbook) => receipt(id, after)) });
+  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (_before: Workbook, after: Workbook) => receipt(_before, after)) });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]), apiClient: api }));
   act(() => expect(result.current.commands.shiftAxis('s', 'column', [sheet.content.columns[0]!], 1).status).toBe('changed'));
   await waitFor(() => expect(result.current.canUndo).toBe(true));
@@ -229,7 +191,7 @@ it('deletes a sheet and settles surviving sorting in one replayable aggregate', 
   const identity = cellIdentityKey(cellIdentityAt(base.content, 'A1')!);
   const sheet = { ...base, sorting: [{ columnId: base.content.columns[0]!, direction: 'ascending' as const }], content: { ...base.content, cells: { ...base.content.cells, [identity]: prepareUserFormula('=@Source!A[1]', workbook, 's') } } };
   workbook = workbookWithSheets([source, sheet]);
-  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (id: string, _before: Workbook, after: Workbook) => receipt(id, after)) });
+  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (_before: Workbook, after: Workbook) => receipt(_before, after)) });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
   act(() => expect(result.current.commands.deleteSheet('source').ok).toBe(true));
   await waitFor(() => expect(result.current.canUndo).toBe(true));
@@ -251,7 +213,7 @@ it('rejects sorted axis moves and sheet deletion while an unrelated axis creatio
   const other = sheetDocument({ id: 'o', name: 'O' });
   const workbook = workbookWithSheets([{ ...sorted, sorting: [{ columnId: sorted.content.columns[0]!, direction: 'ascending' }] }, other]);
   const creation = deferred<Workbook>();
-  const api = autosaveClient({ admitModelLifecycle: async (id: string) => receipt(id, await creation.promise) });
+  const api = autosaveClient({ admitModelLifecycle: async (id: Workbook) => receipt(id, await creation.promise) });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
   act(() => {
     result.current.commands.appendRow('o');
@@ -268,7 +230,7 @@ it.each(['reorder', 'delete'] as const)('clears stale transition feedback after 
   const other = sheetDocument({ id: 'o', name: 'O' });
   const workbook = workbookWithSheets([{ ...sheet, sorting: [{ columnId: sheet.content.columns[0]!, direction: 'ascending' }] }, other]);
   const save = deferred<Workbook>();
-  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementationOnce(async (id: string) => receipt(id, await save.promise)).mockImplementation(async (id: string, _before: Workbook, after: Workbook) => receipt(id, after)) });
+  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementationOnce(async (id: Workbook) => receipt(id, await save.promise)).mockImplementation(async (_before: Workbook, after: Workbook) => receipt(_before, after)) });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
   let pending: ReturnType<typeof result.current.commands.configureSorting>;
   act(() => { pending = result.current.commands.configureSorting('s', [{ columnId: sheet.content.columns[1]!, direction: 'ascending' }]); });
@@ -287,7 +249,7 @@ it('drains an older sheet write before an aggregate sorted deletion', async () =
   const other = sheetDocument({ id: 'o', name: 'O' });
   const workbook = workbookWithSheets([{ ...sorted, sorting: [{ columnId: sorted.content.columns[0]!, direction: 'ascending' }] }, other]);
   const write = deferred<{ sheetId: string; revision: number }>();
-  const api = autosaveClient({ updateSheetPosition: vi.fn().mockReturnValue(write.promise), admitModelLifecycle: vi.fn().mockImplementation(async (id: string, _before: Workbook, after: Workbook) => receipt(id, after)) });
+  const api = autosaveClient({ updateSheetPosition: vi.fn().mockReturnValue(write.promise), admitModelLifecycle: vi.fn().mockImplementation(async (_before: Workbook, after: Workbook) => receipt(_before, after)) });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
   act(() => result.current.commands.moveSheetFrame('o', { x: 10, y: 20 }));
   await waitFor(() => expect(api.updateSheetPosition).toHaveBeenCalledOnce());
@@ -303,7 +265,7 @@ it('rolls back a rejected sorted deletion without recording history', async () =
   const sorted = sheetDocument({ id: 's', name: 'S', rowCount: 2, columnCount: 1, cells: { A1: '2', A2: '1' } });
   const other = sheetDocument({ id: 'o', name: 'O' });
   const workbook = workbookWithSheets([{ ...sorted, sorting: [{ columnId: sorted.content.columns[0]!, direction: 'ascending' }] }, other]);
-  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockRejectedValue(new WorkbookApiError('rejected', 400)) });
+  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockRejectedValue(new WorkbookApiError('rejected', 400)), loadWorkbook: vi.fn().mockResolvedValue(workbook) });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
   act(() => expect(result.current.commands.deleteSheet('o').ok).toBe(true));
   await waitFor(() => expect(result.current.workbook.documents.o).toBeDefined());

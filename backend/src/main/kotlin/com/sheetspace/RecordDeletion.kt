@@ -1,32 +1,22 @@
 package com.sheetspace
 
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.encodeToJsonElement
 
 @Serializable
-data class RecordDeletionRequest(val operationId: String, val before: WorkbookBundleResponse, val rowOrders: List<RecordRowOrder> = emptyList())
+data class RecordDeletionRequest(val before: WorkbookBundleResponse, val rowOrders: List<RecordRowOrder> = emptyList())
 
 @Serializable
-data class RecordDeletionResult(val operationId: String, val deletionId: String, val rowId: String, val alreadyCommitted: Boolean, val workbook: WorkbookBundleResponse)
+data class RecordDeletionResult(val rowId: String, val workbook: WorkbookBundleResponse)
 
-data class PreparedRecordDeletion internal constructor(val operationId: String, val sheetId: SheetId, val rowId: RowId, val before: WorkbookState, val orders: List<RecordRowOrder>, val fingerprint: String)
+data class PreparedRecordDeletion internal constructor(val sheetId: SheetId, val rowId: RowId, val before: WorkbookState, val orders: List<RecordRowOrder>)
 
 internal fun prepareRecordDeletion(sheetId: String, rowId: String, request: RecordDeletionRequest): PreparedRecordDeletion {
-    val operation = recordIdentity(request.operationId)
     val sheet = recordIdentity(sheetId)
     val row = recordIdentity(rowId)
     val before = normalizeRecordGuard(request.before)
     val orders = request.rowOrders.map { RecordRowOrder(recordIdentity(it.sheetId), it.order.map(::recordIdentity)) }
     if (orders.map { it.sheetId }.distinct().size != orders.size) throw WorkbookApplicationException(WorkbookApplicationError.INVALID_MODEL_RECORD)
-    val fingerprint = recordFingerprint(JsonObject(mapOf(
-        "kind" to JsonPrimitive("delete"), "sheetId" to JsonPrimitive(sheet), "rowId" to JsonPrimitive(row),
-        "before" to Json.encodeToJsonElement(WorkbookReadTransportAdapter.bundle(before)),
-        "orders" to Json.encodeToJsonElement(orders.sortedBy { it.sheetId }),
-    )))
-    return PreparedRecordDeletion(operation, SheetId(sheet), RowId(row), before, orders, fingerprint)
+    return PreparedRecordDeletion(SheetId(sheet), RowId(row), before, orders)
 }
 
 internal fun deleteRecord(current: WorkbookState, request: PreparedRecordDeletion): RecordAdmissionStages {
@@ -47,24 +37,4 @@ internal fun deleteRecord(current: WorkbookState, request: PreparedRecordDeletio
     validateLifecycleWorkbook(deleted)
     validateLifecycleWorkbook(ordered)
     return RecordAdmissionStages(deleted, ordered)
-}
-
-@Serializable
-data class RecordDeletionReplayResult(val operationId: String, val deletionId: String, val rowId: String, val alreadyCommitted: Boolean, val workbook: WorkbookBundleResponse)
-
-data class PreparedDeletionReplay internal constructor(val operationId: String, val deletionId: String, val sheetId: SheetId, val rowId: RowId, val direction: String, val before: WorkbookState, val fingerprint: String)
-
-internal fun prepareDeletionReplay(sheetId: String, rowId: String, deletionId: String, request: RecordReplayRequest): PreparedDeletionReplay {
-    if (request.direction !in setOf("undo", "redo")) throw WorkbookApplicationException(WorkbookApplicationError.INVALID_MODEL_RECORD)
-    val sheet = recordIdentity(sheetId)
-    val row = recordIdentity(rowId)
-    val deletion = recordIdentity(deletionId)
-    val operation = recordIdentity(request.operationId)
-    val before = normalizeRecordGuard(request.before)
-    val fingerprint = recordFingerprint(JsonObject(mapOf(
-        "kind" to JsonPrimitive("deletion-replay"), "sheetId" to JsonPrimitive(sheet), "rowId" to JsonPrimitive(row),
-        "deletionId" to JsonPrimitive(deletion), "direction" to JsonPrimitive(request.direction),
-        "before" to Json.encodeToJsonElement(WorkbookReadTransportAdapter.bundle(before)),
-    )))
-    return PreparedDeletionReplay(operation, deletion, SheetId(sheet), RowId(row), request.direction, before, fingerprint)
 }

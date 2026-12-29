@@ -22,7 +22,8 @@ it('replays a pre-creation row order exactly after a queued opposite-axis append
   await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
   act(() => { result.current.commands.appendColumn('s'); result.current.commands.appendColumn('s'); });
   await waitFor(() => expect(appendColumn).toHaveBeenCalledTimes(1));
-  await act(async () => firstResponse.reject(new Error('first failed')));
+  persisted = { ...persisted, revision: 3, content: { ...persisted.content, columns: [...persisted.content.columns, 'first-column'] } };
+  await act(async () => firstResponse.resolve({ sheetId: 's', revision: 3, columnCount: 2, columnId: 'first-column' }));
   await waitFor(() => expect(appendColumn).toHaveBeenCalledTimes(2));
   const before = structuredClone(result.current.workbook);
   act(() => result.current.commands.redo());
@@ -31,8 +32,8 @@ it('replays a pre-creation row order exactly after a queued opposite-axis append
   expect(result.current.canUndo).toBe(false);
   expect(result.current.workbook).toEqual(before);
   expect(writeAxisOrder).toHaveBeenCalledTimes(2);
-  persisted = { ...persisted, revision: 3, content: { ...persisted.content, columns: [...persisted.content.columns, 'new-column'] } };
-  await act(async () => secondResponse.resolve({ sheetId: 's', revision: 3, columnCount: 2, columnId: 'new-column' }));
+  persisted = { ...persisted, revision: 4, content: { ...persisted.content, columns: [...persisted.content.columns, 'new-column'] } };
+  await act(async () => secondResponse.resolve({ sheetId: 's', revision: 4, columnCount: 3, columnId: 'new-column' }));
   await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
   act(() => result.current.commands.redo());
   await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
@@ -47,63 +48,29 @@ it('replays a pre-creation row order exactly after a queued opposite-axis append
   expect(appendColumn).toHaveBeenCalledTimes(2);
 });
 
-it.each(['succeeds', 'fails'] as const)('retires a failed creation when its queued successor %s', async (outcome) => {
+it('blocks a queued successor after a failed creation until explicit reload', async () => {
   const sheet = sheetDocument({ id: 's', name: 'Source', rowCount: 2, columnCount: 1 });
-  const other = sheetDocument({ id: 't', name: 'Other', rowCount: 2, columnCount: 1 });
-  const [first, second] = sheet.content.rows;
   const firstResponse = deferred<{ sheetId: string; revision: number; rowCount: number; rowId: string }>();
-  const secondResponse = deferred<{ sheetId: string; revision: number; rowCount: number; rowId: string }>();
-  let persisted = sheet;
-  let persistedOther = other;
-  const appendRow = vi.fn().mockImplementationOnce(() => firstResponse.promise).mockImplementationOnce(() => secondResponse.promise);
-  const writeAxisOrder = vi.fn(async (_id, _axis, order, revision) => {
-    if (_id === 't') {
-      persistedOther = { ...persistedOther, revision: revision + 1, content: { ...persistedOther.content, rows: [...order] } };
-      return structuredClone(persistedOther);
-    }
-    persisted = { ...persisted, revision: revision + 1, content: { ...persisted.content, rows: [...order] } };
-    return structuredClone(persisted);
-  });
-  const api = autosaveClient({ appendRow, writeAxisOrder, loadSheet: vi.fn(async (id) => structuredClone(id === 't' ? persistedOther : persisted)) });
-  const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet, other]), apiClient: api }));
-  act(() => result.current.commands.shiftAxis('s', 'row', [first!], 1));
-  await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+  const appendRow = vi.fn().mockImplementationOnce(() => firstResponse.promise)
+    .mockResolvedValueOnce({ sheetId: 's', revision: 1, rowCount: 3, rowId: 'new' });
+  const workbook = workbookWithSheets([sheet]);
+  const api = autosaveClient({ appendRow, loadWorkbook: vi.fn().mockResolvedValue(workbook) });
+  const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
   act(() => { result.current.commands.appendRow('s'); result.current.commands.appendRow('s'); });
   await waitFor(() => expect(appendRow).toHaveBeenCalledTimes(1));
   await act(async () => firstResponse.reject(new Error('first failed')));
-  await waitFor(() => expect(appendRow).toHaveBeenCalledTimes(2));
-  const before = structuredClone(result.current.workbook);
-  act(() => {
-    expect(result.current.commands.shiftAxis('s', 'row', [first!], -1)).toMatchObject({ status: 'rejected', reason: 'pending-axis-creation' });
-    result.current.commands.undo();
-  });
-  expect(result.current.orderReplayFailure).toBe('pending-axis-creation');
-  expect(result.current.canUndo).toBe(true);
-  expect(result.current.canRedo).toBe(false);
-  expect(result.current.workbook).toEqual(before);
-  expect(writeAxisOrder).toHaveBeenCalledTimes(1);
-  act(() => expect(result.current.commands.shiftAxis('t', 'row', [other.content.rows[0]!], 1).status).toBe('changed'));
-  await waitFor(() => expect(persistedOther.content.rows).toEqual([...other.content.rows].reverse()));
-  if (outcome === 'fails') {
-    await act(async () => secondResponse.reject(new Error('second failed')));
-    await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
-    act(() => expect(result.current.commands.shiftAxis('s', 'row', [first!], -1)).toMatchObject({ status: 'rejected', reason: 'pending-axis-creation' }));
-    return;
-  }
-  persisted = { ...persisted, revision: 2, content: { ...persisted.content, rows: [second!, first!, 'new'] } };
-  await act(async () => secondResponse.resolve({ sheetId: 's', revision: 2, rowCount: 3, rowId: 'new' }));
+  await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
+  act(() => expect(result.current.commands.shiftAxis('s', 'row', [sheet.content.rows[0]!], 1))
+    .toMatchObject({ status: 'rejected', reason: 'pending-axis-creation' }));
+  expect(appendRow).toHaveBeenCalledTimes(1);
+  act(() => result.current.commands.retryFailedSaves());
   await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
-  expect(result.current.workbook.documents.s!.content.rows).toEqual([second, first, 'new']);
-  act(() => expect(result.current.commands.shiftAxis('s', 'row', [first!], 1).status).toBe('changed'));
+  expect(appendRow).toHaveBeenCalledTimes(1);
+  expect(result.current.workbook.documents.s!.content.rows).toEqual(sheet.content.rows);
+  act(() => result.current.commands.appendRow('s'));
   await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
-  expect(persisted.content.rows).toEqual([second, 'new', first]);
-  act(() => result.current.commands.undo());
-  await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
-  expect(persisted.content.rows).toEqual([second, first, 'new']);
-  act(() => result.current.commands.redo());
-  await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
-  expect(persisted.content.rows).toEqual([second, 'new', first]);
   expect(appendRow).toHaveBeenCalledTimes(2);
+  expect(result.current.workbook.documents.s!.content.rows).toContain('new');
 });
 
 it.each(['pending', 'failed'] as const)('settles %s order and its successor before appending', async (state) => {
@@ -126,7 +93,7 @@ it.each(['pending', 'failed'] as const)('settles %s order and its successor befo
     persisted = { ...persisted, revision: persisted.revision + 1, content: { ...persisted.content, rows: [...persisted.content.rows, 'new'] } };
     return { sheetId: 's', revision: persisted.revision, rowCount: 4, rowId: 'new' };
   });
-  const api = autosaveClient({ writeAxisOrder, appendRow, loadSheet: vi.fn(async () => structuredClone(persisted)) });
+  const api = autosaveClient({ writeAxisOrder, appendRow, loadSheet: vi.fn(async () => structuredClone(persisted)), loadWorkbook: vi.fn(async () => workbookWithSheets([structuredClone(persisted)])) });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]), apiClient: api }));
   act(() => result.current.commands.shiftAxis('s', 'row', [a!], 1));
   await waitFor(() => expect(state === 'failed' ? result.current.saveStatus : writeAxisOrder.mock.calls.length).toBe(state === 'failed' ? 'failed' : 1));
@@ -136,8 +103,16 @@ it.each(['pending', 'failed'] as const)('settles %s order and its successor befo
   });
   expect(appendRow).not.toHaveBeenCalled();
   expect(result.current.workbook.documents.s!.content.rows).toEqual([b, c, a]);
-  if (state === 'failed') act(() => result.current.commands.retryFailedSaves());
-  else await act(async () => pending.resolve());
+  if (state === 'failed') {
+    await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
+    act(() => result.current.commands.retryFailedSaves());
+    await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+    expect(appendRow).not.toHaveBeenCalled();
+    expect(writeAxisOrder).toHaveBeenCalledTimes(1);
+    expect(result.current.workbook.documents.s!.content.rows).toEqual([a, b, c]);
+    return;
+  }
+  await act(async () => pending.resolve());
   await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
   expect(appendRow).toHaveBeenCalledTimes(1);
   expect(persisted.content.rows).toEqual([b, c, a, 'new']);
@@ -200,45 +175,6 @@ it('preserves undo and redo while a same-sheet append is pending', async () => {
   expect(result.current.workbook.documents.s!.content.rows).toEqual([first, second, third]);
   await act(async () => response.resolve({ sheetId: 's', revision: 3, rowCount: 4, rowId: 'appended' }));
   await waitFor(() => expect(result.current.workbook.documents.s!.content.rows).toContain('appended'));
-});
-
-it('rejects moves and replay after failed creation until a replacement creation settles', async () => {
-  const sheet = sheetDocument({ id: 's', name: 'Source', rowCount: 2, columnCount: 1 });
-  const [first, second] = sheet.content.rows;
-  let persisted = sheet;
-  const response = deferred<{ sheetId: string; revision: number; rowCount: number; rowId: string }>();
-  const appendRow = vi.fn().mockRejectedValueOnce(new Error('offline')).mockImplementationOnce(() => response.promise);
-  const writeAxisOrder = vi.fn(async (_id, _axis, order, revision) => {
-    persisted = { ...persisted, revision: revision + 1, content: { ...persisted.content, rows: [...order] } };
-    return structuredClone(persisted);
-  });
-  const api = autosaveClient({ appendRow, writeAxisOrder, loadSheet: vi.fn(async () => structuredClone(persisted)) });
-  const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]), apiClient: api }));
-  act(() => result.current.commands.shiftAxis('s', 'row', [first!], 1));
-  await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
-  act(() => result.current.commands.appendRow('s'));
-  await waitFor(() => expect(appendRow).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
-  act(() => expect(result.current.commands.shiftAxis('s', 'row', [first!], -1)).toMatchObject({ status: 'rejected', reason: 'pending-axis-creation' }));
-  const before = structuredClone(result.current.workbook);
-  act(() => result.current.commands.undo());
-  expect(result.current.orderReplayFailure).toBe('pending-axis-creation');
-  expect(result.current.canUndo).toBe(true);
-  expect(result.current.canRedo).toBe(false);
-  expect(result.current.workbook).toEqual(before);
-  expect(writeAxisOrder).toHaveBeenCalledTimes(1);
-  act(() => result.current.commands.appendRow('s'));
-  await waitFor(() => expect(appendRow).toHaveBeenCalledTimes(2));
-  persisted = { ...persisted, revision: 2, content: { ...persisted.content, rows: [second!, first!, 'new-row'] } };
-  await act(async () => response.resolve({ sheetId: 's', revision: 2, rowCount: 3, rowId: 'new-row' }));
-  await waitFor(() => expect(result.current.workbook.documents.s!.content.rows).toEqual([second, first, 'new-row']));
-  act(() => result.current.commands.undo());
-  expect(result.current.orderReplayFailure).toBe('order-conflict');
-  expect(result.current.canUndo).toBe(true);
-  expect(result.current.canRedo).toBe(false);
-  expect(result.current.workbook.documents.s!.content.rows).toEqual([second, first, 'new-row']);
-  act(() => expect(result.current.commands.shiftAxis('s', 'row', [first!], 1).status).toBe('changed'));
-  await waitFor(() => expect(writeAxisOrder).toHaveBeenCalledWith('s', 'row', [second, 'new-row', first], 2));
 });
 
 it('blocks undo during column creation without blocking another sheet, then preserves the appended column', async () => {

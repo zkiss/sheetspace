@@ -19,11 +19,11 @@ it('reloads bound everyday formulas and recalculates a model property and its ca
   ] };
   const binding = bindSheetToModel({ ...workbookWithSheets([input, output]), dataModels: { model } }, input.id, model.id, () => 'new-column');
   if (!binding.ok) throw new Error(binding.reason);
-  const admitted = setCustomFunction(binding.value, { name: 'label', parameters: [], body: '=CONCAT("Total: ",@Inputs!Total[1])', identity: 'label-lineage' });
+  const admitted = setCustomFunction(binding.value, { name: 'label', parameters: [], body: '=CONCAT("Total: ",@Inputs!Total[1])' });
   if (!admitted.ok) throw new Error(admitted.error);
   let workbook = commitCellRawContent(admitted.workbook, 'summary', 'A1', '=label()');
   const propertyRaw = cellRawContent(workbook.documents.inputs, 'B1')!;
-  const functionBinding = workbook.functions![0].bodyBindings!.summary;
+  const functionBinding = workbook.functions![0].body;
   expect(projectStoredFormula(propertyRaw, workbook, 'inputs').text).toBe('=ROUND(@Input[1]*2,0)');
   expect(projectStoredFormula(functionBinding, workbook, 'summary').text).toBe('=CONCAT("Total: ",@Inputs!Total[1])');
   expect(projectStoredFormula(functionBinding, workbook, 'summary').analysis.references).toMatchObject([{ live: true }]);
@@ -32,8 +32,7 @@ it('reloads bound everyday formulas and recalculates a model property and its ca
 
   workbook = decodeWorkbookBundle(JSON.parse(JSON.stringify(encodeWorkbookBundle(workbook))));
   expect(cellRawContent(workbook.documents.inputs, 'B1')).toBe(propertyRaw);
-  expect(workbook.functions![0].body).toBe('=CONCAT("Total: ",@Inputs!Total[1])');
-  expect(workbook.functions![0].bodyBindings!.summary).toBe(functionBinding);
+  expect(workbook.functions![0].body).toBe(functionBinding);
   expect(cellRawContent(workbook.documents.summary, 'A1')).toBe('=label()');
   expect(projectStoredFormula(functionBinding, workbook, 'summary').analysis.references).toMatchObject([{ live: true }]);
   expect(calculate(workbook).summary.A1).toMatchObject({ kind: 'text', value: 'Total: 4' });

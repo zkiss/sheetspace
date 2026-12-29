@@ -2,7 +2,7 @@ import { activateCellEditor } from '@test-support/appScreen';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DataModel, Workbook } from '@workbook/core/model';
-import { autosaveClient, deferred, persistedWorkbookClient } from '@test-support/apiClients';
+import { deferred, persistedWorkbookClient } from '@test-support/apiClients';
 import { openSheetContextMenu } from '@test-support/appScreen';
 import { positionedSheet, sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { App } from './App';
@@ -108,7 +108,8 @@ describe('App model binding workflow', () => {
     const corrected = await screen.findByRole('textbox', { name: 'Inputs Amount editor' });
     fireEvent.keyDown(corrected, { key: 'Enter' });
     await waitFor(() => expect(apiClient.admitRecord).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry saving record' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('offline'));
+    expect(screen.queryByRole('button', { name: 'Retry saving record' })).not.toBeInTheDocument();
     expect(amount).toHaveTextContent('3');
     expect(frame()).toHaveAttribute('data-row-count', '0');
   });
@@ -262,7 +263,8 @@ describe('App model binding workflow', () => {
     const other = positionedSheet('other', 'Other', { x: 500, y: 96 });
     const workbook = { ...workbookWithSheets([sheet, other]), dataModels: { invoice: declaredModel } };
     const save = deferred<Workbook>();
-    const apiClient = autosaveClient({ admitModelLifecycle: vi.fn().mockReturnValue(save.promise) });
+    const apiClient = persistedWorkbookClient(workbook);
+    apiClient.admitModelLifecycle.mockReturnValue(save.promise);
     render(<App initialWorkbook={workbook} apiClient={apiClient} />);
     fireEvent.click(cellAt('A1'));
     fireEvent.change(modelSelect(), { target: { value: 'invoice' } });
@@ -288,7 +290,8 @@ describe('App model binding workflow', () => {
     const other = positionedSheet('other', 'Other', { x: 500, y: 96 });
     const workbook = { ...workbookWithSheets([sheet, other]), dataModels: { invoice: declaredModel } };
     const save = deferred<Workbook>();
-    const apiClient = autosaveClient({ admitModelLifecycle: vi.fn().mockReturnValue(save.promise) });
+    const apiClient = persistedWorkbookClient(workbook);
+    apiClient.admitModelLifecycle.mockReturnValue(save.promise);
     render(<App initialWorkbook={workbook} apiClient={apiClient} />);
     fireEvent.click(cellAt('A1'));
     fireEvent.click(screen.getByRole('button', { name: 'Command palette' }));
@@ -311,7 +314,8 @@ describe('App model binding workflow', () => {
     const other = positionedSheet('other', 'Other', { x: 500, y: 96 });
     const workbook = { ...workbookWithSheets([sheet, other]), dataModels: { invoice: declaredModel } };
     const save = deferred<Workbook>();
-    const apiClient = autosaveClient({ admitModelLifecycle: vi.fn().mockReturnValue(save.promise) });
+    const apiClient = persistedWorkbookClient(workbook);
+    apiClient.admitModelLifecycle.mockReturnValue(save.promise);
     render(<App initialWorkbook={workbook} apiClient={apiClient} />);
     fireEvent.click(cellAt('A1'));
     fireEvent.click(screen.getByRole('button', { name: 'Command palette' }));

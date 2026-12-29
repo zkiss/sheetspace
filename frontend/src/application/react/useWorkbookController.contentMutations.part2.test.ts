@@ -10,7 +10,7 @@ import { autosaveClient, deferred } from '@test-support/apiClients';
 import { positionedSheet, workbookWithSheets } from '@test-support/workbookFactories';
 
 describe('useWorkbookController content mutations', () => {
-  it('retires queued axis and saved work when an axis conflict confirms the sheet is missing', async () => {
+  it('retires queued axis and saved work when an axis response confirms the sheet is missing', async () => {
     const runningCellSave = deferred<{ sheets: Array<{ sheetId: string; revision: number }> }>();
     const runningAppend = deferred<RowAppendResponse>();
     const writeCells = vi.fn().mockReturnValue(runningCellSave.promise);
@@ -43,9 +43,9 @@ describe('useWorkbookController content mutations', () => {
     expect(apiClient.appendRow).not.toHaveBeenCalled();
     runningCellSave.resolve({ sheets: [{ sheetId: sheet.id, revision: 2 }] });
     await waitFor(() => expect(apiClient.appendRow).toHaveBeenCalledWith(sheet.id, { revision: 2 }));
-    runningAppend.reject(new WorkbookApiError('conflict', 409, 'sheet-revision-conflict'));
+    runningAppend.reject(new WorkbookApiError('missing', 404, 'sheet-not-found'));
     await waitFor(() => expect(result.current.workbook.manifest.sheetIds).toEqual([]));
-    expect(apiClient.loadSheet).toHaveBeenCalledWith(sheet.id);
+    expect(apiClient.loadSheet).not.toHaveBeenCalled();
     expect(renameSheet).not.toHaveBeenCalled();
     expect(appendColumn).not.toHaveBeenCalled();
     expect(result.current.saveStatus).toBe('saved');

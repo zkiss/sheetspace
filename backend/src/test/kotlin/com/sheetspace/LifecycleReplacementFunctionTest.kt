@@ -3,19 +3,14 @@ package com.sheetspace
 import io.ktor.client.request.put
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
-import java.util.UUID
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
 
 class LifecycleReplacementFunctionTest {
     @Test
     fun `replacement adds one authoritative function atomically and retains the function on sheet undo`() = withSqliteStore { store ->
-        val existing = CustomFunction("MY_RATE", emptyList(), "=1", identity = UUID.randomUUID().toString())
+        val existing = CustomFunction("MY_RATE", emptyList(), "=1")
         val before = extractionWorkbook().copy(functions = listOf(existing))
         val demo = replacement(before).copy(functions = before.functions + budgetStatus)
         store.saveWorkbook(before)
@@ -30,38 +25,30 @@ class LifecycleReplacementFunctionTest {
             assertEquals(demo.manifest.sheetIds, saved.manifest.sheetIds)
             assertEquals(listOf(existing.name, budgetStatus.name), saved.functions.map { it.name })
             val registered = saved.functions.last()
-            assertNotNull(registered.identity.toUuidBytesOrNull())
-            assertEquals(saved.manifest.sheetIds.map { it.value }.toSet(), registered.bodyBindings.keys)
+            assertEquals(budgetStatus, registered)
             assertEquals(saved, store.loadWorkbookBundle())
             val retry = client.put("/api/workbook/model-lifecycle") { jsonBody(payload) }
-            assertEquals(receipt.transitionId, retry.decodeBody<ModelLifecycleResponse>().transitionId)
+            assertEquals(HttpStatusCode.Conflict, retry.status)
             assertEquals(saved, store.loadWorkbookBundle())
-            val restored = workbookApplication.replayLifecycle(receipt.transitionId, LifecycleReplayRequest(UUID.randomUUID().toString(), "undo"))
-                .workbook.toLifecycleWorkbook()
+            val restored = workbookApplication.saveModelLifecycle(saved, before.copy(functions = saved.functions))
             assertEquals(before.manifest.sheetIds, restored.manifest.sheetIds)
-            assertEquals(registered.identity, restored.functions.last().identity)
-            assertTrue(demo.manifest.sheetIds.none { it.value in restored.functions.last().bodyBindings })
-            val redone = workbookApplication.replayLifecycle(receipt.transitionId, LifecycleReplayRequest(UUID.randomUUID().toString(), "redo"))
-                .workbook.toLifecycleWorkbook()
+            assertEquals(registered, restored.functions.last())
+            val redone = workbookApplication.saveModelLifecycle(restored, saved)
             assertEquals(saved.manifest.sheetIds, redone.manifest.sheetIds)
             assertEquals(registered, redone.functions.last())
         }
     }
 
     @Test
-    fun `rejects other function changes and forged bindings in lifecycle requests`() {
+    fun `rejects other function changes in lifecycle requests`() {
         val existing = CustomFunction("MY_RATE", emptyList(), "=1")
         val before = extractionWorkbook().copy(functions = listOf(existing))
         val target = replacement(before)
-        val suppliedIdentity = budgetStatus.copy(identity = UUID.randomUUID().toString())
-        val suppliedBindings = budgetStatus.copy(bodyBindings = mapOf(target.manifest.sheetIds.single().value to "=1"))
         val malformed = listOf(
             emptyWorkbookState().copy(functions = before.functions + budgetStatus),
             before.copy(functions = before.functions + budgetStatus),
             target.copy(functions = emptyList()),
             target.copy(functions = listOf(existing.copy(body = "=2"), budgetStatus)),
-            target.copy(functions = before.functions + suppliedIdentity),
-            target.copy(functions = before.functions + suppliedBindings),
             target.copy(functions = before.functions + budgetStatus.copy(name = "my_rate")),
         )
         for (after in malformed) {

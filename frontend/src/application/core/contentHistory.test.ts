@@ -10,7 +10,7 @@ const write = (beforeRaw: string | null, afterRaw: string | null): CellPersisten
 describe('ContentHistory', () => {
   it('guards stack transfers by stable copied identity', () => {
     const history = new ContentHistory();
-    history.recordModelRecord({ sheetId: 'sheet', rowId: 'row' });
+    history.recordModelRecord({ sheetId: 'sheet', rowId: 'row', cells: {}, cellFormats: {}, orders: [] });
     const id = history.peekUndo()!.identity;
     expect(history.peekUndo()!.identity).toBe(id);
     history.recordOrder({ sheetId: 'sheet', axis: 'row', before: ['a'], after: ['b'] });
@@ -29,14 +29,14 @@ describe('ContentHistory', () => {
 
   it('retains immutable record replay identities across undo and redo', () => {
     const history = new ContentHistory();
-    const record = { sheetId: 'sheet', rowId: 'row' };
+    const record = { sheetId: 'sheet', rowId: 'row', cells: {}, cellFormats: {}, orders: [] };
     history.recordModelRecord(record);
     record.rowId = 'changed';
     const retrieved = history.peekUndo()!;
     retrieved.record!.rowId = 'changed-again';
 
     history.commitUndo();
-    expect(history.peekRedo()).toMatchObject({ kind: 'model-record', record: { sheetId: 'sheet', rowId: 'row' } });
+    expect(history.peekRedo()).toMatchObject({ kind: 'model-record', record: { sheetId: 'sheet', rowId: 'row', cells: {}, cellFormats: {}, orders: [] } });
     history.commitRedo();
     expect(history.peekUndo()?.record?.rowId).toBe('row');
   });
@@ -44,7 +44,7 @@ describe('ContentHistory', () => {
   it('clears history when a record identity cannot fit the history budget', () => {
     const history = new ContentHistory();
     history.record([write(null, 'first')], affected);
-    history.recordModelRecord({ sheetId: 'sheet', rowId: 'x'.repeat(CONTENT_HISTORY_MAX_BYTES) });
+    history.recordModelRecord({ sheetId: 'sheet', rowId: 'x'.repeat(CONTENT_HISTORY_MAX_BYTES), cells: {}, cellFormats: {}, orders: [] });
     expect(history.canUndo).toBe(false);
     expect(history.canRedo).toBe(false);
   });

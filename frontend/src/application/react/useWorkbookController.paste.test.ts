@@ -39,29 +39,6 @@ describe('useWorkbookController paste', () => {
     act(() => result.current.commands.redo());
     expect(cellRawContent(findSheetById(result.current.workbook, sheet.id)!, 'B1')).toBe(raw);
   });
-  it('retains the entire optimistic move and retries it as one operation after a save failure', async () => {
-    const sheet = sheetDocument({ id: 'sheet', name: 'Sheet', rowCount: 2, columnCount: 2, cells: { A1: '10' } });
-    const workbook = workbookWithSheets([sheet]);
-    sheet.content.cells[cellIdentityKey(cellIdentityAt(sheet.content, 'B1')!)] = prepareUserFormula('=@A[1]', workbook, sheet.id);
-    const store = new ClipboardPayloadStore();
-    const cut = store.cut(workbook, { mode: 'cells', anchor: cellTargetAt(sheet, 'A1')!, extent: cellTargetAt(sheet, 'A1')! });
-    if (!cut.ok) throw new Error('cut failed');
-    const parsed = store.parse(workbook, cut.value);
-    if (!parsed.ok || parsed.value.kind !== 'cut') throw new Error('cut did not parse');
-    const cutSource = parsed.value.source;
-    const writeCells = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ sheets: [{ sheetId: sheet.id, revision: 1 }] });
-    const { result } = renderHook(() => useWorkbookController({ apiClient: autosaveClient({ writeCells }), initialWorkbook: workbook }));
-
-    act(() => expect(result.current.commands.moveCells(sheet.id, 'A2', cutSource)).toEqual({ ok: true, changed: true }));
-    await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
-    const moved = findSheetById(result.current.workbook, sheet.id)!;
-    expect(cellRawContent(moved, 'A1')).toBeUndefined();
-    expect(cellRawContent(moved, 'A2')).toBe('10');
-    expect(cellRawContent(moved, 'B1')).not.toBe(cellRawContent(sheet, 'B1'));
-    act(() => result.current.commands.retryFailedSaves());
-    await waitFor(() => expect(writeCells).toHaveBeenCalledTimes(2));
-    expect(writeCells.mock.calls[1]).toEqual(writeCells.mock.calls[0]);
-  });
 
   it('persists and replays one move including a third-sheet dependent and a moved formula', async () => {
     const source = sheetDocument({ id: 'source', name: 'Source', rowCount: 2, columnCount: 2, cells: { A1: '10' } });

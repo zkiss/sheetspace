@@ -1,9 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import { FunctionDialog } from './FunctionDialog';
 
-const fn = { identity: 'one', name: 'value', parameters: [{ name: 'x', type: 'int' as const }], body: '=SUM(' };
+const fn = { name: 'value', parameters: [{ name: 'x', type: 'int' as const }], body: '=SUM(' };
 
 it('lists signatures, reopens malformed drafts, cancels edits and deletes definitions', async () => {
   const save = vi.fn();
@@ -76,48 +76,27 @@ it.each([
   expect(screen.getByText('Create function')).toHaveFocus();
 });
 
-it('retains a failed save and allows retry while trapping dialog focus', async () => {
-  const retry = vi.fn();
-  const save = vi.fn().mockResolvedValueOnce({ ok: false, reason: 'persistence-failed' }).mockResolvedValueOnce({ ok: true, value: {} });
-  render(<><button>Outside</button><FunctionDialog functions={[]} onClose={vi.fn()} onDelete={vi.fn()} onRetry={retry} onSave={save} /></>);
-  fireEvent.click(screen.getByText('Create function'));
-  fireEvent.change(screen.getByLabelText('Function name'), { target: { value: 'test' } });
-  fireEvent.click(screen.getByText('Save'));
-  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('could not be saved'));
-  expect(screen.getByLabelText('Function name')).toHaveValue('test');
-  fireEvent.change(screen.getByLabelText('Function name'), { target: { value: 'updated' } });
-  fireEvent.click(screen.getByText('Save'));
-  await waitFor(() => expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'updated' }), undefined));
-  expect(retry).not.toHaveBeenCalled();
-  screen.getByText('Outside').focus();
-  expect(within(screen.getByRole('dialog')).getByText('Create function')).toHaveFocus();
-});
-
-it.each(['recovery failed', 'already deleted', 'delete refused'] as const)('does not duplicate a function deletion on %s', async (scenario) => {
+it.each(['reload failed', 'already deleted', 'delete refused'] as const)('does not repeat a failed function deletion when %s', async (scenario) => {
   const close = vi.fn();
   const remove = vi.fn().mockResolvedValue({ ok: false, reason: 'persistence-failed' });
-  const retry = vi.fn();
-  const dialog = (functions: readonly typeof fn[], saveStatus: 'failed' | 'saved', pending = false) =>
-    <FunctionDialog functions={functions} saveStatus={saveStatus} hasPendingSaves={pending}
-      onClose={close} onDelete={remove} onRetry={retry} onSave={vi.fn()} />;
-  const view = render(dialog([fn], 'failed', true));
+  const reload = vi.fn();
+  const dialog = (functions: readonly typeof fn[], saveStatus: 'failed' | 'saved') =>
+    <FunctionDialog functions={functions} saveStatus={saveStatus}
+      onClose={close} onDelete={remove} onRetry={reload} onSave={vi.fn()} />;
+  const view = render(dialog([fn], 'saved'));
   fireEvent.click(screen.getByRole('button', { name: 'Delete value' }));
-  expect(retry).toHaveBeenCalledOnce();
-  expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
-  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
-  expect(close).not.toHaveBeenCalled();
+  expect(await screen.findByRole('alert')).toHaveTextContent('The function could not be deleted');
+  expect(remove).toHaveBeenCalledExactlyOnceWith('value');
+  expect(reload).not.toHaveBeenCalled();
+  view.rerender(dialog([fn], 'failed'));
+  fireEvent.click(screen.getByRole('button', { name: 'Reload workbook' }));
+  expect(reload).toHaveBeenCalledOnce();
   const applied = scenario === 'already deleted';
-  view.rerender(dialog(applied ? [] : [fn], scenario === 'recovery failed' ? 'failed' : 'saved'));
-
-  if (applied) {
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Create function' })).toHaveFocus());
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  } else {
-    expect(await screen.findByRole('alert')).toHaveTextContent('The function could not be deleted');
-    expect(screen.getByRole('button', { name: 'Delete value' })).toBeEnabled();
-  }
-  if (scenario === 'delete refused') expect(remove).toHaveBeenCalledExactlyOnceWith('value');
-  else expect(remove).not.toHaveBeenCalled();
+  view.rerender(dialog(applied ? [] : [fn], scenario === 'reload failed' ? 'failed' : 'saved'));
+  if (applied) expect(screen.queryByRole('button', { name: 'Delete value' })).not.toBeInTheDocument();
+  else expect(screen.getByRole('button', { name: 'Delete value' })).toBeEnabled();
+  expect(remove).toHaveBeenCalledExactlyOnceWith('value');
+  expect(reload).toHaveBeenCalledOnce();
 });
 
 it('preserves a function draft across editor mode toggles and returns Shift+Tab to the preceding control', () => {

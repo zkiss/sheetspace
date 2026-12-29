@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { prepareFunctionBody } from '@workbook/formula/formulaPreparation';
+import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { FunctionEditor } from './FunctionEditor';
 
 describe('FunctionEditor', () => {
@@ -49,7 +51,7 @@ describe('FunctionEditor', () => {
     { name: 'valid', parameters: ['arg', 'ARG'], message: 'Parameter names must be unique' },
   ])('reports invalid metadata and retains the draft: $message', ({ name, parameters, message }) => {
     const save = vi.fn();
-    render(<FunctionEditor functions={[{ identity: 'one', name: 'existing', parameters: [], body: '=1' }]} onCancel={vi.fn()} onSave={save} />);
+    render(<FunctionEditor functions={[{ name: 'existing', parameters: [], body: '=1' }]} onCancel={vi.fn()} onSave={save} />);
     fireEvent.change(screen.getByLabelText('Function name'), { target: { value: name } });
     parameters.forEach((parameter, index) => {
       fireEvent.click(screen.getByText('+ Add parameter'));
@@ -89,4 +91,16 @@ it('moves focus from a light formula editor without saving the function', () => 
   expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
   expect(body).toHaveValue('=42');
   expect(save).not.toHaveBeenCalled();
+});
+
+it('edits the projected function body rather than exposing stable IDs to the user', async () => {
+  const sheet = sheetDocument({ id: 'target', name: 'Before', rowCount: 1, columnCount: 1 });
+  const source = workbookWithSheets([sheet]);
+  const fn = { name: 'value', parameters: [], body: prepareFunctionBody('=@Before!A[1]', source, []) };
+  const workbook = { ...source, documents: { target: { ...sheet, name: 'After' } } };
+  const save = vi.fn().mockResolvedValue({ ok: true, value: {} });
+  render(<FunctionEditor initial={fn} functions={[fn]} workbook={workbook} onCancel={vi.fn()} onSave={save} />);
+  expect(screen.getByLabelText('Formula body')).toHaveValue('=@After!A[1]');
+  fireEvent.click(screen.getByText('Save'));
+  await waitFor(() => expect(save).toHaveBeenCalledWith({ name: 'value', parameters: [], body: '=@After!A[1]' }, 'value'));
 });

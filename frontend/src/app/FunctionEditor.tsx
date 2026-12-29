@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { matchesShortcut } from '@shared/keyboard/keymap';
 import type { FunctionDeclaration } from '@application/core/functionCommands';
 import type { FunctionResult } from '@application/react/workbookControllerTypes';
-import { validateCustomFunction } from '@calculation/customFunctions';
+import { displayFunctionBody, validateCustomFunction } from '@calculation/customFunctions';
 import { parseFormulaSyntax } from '@workbook/formula/syntax';
 import { workbookFormulaReferenceResolver } from '@workbook/formula/reference';
 import { FormulaEditorPanel } from '@application/react/FormulaEditorPanel';
@@ -10,7 +10,6 @@ import type { CustomFunction, ModelColumnType, Workbook } from '@workbook/core/m
 
 type Props = {
   initial?: CustomFunction;
-  savedName?: string;
   functions: readonly CustomFunction[];
   workbook?: Workbook;
   onCancel: () => void;
@@ -27,9 +26,9 @@ const messages: Record<string, string> = {
   'unknown-function': 'This function no longer exists. Cancel and reopen the manager.',
 };
 
-export function FunctionEditor({ initial, savedName, functions, workbook, onCancel, onSave }: Props) {
+export function FunctionEditor({ initial, functions, workbook, onCancel, onSave }: Props) {
   const [draft, setDraft] = useState<FunctionDeclaration>(() => initial
-    ? { name: initial.name, parameters: initial.parameters.map((parameter) => ({ ...parameter })), body: initial.body }
+    ? { name: initial.name, parameters: initial.parameters.map((parameter) => ({ ...parameter })), body: displayFunctionBody(initial, workbook) }
     : { name: '', parameters: [], body: '=' });
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -60,11 +59,11 @@ export function FunctionEditor({ initial, savedName, functions, workbook, onCanc
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (saving) return;
-    const validation = validateCustomFunction(draft, functions, savedName ?? initial?.name);
+    const validation = validateCustomFunction(draft, functions, initial?.name);
     if (validation) { setError(messages[validation]!); return; }
     setSaving(true);
     try {
-      const result = await onSave(draft, savedName ?? initial?.name);
+      const result = await onSave(draft, initial?.name);
       if (!result.ok) setError(messages[result.reason] ?? 'The function could not be saved. Check your connection and try again.');
     } catch {
       setError('The function could not be saved. Check your connection and try again.');
@@ -112,11 +111,10 @@ export function FunctionEditor({ initial, savedName, functions, workbook, onCanc
           }} onRawChange={(body) => setDraft((current) => ({ ...current, body }))}
           raw={draft.body} resolver={resolver} sheetNames={workbook ? Object.values(workbook.documents).map((sheet) => sheet.name) : []} propertyNames={parameters} parameters={parameters} customFunctions={functions} />
       </div>
-      <small>Use @ before parameter names, for example <code>=@amount * 2</code>.</small>
+      <small>Use @ before parameter names, for example <code>=@amount * 2</code>. Sheet references must include the sheet name, for example <code>@Budget!Amount[1]</code>.</small>
     </div>
     {malformed ? <p>Formula body is malformed. You can save it and correct it later.</p> : null}
     {error ? <p className="form-error" role="alert">{error}</p> : null}
-    {savedName ? <p role="status">The failed save was applied. Continue editing or cancel to keep the saved version.</p> : null}
     {saving ? <p role="status">Saving function…</p> : null}
     <div className="dialog-actions function-editor-actions"><button className="button-secondary" disabled={saving} onClick={onCancel} type="button">Cancel</button><button disabled={saving} type="submit">Save</button></div>
   </form>;

@@ -23,7 +23,7 @@ describe('structural deletion controller', () => {
   it.each(['row', 'column'] as const)('rolls back a failed persisted %s deletion', async (axis) => {
     const sheet = sheetDocument({ id: 's', name: 'Sheet', rowCount: 2, columnCount: 2 });
     const save = vi.fn().mockRejectedValue(new Error('offline'));
-    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]), apiClient: autosaveClient({ admitModelLifecycle: save }) }));
+    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]), apiClient: autosaveClient({ loadWorkbook: vi.fn().mockResolvedValue(workbookWithSheets([sheet])), admitModelLifecycle: save }) }));
     let completion!: Promise<{ ok: boolean; reason?: string }>;
     await act(async () => {
       const submission = axis === 'row'
@@ -89,7 +89,7 @@ it('rejects a stale identity before mutation and rolls back the entire sorted co
     expect(rejected).toEqual({ ok: false, reason: 'persistence-failed' });
   });
   expect(api.admitModelLifecycle).toHaveBeenCalledOnce();
-  const candidate = api.admitModelLifecycle.mock.calls[0]![2].documents.s!;
+  const candidate = api.admitModelLifecycle.mock.calls[0]![1].documents.s!;
   expect(candidate.content.columns).toEqual([spared]);
   expect(candidate.sorting).toEqual([sparedCriterion]);
   expect(publication.mock.calls.map(([, , phase]) => phase)).toEqual(['optimistic', 'rollback']);

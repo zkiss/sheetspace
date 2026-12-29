@@ -1,6 +1,6 @@
 import { SheetId } from '@workbook/core/model';
 import type { WorkbookOperationId, WorkbookPersistenceIntent } from '@application/core/userActions';
-import type { LifecycleReceipt } from './workbookApi';
+import type { LifecycleResult } from './workbookApi';
 
 export type OutboxStatus = 'queued' | 'running' | 'failed' | 'succeeded' | 'superseded' | 'blocked';
 export type OutboxEntry = {
@@ -12,7 +12,7 @@ export type OutboxEntry = {
   status: OutboxStatus;
   failure: unknown | undefined;
   sequence: number;
-  receipt?: LifecycleReceipt;
+  receipt?: LifecycleResult;
 };
 
 export type OutboxSnapshot = readonly OutboxEntry[];
@@ -21,7 +21,7 @@ export type TransportResult =
     kind: 'saved';
     revisions: readonly { sheetId: SheetId; revision: number }[];
     missingSheetIds?: readonly SheetId[];
-    receipt?: LifecycleReceipt;
+    receipt?: LifecycleResult;
   }
   | { kind: 'missing-sheet'; sheetIds: readonly SheetId[] }
   | { kind: 'blocked'; reason: string };
@@ -68,14 +68,19 @@ export class WorkbookOutbox {
     });
   }
   waitForAxisOrders(sheetId: SheetId): Promise<void> | undefined {
-    const hasUnsettled = () => this.entries.some((entry) => entry.intent.kind === 'write-axis-order'
-      && entry.intent.sheetId === sheetId && entry.status !== 'succeeded' && entry.status !== 'superseded');
-    if (!hasUnsettled()) return undefined;
-    return new Promise((resolve) => {
+    const orders = () => this.entries.filter((entry) => entry.intent.kind === 'write-axis-order' && entry.intent.sheetId === sheetId);
+    const failed = () => orders().some((entry) => entry.status === 'failed' || entry.status === 'blocked');
+    if (failed()) return Promise.reject(new Error('Reload the workbook before creating another axis.'));
+    if (!orders().some((entry) => entry.status === 'queued' || entry.status === 'running')) return undefined;
+    return new Promise((resolve, reject) => {
       const listener = () => {
-        if (hasUnsettled()) return;
-        this.listeners.delete(listener);
-        resolve();
+        if (failed()) {
+          this.listeners.delete(listener);
+          reject(new Error('Reload the workbook before creating another axis.'));
+        } else if (!orders().some((entry) => entry.status === 'queued' || entry.status === 'running')) {
+          this.listeners.delete(listener);
+          resolve();
+        }
       };
       this.listeners.add(listener);
     });
@@ -109,9 +114,7 @@ export class WorkbookOutbox {
         if (this.entries.some((boundary) => boundary.intent.kind === 'model-lifecycle' && boundary.sequence > entry.sequence)) continue;
         if (entry.status === 'queued' && entry.coalesceKey === coalesceKey) entry.status = 'superseded';
         if (entry.status === 'running' && entry.coalesceKey === coalesceKey) entry.status = 'superseded';
-        // A later frame move replaces a failed predecessor too. Keep its failure
-        // for inspection, but do not let the stale payload block the new intent.
-        if (entry.status === 'failed' && entry.coalesceKey === coalesceKey) entry.status = 'superseded';
+
       }
     }
     const entry: OutboxEntry = { operationId, intent: cloneIntent(intent), affectedSheetIds: affectedSheets(intent), policy, coalesceKey, status: 'queued', failure: undefined, sequence: this.nextSequence++ };
@@ -119,10 +122,11 @@ export class WorkbookOutbox {
   }
 
   remove(operationId: WorkbookOperationId) { this.entries = this.entries.filter((entry) => entry.operationId !== operationId); this.publish(); }
-  retry(operationId: WorkbookOperationId) {
-    const entry = this.require(operationId);
-    if (entry.status !== 'failed' && entry.status !== 'blocked') throw new Error(`Operation ${operationId} is not retryable.`);
-    entry.status = 'queued'; this.publish();
+  discardUnsettled() {
+    for (const entry of this.entries) {
+      if (entry.status !== 'succeeded' && entry.status !== 'superseded') entry.status = 'superseded';
+    }
+    this.publish();
   }
 
   /** Cancel replayable work made obsolete by deleting a sheet, without interrupting in-flight transport. */
@@ -213,7 +217,6 @@ export class WorkbookOutbox {
     });
   }
   private find(operationId: WorkbookOperationId) { return this.entries.find((entry) => entry.operationId === operationId); }
-  private require(operationId: WorkbookOperationId) { const entry = this.find(operationId); if (!entry) throw new Error(`Unknown outbox operation ${operationId}.`); return entry; }
   private isSuperseded(entry: OutboxEntry) { return entry.status === 'superseded'; }
   private publish() { const snapshot = this.snapshot(); this.listeners.forEach((listener) => listener(snapshot)); }
 }

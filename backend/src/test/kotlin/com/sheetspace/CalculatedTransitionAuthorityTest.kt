@@ -4,6 +4,7 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class CalculatedTransitionAuthorityTest {
@@ -21,7 +22,7 @@ class CalculatedTransitionAuthorityTest {
     }
 
     @Test
-    fun `deleted anchored target remains retained through lifecycle retry and same-state whole save`() = withSqliteStore { store ->
+    fun `deleted anchored target remains retained through same-state whole save`() = withSqliteStore { store ->
         val before = transitionWorkbook(anchored = true)
         store.saveWorkbook(before)
         val sheet = before.sheetsInOrder.first()
@@ -35,7 +36,7 @@ class CalculatedTransitionAuthorityTest {
         val saved = application.saveModelLifecycle(before, after)
 
         assertEquals(after.documents.getValue(sheet.id).tabularContent, saved.documents.getValue(sheet.id).tabularContent)
-        assertEquals(saved, application.saveModelLifecycle(before, after))
+        assertFailsWith<WorkbookApplicationException> { application.saveModelLifecycle(before, after) }
         store.saveWorkbook(saved)
         assertEquals(saved, store.loadWorkbookBundle())
         assertFalse(calculatedTransitionIsValid(emptyWorkbookState(), saved))
@@ -59,6 +60,34 @@ class CalculatedTransitionAuthorityTest {
         val template = sheet.modelFormulaBindings!!.getValue(LIFECYCLE_OUTPUT)
         val coordinate = CellCoordinate(row, sheet.modelColumnBindings.getValue(LIFECYCLE_OUTPUT))
         assertEquals(derivedFormulaRaw(template, after, 0, "=@A[1]*2", sheet.id.value), saved.documents.getValue(sheet.id).tabularContent.cellContents[coordinate])
+    }
+
+    @Test
+    fun `batch restoration cannot supply unrelated formulas or calculated columns`() = withSqliteStore { store ->
+        val before = transitionWorkbook()
+        store.saveWorkbook(before)
+        val sheet = before.sheetsInOrder.first()
+        val row = RowId.generate()
+        val input = sheet.modelColumnBindings.getValue(LIFECYCLE_INPUT)
+        val output = sheet.modelColumnBindings.getValue(LIFECYCLE_OUTPUT)
+        val appended = materializeDerivedContents(before.replaceSheet(sheet.copy(content = TabularContent(
+            sheet.tabularContent.rows + row, sheet.tabularContent.columns, sheet.tabularContent.cellContents,
+        ))))
+        val newSheet = appended.documents.getValue(sheet.id)
+        val coordinate = CellCoordinate(row, output)
+        val canonical = newSheet.tabularContent.cellContents.getValue(coordinate)
+        val application = DefaultWorkbookApplication(store)
+        listOf("=123", canonical.replace(input.value, output.value)).forEach { invalid ->
+            val bad = appended.replaceSheet(newSheet.copy(content = TabularContent(
+                newSheet.tabularContent.rows, newSheet.tabularContent.columns,
+                newSheet.tabularContent.cellContents + (coordinate to invalid),
+            )))
+            assertEquals(WorkbookApplicationError.CALCULATED_CELL_WRITE,
+                assertFailsWith<WorkbookApplicationException> { application.saveModelLifecycle(before, bad) }.error)
+            assertEquals(before, store.loadWorkbookBundle())
+        }
+        assertEquals(appended.documents.getValue(sheet.id).tabularContent,
+            application.saveModelLifecycle(before, appended).documents.getValue(sheet.id).tabularContent)
     }
 
     @Test

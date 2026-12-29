@@ -46,7 +46,7 @@ describe('compact workspace toolbar', () => {
     expect(toolbar.querySelector('.save-status-indicator')).not.toHaveClass('format-control-group');
   });
 
-  it('exposes create, changing live save status and a keyboard-accessible retry action', () => {
+  it('exposes create, changing live save status and a keyboard-accessible reload action', () => {
     const props = { onCreateSheet: vi.fn(), onRetryFailedSaves: vi.fn(), canRetryFailedSaves: false, titles, formatControls: <span>Formats</span> };
     const { rerender } = render(<WorkspaceToolbar {...props} saveStatus="saved" />);
     fireEvent.click(screen.getByRole('button', { name: 'New sheet' }));
@@ -56,9 +56,9 @@ describe('compact workspace toolbar', () => {
     expect(screen.getByRole('status', { name: 'Saving changes' })).toHaveTextContent('Saving changes');
     rerender(<WorkspaceToolbar {...props} saveStatus="failed" />);
     expect(screen.getByRole('status', { name: 'Save failed' })).toHaveTextContent('Save failed');
-    expect(screen.queryByRole('button', { name: /Retry/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Reload/ })).not.toBeInTheDocument();
     rerender(<WorkspaceToolbar {...props} saveStatus="failed" canRetryFailedSaves />);
-    fireEvent.click(screen.getByRole('button', { name: 'Save failed. Retry changes.' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save failed. Reload workbook.' }));
     expect(props.onRetryFailedSaves).toHaveBeenCalledOnce();
   });
 });

@@ -24,7 +24,7 @@ function setup() {
     sheetId: 'first', submission, coordinator, waitForPredecessors: vi.fn(async () => {}),
     currentWorkbook: () => current, loadWorkbook: vi.fn(async () => before),
     prepare: vi.fn(() => [saved.documents.first!, saved.documents.second!].map((sheet) => ({ sheetId: sheet.id, order: sheet.content.rows }))),
-    admit: vi.fn().mockResolvedValue({ rowId: 'new', alreadyCommitted: false, workbook: saved }), reconcile,
+    admit: vi.fn().mockResolvedValue({ rowId: 'new', workbook: saved }), reconcile,
   };
   return { before, saved, options, coordinator, submission, reconcile };
 }
@@ -45,27 +45,6 @@ describe('atomic admission', () => {
     expect(coordinator.revision('unchanged')).toBe(0);
   });
 
-  it('freezes the payload once and confirms current state after a lost response and later deletions', async () => {
-    const { options, before, submission, coordinator } = setup();
-    options.admit.mockRejectedValueOnce(new Error('lost response'));
-    await expect(admitEntryRecord(options)).rejects.toThrow('lost response');
-    const frozen = structuredClone(submission.request);
-    before.documents.second!.name = 'Mutated source';
-    options.prepare.mock.results[0]!.value[0]!.order.reverse();
-    const current = workbookWithSheets([sheetDocument({ id: 'third', name: 'Third' })]);
-    current.manifest.revision = 2;
-    current.dataModels = { model: { id: 'model', name: 'New model', columns: [] } };
-    options.admit.mockResolvedValue({ rowId: 'new', alreadyCommitted: true, workbook: current });
-    expect(await admitEntryRecord(options)).toEqual({ rowId: 'new', sheet: undefined });
-    expect(options.admit.mock.calls[0]).toEqual(options.admit.mock.calls[1]);
-    expect(submission.request).toEqual(frozen);
-    expect(options.prepare).toHaveBeenCalledOnce();
-    expect(options.loadWorkbook).toHaveBeenCalledOnce();
-    expect(options.currentWorkbook()).toEqual(current);
-    expect(coordinator.isSheetMissing('first')).toBe(true);
-    expect(coordinator.revision('third')).toBe(0);
-  });
-
   it('does not capture or dispatch when a predecessor failed', async () => {
     const { options } = setup();
     options.waitForPredecessors.mockRejectedValue(new Error('failed save'));
@@ -73,23 +52,19 @@ describe('atomic admission', () => {
     expect(options.admit).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { rowId: 'other', alreadyCommitted: true },
-    { rowId: 'new', alreadyCommitted: undefined },
-    { rowId: 'new', alreadyCommitted: false },
-  ])('retains the request without adopting an ambiguous confirmation %j', async (response) => {
-    const { options, before, submission } = setup();
-    options.admit.mockResolvedValue({ ...response, workbook: before });
+  it('reloads authority after a malformed acknowledgement without retry', async () => {
+    const { options, before } = setup();
+    options.admit.mockResolvedValue({ rowId: 'other', workbook: before });
     await expect(admitEntryRecord(options)).rejects.toThrow('did not match');
-    expect(submission.request).toBeDefined();
-    expect(options.reconcile).toHaveBeenCalledTimes(1);
+    expect(options.admit).toHaveBeenCalledOnce();
+    expect(options.reconcile).toHaveBeenCalledTimes(2);
   });
 
   it('rejects stale snapshots as a whole instead of mixing old metadata with new sheets', async () => {
     const { options, coordinator, before, saved } = setup();
     options.admit.mockImplementation(async () => {
       coordinator.recordRevision('second', 3);
-      return { rowId: 'new', alreadyCommitted: false, workbook: saved };
+      return { rowId: 'new', workbook: saved };
     });
     await expect(admitEntryRecord(options)).rejects.toThrow('Could not load the latest workbook.');
     expect(options.currentWorkbook()).toEqual(before);
@@ -107,9 +82,9 @@ describe('atomic admission', () => {
   });
 
   it('uses ordinary tail admission without guessing sorting when prepare is absent', async () => {
-    const { options, submission } = setup();
+    const { options } = setup();
     await admitEntryRecord({ ...options, prepare: undefined });
-    expect(submission.request!.rowOrders).toEqual([]);
+    expect(options.admit.mock.calls[0]![1].rowOrders).toEqual([]);
   });
 });
 

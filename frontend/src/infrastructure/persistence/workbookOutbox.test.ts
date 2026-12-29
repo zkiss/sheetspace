@@ -19,11 +19,7 @@ describe('WorkbookOutbox', () => {
     expect(outbox.modelTransitionIsBlockedByFailedPrerequisite('save')).toBe(false);
     expect(outbox.modelTransitionIsBlockedByFailedPrerequisite('model')).toBe(true);
     expect(finished).not.toHaveBeenCalled();
-    outbox.retry('save');
-    outbox.retry('model');
-    const transport = { execute: async () => ({ kind: 'saved', revisions: [] } as const) };
-    await outbox.executeNext(transport);
-    await outbox.executeNext(transport);
+    outbox.discardUnsettled();
     await waiting;
     expect(finished).toHaveBeenCalledOnce();
     expect(outbox.hasModelTransition()).toBe(false);
@@ -53,11 +49,6 @@ describe('WorkbookOutbox', () => {
     const outbox = new WorkbookOutbox(); const calls: string[] = [];
     outbox.enqueue('z', { kind: 'update-sheet-z-order', updates: [{ sheetId: 'a', zIndex: 2 }, { sheetId: 'b', zIndex: 1 }] }); outbox.enqueue('a', rename('a', 'after'));
     await outbox.executeNext({ execute: async (entry) => { calls.push(entry.intent.kind); return { kind: 'saved', revisions: [] }; } }); await outbox.executeNext({ execute: async (entry) => { calls.push(entry.intent.kind); return { kind: 'saved', revisions: [] }; } }); expect(calls).toEqual(['update-sheet-z-order', 'rename-sheet']);
-  });
-  it('coalesces moves separately from layout work and preserves retry payload identity', async () => {
-    const outbox = new WorkbookOutbox(); outbox.enqueue('resize', { kind: 'update-sheet-frame-layout', sheetId: 'a', position: { x: 1, y: 1 }, size: { width: 2, height: 2 } }); outbox.enqueue('move-1', { kind: 'update-sheet-position', sheetId: 'a', position: { x: 3, y: 3 } }); outbox.enqueue('move-2', { kind: 'update-sheet-position', sheetId: 'a', position: { x: 4, y: 4 } });
-    expect(outbox.inspect('resize')?.status).toBe('queued'); expect(outbox.inspect('move-1')?.status).toBe('superseded');
-    await outbox.executeNext({ execute: async () => { throw new Error('offline'); } }); expect(outbox.inspect('resize')?.status).toBe('failed'); outbox.retry('resize'); expect(outbox.inspect('resize')?.operationId).toBe('resize');
   });
   it('retains an in-flight resize and only the latest queued layout payload', async () => {
     const firstRequest = deferred<void>();
@@ -93,27 +84,6 @@ describe('WorkbookOutbox', () => {
 
     expect(layouts).toEqual([{ x: 1, width: 10 }, { x: 3, width: 30 }]);
   });
-  it('supersedes a failed resize with its latest replacement', async () => {
-    const outbox = new WorkbookOutbox();
-    const oldLayout = {
-      kind: 'update-sheet-frame-layout' as const,
-      sheetId: 'a',
-      position: { x: 1, y: 1 },
-      size: { width: 10, height: 10 },
-    };
-    outbox.enqueue('old-resize', oldLayout);
-    await outbox.executeNext({ execute: async () => { throw new Error('offline'); } });
-    const failure = outbox.inspect('old-resize')?.failure;
-
-    outbox.enqueue('new-resize', {
-      ...oldLayout,
-      position: { x: 2, y: 2 },
-      size: { width: 20, height: 20 },
-    });
-
-    expect(outbox.inspect('old-resize')).toMatchObject({ status: 'superseded', failure });
-    expect(outbox.inspect('new-resize')?.status).toBe('queued');
-  });
   it('waits for a superseded in-flight move before sending its replacement', async () => {
     const request = deferred<void>(); const outbox = new WorkbookOutbox(); const calls: string[] = [];
     outbox.enqueue('old', { kind: 'update-sheet-position', sheetId: 'a', position: { x: 1, y: 1 } });
@@ -121,36 +91,6 @@ describe('WorkbookOutbox', () => {
     outbox.enqueue('new', { kind: 'update-sheet-position', sheetId: 'a', position: { x: 2, y: 2 } });
     expect(await outbox.executeNext({ execute: async () => { calls.push('new'); return { kind: 'saved', revisions: [] }; } })).toBeUndefined();
     request.resolve(); await running; await outbox.executeNext({ execute: async () => { calls.push('new'); return { kind: 'saved', revisions: [] }; } }); expect(calls).toEqual(['old', 'new']);
-  });
-  it('supersedes a failed move so its newer replacement can run', async () => {
-    const outbox = new WorkbookOutbox(); const calls: string[] = [];
-    outbox.enqueue('old', { kind: 'update-sheet-position', sheetId: 'a', position: { x: 1, y: 1 } });
-    await outbox.executeNext({ execute: async () => { throw new Error('offline'); } });
-    const failure = outbox.inspect('old')?.failure;
-    outbox.enqueue('new', { kind: 'update-sheet-position', sheetId: 'a', position: { x: 2, y: 2 } });
-    expect(outbox.inspect('old')).toMatchObject({ status: 'superseded', failure });
-    await outbox.executeNext({ execute: async (entry) => { calls.push(entry.intent.kind === 'update-sheet-position' ? String(entry.intent.position.x) : 'unexpected'); return { kind: 'saved', revisions: [] }; } });
-    expect(calls).toEqual(['2']);
-  });
-  it('retries the immutable original payload and retains its last failure until success', async () => {
-    const outbox = new WorkbookOutbox();
-    const intent = { kind: 'update-sheet-position' as const, sheetId: 'a', position: { x: 1, y: 2 } };
-    const failure = new Error('offline');
-    outbox.enqueue('move', intent);
-    await outbox.executeNext({ execute: async () => { throw failure; } });
-
-    intent.position.x = 99;
-    const inspected = outbox.inspect('move')!;
-    const snapshotted = outbox.snapshot()[0];
-    if (inspected.intent.kind === 'update-sheet-position') inspected.intent.position.y = 88;
-    if (snapshotted.intent.kind === 'update-sheet-position') snapshotted.intent.position.x = 77;
-
-    outbox.retry('move');
-    expect(outbox.inspect('move')).toMatchObject({ status: 'queued', failure });
-    const execute = vi.fn(async () => ({ kind: 'saved', revisions: [] } as const));
-    await outbox.executeNext({ execute });
-    expect(execute).toHaveBeenCalledWith(expect.objectContaining({ intent: { kind: 'update-sheet-position', sheetId: 'a', position: { x: 1, y: 2 } } }));
-    expect(outbox.inspect('move')).toMatchObject({ status: 'succeeded', failure: undefined });
   });
   it('clones every cell transition at enqueue, snapshot, and transport boundaries', async () => {
     const outbox = new WorkbookOutbox();
@@ -176,25 +116,6 @@ describe('WorkbookOutbox', () => {
       kind: 'write-cells', writes: [{ sheetId: 'a', rowId: 'r', columnId: 'c', beforeRaw: ' before ', afterRaw: '=@a[1]' }],
     });
   });
-  it('holds inverse cell writes behind a failed predecessor and retries its original identity', async () => {
-    const outbox = new WorkbookOutbox();
-    const original = { kind: 'write-cells' as const, writes: [{ sheetId: 'a', rowId: 'r', columnId: 'c', beforeRaw: null, afterRaw: '7' }] };
-    const inverse = { kind: 'write-cells' as const, writes: [{ sheetId: 'a', rowId: 'r', columnId: 'c', beforeRaw: '7', afterRaw: null }] };
-    const sent: string[] = [];
-    outbox.enqueue('original', original);
-    outbox.enqueue('undo', inverse);
-
-    await outbox.executeNext({ execute: async (entry) => { sent.push(entry.operationId); throw new Error('offline'); } });
-    expect(outbox.inspect('original')).toMatchObject({ operationId: 'original', status: 'failed' });
-    expect(await outbox.executeNext({ execute: async (entry) => { sent.push(entry.operationId); return { kind: 'saved', revisions: [] }; } })).toBeUndefined();
-
-    outbox.retry('original');
-    await outbox.executeNext({ execute: async (entry) => { sent.push(entry.operationId); return { kind: 'saved', revisions: [] }; } });
-    await outbox.executeNext({ execute: async (entry) => { sent.push(entry.operationId); return { kind: 'saved', revisions: [] }; } });
-
-    expect(sent).toEqual(['original', 'original', 'undo']);
-    expect(outbox.inspect('undo')?.intent).toEqual(inverse);
-  });
   it('blocks a queued model transition when an earlier ordinary save fails', async () => {
     const outbox = new WorkbookOutbox();
     const workbook = { manifest: { version: 1, revision: 0, sheetIds: [] }, documents: {} } as Workbook;
@@ -219,10 +140,7 @@ describe('WorkbookOutbox', () => {
     if (returned!.intent.kind === 'update-sheet-position') returned!.intent.position.x = 99;
 
     expect(outbox.inspect('move')).toMatchObject({ status: 'failed', affectedSheetIds: ['a'] });
-    outbox.retry('move');
-    const execute = vi.fn(async () => ({ kind: 'saved', revisions: [] } as const));
-    await outbox.executeNext({ execute });
-    expect(execute).toHaveBeenCalledWith(expect.objectContaining({ intent: { kind: 'update-sheet-position', sheetId: 'a', position: { x: 1, y: 2 } } }));
+    expect(outbox.inspect('move')!.intent).toEqual({ kind: 'update-sheet-position', sheetId: 'a', position: { x: 1, y: 2 } });
   });
 });
 
@@ -261,15 +179,4 @@ it.each(['failed', 'blocked'] as const)('allows a delete to supersede a %s ordin
   expect(remove).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ operationId: 'delete' }));
   outbox.supersedeSheetOperations('a', 'delete');
   expect(outbox.inspect('write')?.status).toBe('superseded');
-});
-
-it('does not admit a duplicate operation or requeue a confirmed save', async () => {
-  const outbox = new WorkbookOutbox();
-  outbox.enqueue('same-op', rename('a', 'Original'));
-  expect(() => outbox.enqueue('same-op', rename('b', 'Different'))).toThrow('Duplicate outbox operation same-op');
-  const execute = vi.fn(async () => ({ kind: 'saved' as const, revisions: [] }));
-  await outbox.executeNext({ execute });
-  expect(() => outbox.retry('same-op')).toThrow('Operation same-op is not retryable');
-  await expect(outbox.executeNext({ execute })).resolves.toBeUndefined();
-  expect(execute).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ intent: rename('a', 'Original') }));
 });

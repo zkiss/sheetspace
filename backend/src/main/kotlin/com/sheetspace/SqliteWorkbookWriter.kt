@@ -19,7 +19,6 @@ internal class SqliteWorkbookWriter(
     private val cellWriter = SqliteCellWriter(connection)
 
     fun replaceAll(workbook: WorkbookState) {
-        SqliteSheetIdentityHistory(connection).reconcile(reader.loadWorkbookBundle().documents.keys, workbook.documents.keys)
         connection.createStatement().use { it.executeUpdate("DELETE FROM sheet_documents") }
         connection.createStatement().use { it.executeUpdate("DELETE FROM data_models") }
         workbook.dataModels.values.forEach(::insertDataModel)
@@ -85,8 +84,7 @@ internal class SqliteWorkbookWriter(
         return reader.loadSheet(sheetId) ?: error("Updated sheet disappeared: ${expected.sheetId}")
     }
 
-    fun persistChanges(current: WorkbookState, updated: WorkbookState, restored: Set<SheetId> = emptySet()) {
-        SqliteSheetIdentityHistory(connection).reconcile(current.documents.keys, updated.documents.keys, restored)
+    fun persistChanges(current: WorkbookState, updated: WorkbookState) {
         if (current.functions != updated.functions) replaceFunctions(updated.functions)
         updated.dataModels.values.forEach { updatedModel ->
             val currentModel = current.dataModels[updatedModel.id]

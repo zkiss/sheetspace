@@ -12,8 +12,8 @@ export type StoredFormulaProjection = {
   analysis: StoredFormulaAnalysis;
 };
 
-export function projectStoredFormula(content: string, workbook: Workbook, currentSheetId = ''): StoredFormulaProjection {
-  const analysis = analyzeStoredFormula(content, workbook, currentSheetId);
+export function projectStoredFormula(content: string, workbook: Workbook, currentSheetId = '', parameters?: readonly string[]): StoredFormulaProjection {
+  const analysis = analyzeStoredFormula(content, workbook, currentSheetId, parameters);
   const resolver = workbookFormulaReferenceResolver(workbook, currentSheetId);
   const edits = [
     ...opaqueFormulaText(content).map((span) => ({ ...span, reference: false })),

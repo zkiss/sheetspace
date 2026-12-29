@@ -11,7 +11,7 @@ import { useSavedSheetAutosave } from './useSavedSheetAutosave';
 import { useGridAxisCreationOperations } from './useGridAxisCreationOperations';
 import { WorkbookPersistenceCoordinator } from '@infrastructure/persistence/workbookPersistenceCoordinator';
 
-const receipt = (operationId: string, workbook: Workbook) => ({ operationId, transitionId: 'dd36b1da-89af-4d7d-b81e-17a9c426f6e4', alreadyCommitted: false, workbook });
+const receipt = (_before: unknown, workbook: Workbook) => ({ workbook });
 
 function renderAutosave(apiClient: Partial<WorkbookApi>, initialWorkbook: Workbook) {
   return renderHook(() => {
@@ -38,7 +38,7 @@ describe('useSavedSheetAutosave', () => {
     const removed = workbookWithSheets([source]);
     const recreated = workbookWithSheets([source, { ...target, revision: 0 }]);
     const pending = deferred<Workbook>();
-    const admitModelLifecycle = vi.fn().mockImplementationOnce(async (operationId: string) => receipt(operationId, removed)).mockImplementationOnce(async (operationId: string) => receipt(operationId, await pending.promise));
+    const admitModelLifecycle = vi.fn().mockImplementationOnce(async (operationId: Workbook) => receipt(operationId, removed)).mockImplementationOnce(async (operationId: Workbook) => receipt(operationId, await pending.promise));
     const appendRow = vi.fn().mockResolvedValue({ sheetId: target.id, revision: 1, rowCount: 21, rowId: 'row' });
     const writeCells = vi.fn().mockResolvedValue({ sheets: [{ sheetId: target.id, revision: 2 }] });
     const updateSheetFrameLayout = vi.fn().mockResolvedValue({ sheetId: target.id, revision: 3 });
@@ -81,7 +81,7 @@ describe('useSavedSheetAutosave', () => {
     const before = workbookWithSheets([source, target]);
     const removed = workbookWithSheets([source]);
     const recreated = workbookWithSheets([source, { ...target, revision: 0 }]);
-    const admitModelLifecycle = vi.fn().mockImplementationOnce(async (operationId: string) => receipt(operationId, removed)).mockImplementationOnce(async (operationId: string) => receipt(operationId, recreated));
+    const admitModelLifecycle = vi.fn().mockImplementationOnce(async (operationId: Workbook) => receipt(operationId, removed)).mockImplementationOnce(async (operationId: Workbook) => receipt(operationId, recreated));
     const renameSheet = vi.fn().mockResolvedValue({ sheetId: target.id, revision: 1 });
     const { result } = renderAutosave({ admitModelLifecycle, renameSheet }, before);
 
@@ -112,35 +112,6 @@ describe('useSavedSheetAutosave', () => {
     expect(findSheetById(result.current.workbook, sheet.id)?.revision).toBe(2);
   });
 
-  it('retains an inspectable failure and retries the same operation payload without local application', async () => {
-    const sheet = positionedSheet('sheet-inputs', 'Inputs', { x: 0, y: 0 });
-    const retry = deferred<SheetRevisionResponse>();
-    const renameSheet = vi.fn()
-      .mockRejectedValueOnce(new Error('offline'))
-      .mockReturnValueOnce(retry.promise);
-    const { result } = renderAutosave({ renameSheet }, workbookWithSheets([sheet]));
-
-    act(() => result.current.autosave.enqueue('rename-identity', {
-      kind: 'rename-sheet', sheetId: sheet.id, name: 'Retained payload',
-    }));
-    await waitFor(() => expect(result.current.autosave.saveStatus).toBe('failed'));
-    expect(result.current.autosave.outboxSnapshot[0]).toMatchObject({
-      operationId: 'rename-identity',
-      intent: { kind: 'rename-sheet', sheetId: sheet.id, name: 'Retained payload' },
-      status: 'failed',
-      failure: expect.any(Error),
-    });
-
-    act(() => result.current.autosave.retryFailedSaves());
-    expect(result.current.autosave.saveStatus).toBe('saving');
-    expect(renameSheet).toHaveBeenNthCalledWith(2, sheet.id, 'Retained payload', { revision: 0 });
-    retry.resolve({ sheetId: sheet.id, revision: 1 });
-    await waitFor(() => expect(result.current.autosave.saveStatus).toBe('saved'));
-    expect(result.current.autosave.outboxSnapshot[0]).toMatchObject({
-      operationId: 'rename-identity', status: 'succeeded', failure: undefined,
-    });
-  });
-
   it('does not enqueue persistence while autosave is disabled', () => {
     const sheet = positionedSheet('sheet-inputs', 'Inputs', { x: 0, y: 0 });
     const apiClient = { renameSheet: vi.fn() };
@@ -161,23 +132,13 @@ describe('useSavedSheetAutosave', () => {
     expect(apiClient.renameSheet).not.toHaveBeenCalled();
   });
 
-  it('persists a moved survivor before removing a different missing z-order member', async () => {
+  it('does not reapply a conflicted z-order and reloads the surviving sheets', async () => {
     const missing = positionedSheet('sheet-missing', 'Missing', { x: 0, y: 0 });
     const crossed = positionedSheet('sheet-crossed', 'Crossed', { x: 300, y: 0 });
     const moved = positionedSheet('sheet-moved', 'Moved', { x: 600, y: 0 });
-    const survivorSave = deferred<{ sheets: Array<{ sheetId: string; revision: number }> }>();
-    const updateSheetZOrder = vi.fn()
-      .mockRejectedValueOnce(new WorkbookApiError('conflict', 409, 'sheet-revision-conflict'))
-      .mockReturnValueOnce(survivorSave.promise);
-    const apiClient: Partial<WorkbookApi> = {
-      loadSheet: vi.fn().mockImplementation(async (sheetId: string) => {
-        if (sheetId === missing.id) {
-          throw new WorkbookApiError('missing', 404, 'sheet-not-found');
-        }
-        return { ...(sheetId === crossed.id ? crossed : moved), revision: sheetId === crossed.id ? 7 : 8 };
-      }),
-      updateSheetZOrder,
-    };
+    const server = workbookWithSheets([{ ...crossed, revision: 7 }, { ...moved, revision: 8 }]);
+    const updateSheetZOrder = vi.fn().mockRejectedValueOnce(new WorkbookApiError('conflict', 409, 'sheet-revision-conflict'));
+    const apiClient = { loadWorkbook: vi.fn().mockResolvedValue(server), updateSheetZOrder, renameSheet: vi.fn() };
     const { result } = renderAutosave(apiClient, workbookWithSheets([missing, crossed, moved]));
 
     act(() => {
@@ -194,27 +155,33 @@ describe('useSavedSheetAutosave', () => {
       });
     });
 
-    await waitFor(() => expect(updateSheetZOrder).toHaveBeenCalledTimes(2));
-    expect(updateSheetZOrder).toHaveBeenNthCalledWith(2, [
-      { sheetId: crossed.id, expectedRevision: 7, zIndex: 1 },
-      { sheetId: moved.id, expectedRevision: 8, zIndex: 2 },
-    ]);
-    expect(result.current.autosave.saveStatus).toBe('saving');
+    await waitFor(() => expect(result.current.autosave.saveStatus).toBe('failed'));
+    expect(updateSheetZOrder).toHaveBeenCalledTimes(1);
+    expect(apiClient.renameSheet).not.toHaveBeenCalled();
     expect(result.current.workbook.manifest.sheetIds).toContain(missing.id);
-
-    survivorSave.resolve({
-      sheets: [
-        { sheetId: crossed.id, revision: 9 },
-        { sheetId: moved.id, revision: 10 },
-      ],
-    });
+    await act(async () => { await result.current.autosave.retryFailedSaves(); });
     await waitFor(() => expect(result.current.autosave.saveStatus).toBe('saved'));
-    expect(result.current.workbook.manifest.sheetIds).toEqual([crossed.id, moved.id]);
-    expect(findSheetById(result.current.workbook, crossed.id)?.revision).toBe(9);
-    expect(findSheetById(result.current.workbook, moved.id)?.revision).toBe(10);
-    expect(result.current.autosave.outboxSnapshot).toEqual(expect.arrayContaining([
-      expect.objectContaining({ operationId: 'missing-rename', status: 'superseded' }),
-      expect.objectContaining({ operationId: 'z-order', status: 'succeeded' }),
-    ]));
+    expect(result.current.workbook).toEqual(server);
+    expect(updateSheetZOrder).toHaveBeenCalledTimes(1);
+    expect(apiClient.renameSheet).not.toHaveBeenCalled();
   });
+});
+
+it('keeps the failed write when the explicit reload fails and prevents duplicate reloads', async () => {
+  const sheet = positionedSheet('s', 'Source', { x: 0, y: 0 });
+  const workbook = workbookWithSheets([sheet]);
+  const reload = deferred<Workbook>();
+  const loadWorkbook = vi.fn(() => reload.promise);
+  const renameSheet = vi.fn().mockRejectedValue(new Error('offline'));
+  const { result } = renderAutosave({ loadWorkbook, renameSheet }, workbook);
+  act(() => result.current.autosave.enqueue('rename', { kind: 'rename-sheet', sheetId: sheet.id, name: 'Local' }));
+  await waitFor(() => expect(result.current.autosave.saveStatus).toBe('failed'));
+  let first: Promise<boolean>;
+  act(() => { first = result.current.autosave.retryFailedSaves(); });
+  await waitFor(() => expect(loadWorkbook).toHaveBeenCalledOnce());
+  await expect(result.current.autosave.retryFailedSaves()).resolves.toBe(false);
+  await act(async () => { reload.reject(new Error('still offline')); expect(await first!).toBe(false); });
+  expect(result.current.autosave.saveStatus).toBe('failed');
+  expect(result.current.workbook).toEqual(workbook);
+  expect(renameSheet).toHaveBeenCalledOnce();
 });

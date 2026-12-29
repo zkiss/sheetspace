@@ -1,36 +1,27 @@
 import type { CustomFunction, Workbook } from '../core/model';
-import { namedColumns } from '../core/columnNames';
-import { functionBodyReferences, prepareFunctionBody } from './formulaPreparation';
 import { analyzeStoredFormula } from './storedFormulaAnalysis';
+import { requireStoredFormula } from './storedFormula';
 import { parseFormulaSyntax, type FormulaDiagnostic } from './syntax';
 
-/** Analyze editable user text and bind its references only in the invoking sheet. */
-export function analyzeFunctionBody(definition: CustomFunction, workbook: Workbook, callerSheetId: string) {
+/** Function storage accepts arbitrary strings; malformed storage syntax is not a trusted formula. */
+export function storedFunctionBody(body: string) {
+  if (!body.startsWith('=')) return undefined;
+  try { return requireStoredFormula(body); } catch { return undefined; }
+}
+
+/** A saved function is evaluated from its global, stored body, never from a caller's sheet. */
+export function analyzeFunctionBody(definition: CustomFunction, workbook: Workbook) {
   const parameters = definition.parameters.map((parameter) => parameter.name);
-  const syntax = parseFormulaSyntax(definition.body, {
-    referenceMode: 'user', parameters,
-    isNamedColumn: (qualifier, name) => {
-      const sheet = qualifier === undefined ? workbook.documents[callerSheetId] : Object.values(workbook.documents).find((item) => item.name === qualifier);
-      return Boolean(sheet && namedColumns(workbook, sheet).some((column) => column.name === name));
-    },
-  });
-  if (syntax.result.kind === 'not-formula') {
+  const content = storedFunctionBody(definition.body);
+  if (!content) {
+    const syntax = parseFormulaSyntax(definition.body, { parameters });
     const diagnostics: FormulaDiagnostic[] = [{ kind: 'syntax', code: '#PARSE!', sourceSpan: { start: 0, end: definition.body.length } }];
     return { syntax, diagnostics, bound: undefined };
   }
-  const content = definition.bodyBindings?.[callerSheetId] ?? (definition.bodyBindings === undefined ? prepareFunctionBody(definition.body, workbook, callerSheetId, parameters) : undefined);
-  if (!content) {
-    const diagnostics: FormulaDiagnostic[] = [{ kind: 'reference', code: '#REF!', sourceSpan: { start: 0, end: definition.body.length } }];
-    return { syntax, diagnostics, bound: undefined };
+  const bound = analyzeStoredFormula(content, workbook, '', parameters);
+  if (bound.references.some(({ lexeme }) => !lexeme.qualifier)) {
+    // Even a directly supplied stored string cannot acquire caller-relative meaning.
+    return { syntax: bound.syntax, diagnostics: bound.diagnostics, bound: { ...bound, result: { kind: 'error' as const, raw: definition.body, error: '#REF!' as const } } };
   }
-  const bound = analyzeStoredFormula(content, workbook, callerSheetId, parameters);
-  const committed = functionBodyReferences(definition.body, content, workbook, callerSheetId, parameters);
-  const referenceDiagnostics = syntax.referenceLexemes.flatMap((lexeme): FormulaDiagnostic[] => {
-    const existing = committed.find(({ raw }) => raw.start === lexeme.sourceSpan.start && raw.end === lexeme.sourceSpan.end);
-    if (existing) return existing.live ? [] : [{ kind: 'reference', code: '#REF!', sourceSpan: lexeme.sourceSpan }];
-    const fragment = `=${definition.body.slice(lexeme.sourceSpan.start, lexeme.sourceSpan.end)}`;
-    const reference = analyzeStoredFormula(prepareFunctionBody(fragment, workbook, callerSheetId, parameters), workbook, callerSheetId, parameters);
-    return reference.references.length === 1 && reference.references[0].live ? [] : [{ kind: 'reference', code: '#REF!', sourceSpan: lexeme.sourceSpan }];
-  });
-  return { syntax, diagnostics: [...syntax.diagnostics.filter((diagnostic) => diagnostic.kind !== 'reference'), ...referenceDiagnostics], bound };
+  return { syntax: bound.syntax, diagnostics: bound.diagnostics, bound };
 }

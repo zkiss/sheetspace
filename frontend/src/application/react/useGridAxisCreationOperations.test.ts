@@ -3,7 +3,7 @@ import { useCallback, useRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { useGridAxisCreationOperations } from './useGridAxisCreationOperations';
 import { WorkbookPersistenceCoordinator } from '@infrastructure/persistence/workbookPersistenceCoordinator';
-import { WorkbookApiError, workbookApi, type WorkbookApi } from '@infrastructure/persistence/workbookApi';
+import { workbookApi, type WorkbookApi } from '@infrastructure/persistence/workbookApi';
 import type { SetWorkbook } from '@calculation/workbookCalculation';
 import { positionedSheet, workbookWithSheets } from '@test-support/workbookFactories';
 import { deferred } from '@test-support/apiClients';
@@ -128,54 +128,27 @@ describe('useGridAxisCreationOperations', () => {
     await waitFor(() => expect(hook.result.current.saveStatus).toBe('saved'));
   });
 
-  it('supersedes a failed append when a later append for the same sheet succeeds', async () => {
-    const appendRow = vi.fn()
-      .mockRejectedValueOnce(new Error('temporary failure'))
-      .mockResolvedValueOnce({ sheetId: 'sheet-inputs', revision: 4, rowCount: 21, rowId: 'server-row' });
-    const { hook, sheet } = renderAxisOperations({ apiClient: { appendRow } });
-
-    act(() => hook.result.current.appendRow(sheet.id));
-    await waitFor(() => expect(hook.result.current.saveStatus).toBe('failed'));
-    act(() => hook.result.current.appendRow(sheet.id));
-    await waitFor(() => expect(appendRow).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(hook.result.current.saveStatus).toBe('saved'));
-  });
-
-  it.each(['succeeds', 'fails'] as const)('retires a failed row while its already-queued column %s', async (outcome) => {
+  it('blocks a queued column after a failed row and discards both on reload', async () => {
     const row = deferred<{ sheetId: string; revision: number; rowCount: number; rowId: string }>();
-    const column = deferred<{ sheetId: string; revision: number; columnCount: number; columnId: string }>();
     const appendRow = vi.fn(() => row.promise);
-    const appendColumn = vi.fn(() => column.promise);
+    const appendColumn = vi.fn(async () => ({ sheetId: 'sheet-inputs', revision: 4, columnCount: 11, columnId: 'new-column' }));
     const { hook, sheet, reconcile } = renderAxisOperations({ apiClient: { appendRow, appendColumn } });
     act(() => { hook.result.current.appendRow(sheet.id); hook.result.current.appendColumn(sheet.id); });
     await waitFor(() => expect(appendRow).toHaveBeenCalledOnce());
     expect(appendColumn).not.toHaveBeenCalled();
-    expect(hook.result.current.creatingAxes[sheet.id]?.rows).toHaveLength(1);
-    expect(hook.result.current.creatingAxes[sheet.id]?.columns).toHaveLength(1);
     await act(async () => row.reject(new Error('first failed')));
-    await waitFor(() => expect(appendColumn).toHaveBeenCalledOnce());
-    expect(hook.result.current.saveStatus).toBe('saving');
-    expect(hook.result.current.hasUnsettled()).toBe(true);
+    await waitFor(() => expect(hook.result.current.saveStatus).toBe('failed'));
     expect(hook.result.current.hasUnsettledSheet(sheet.id)).toBe(true);
-    expect(hook.result.current.hasUnsettledSheet('other')).toBe(false);
-    expect(hook.result.current.creatingAxes[sheet.id]?.rows).toHaveLength(0);
-    expect(hook.result.current.creatingAxes[sheet.id]?.columns).toHaveLength(1);
-    if (outcome === 'fails') {
-      await act(async () => column.reject(new Error('second failed')));
-      await waitFor(() => expect(hook.result.current.saveStatus).toBe('failed'));
-      expect(hook.result.current.hasUnsettledSheet(sheet.id)).toBe(true);
-      expect(reconcile).not.toHaveBeenCalled();
-    } else {
-      await act(async () => column.resolve({ sheetId: sheet.id, revision: 4, columnCount: 11, columnId: 'new-column' }));
-      await waitFor(() => expect(hook.result.current.saveStatus).toBe('saved'));
-      expect(hook.result.current.hasUnsettled()).toBe(false);
-      expect(hook.result.current.hasUnsettledSheet(sheet.id)).toBe(false);
-      expect(reconcile).toHaveBeenCalledOnce();
-      expect(reconcile).toHaveBeenCalledWith({ kind: 'append-column', sheetId: sheet.id, columnId: 'new-column' });
-    }
-    expect(hook.result.current.creatingAxes[sheet.id]).toBeUndefined();
-    expect(appendRow).toHaveBeenCalledOnce();
-    expect(appendColumn).toHaveBeenCalledOnce();
+    expect(appendColumn).not.toHaveBeenCalled();
+    expect(reconcile).not.toHaveBeenCalled();
+    act(() => hook.result.current.discardUnsettled());
+    await waitFor(() => expect(hook.result.current.saveStatus).toBe('saved'));
+    expect(hook.result.current.hasUnsettled()).toBe(false);
+    expect(appendColumn).not.toHaveBeenCalled();
+    act(() => hook.result.current.appendColumn(sheet.id));
+    await waitFor(() => expect(appendColumn).toHaveBeenCalledOnce());
+    await waitFor(() => expect(hook.result.current.saveStatus).toBe('saved'));
+    expect(reconcile).toHaveBeenCalledWith({ kind: 'append-column', sheetId: sheet.id, columnId: 'new-column' });
   });
 
   it('does not issue a queued request after its sheet becomes missing', async () => {
@@ -191,32 +164,6 @@ describe('useGridAxisCreationOperations', () => {
     await waitFor(() => expect(hook.result.current.saveStatus).toBe('saved'));
 
     expect(appendRow).not.toHaveBeenCalled();
-  });
-
-  it('cancels a conflict retry when reloading confirms the sheet is missing', async () => {
-    const appendRow = vi.fn().mockRejectedValue(new WorkbookApiError('conflict', 409, 'sheet-revision-conflict'));
-    const loadSheet = vi.fn().mockRejectedValue(new WorkbookApiError('missing', 404, 'sheet-not-found'));
-    const { coordinator, hook, sheet } = renderAxisOperations({ apiClient: { appendRow, loadSheet } });
-
-    act(() => hook.result.current.appendRow(sheet.id));
-
-    await waitFor(() => expect(loadSheet).toHaveBeenCalledWith(sheet.id));
-    await waitFor(() => expect(hook.result.current.creatingAxes[sheet.id]).toBeUndefined());
-    expect(appendRow).toHaveBeenCalledTimes(1);
-    expect(coordinator.isSheetMissing(sheet.id)).toBe(true);
-    expect(hook.result.current.saveStatus).toBe('saved');
-  });
-
-  it('propagates a non-missing reload failure after a revision conflict', async () => {
-    const appendRow = vi.fn().mockRejectedValue(new WorkbookApiError('conflict', 409, 'sheet-revision-conflict'));
-    const loadSheet = vi.fn().mockRejectedValue(new WorkbookApiError('unavailable', 503, 'service-unavailable'));
-    const { hook, sheet } = renderAxisOperations({ apiClient: { appendRow, loadSheet } });
-
-    act(() => hook.result.current.appendRow(sheet.id));
-
-    await waitFor(() => expect(loadSheet).toHaveBeenCalledWith(sheet.id));
-    await waitFor(() => expect(hook.result.current.saveStatus).toBe('failed'));
-    expect(appendRow).toHaveBeenCalledOnce();
   });
 });
 
@@ -297,8 +244,12 @@ it('rejects queued aggregate owners while a foreign failure remains unresolved',
   admitsOwner = (id) => result.current.admitsOwner(id);
   act(() => { result.current.appendRow('a'); result.current.appendRow('b'); result.current.appendColumn('b'); });
   await act(async () => first.reject(new Error('definite failure')));
-  await waitFor(() => expect(createSorted).toHaveBeenCalledTimes(3));
-  expect(admissions).toEqual([['a', true], ['b', false], ['b', false]]);
+  await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
+  expect(createSorted).toHaveBeenCalledTimes(2);
+  expect(admissions).toEqual([['a', true], ['b', false]]);
   expect(result.current.hasUnsettledSheet('a')).toBe(true);
   expect(result.current.hasUnsettledSheet('b')).toBe(true);
+  act(() => result.current.discardUnsettled());
+  await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+  expect(createSorted).toHaveBeenCalledTimes(2);
 });

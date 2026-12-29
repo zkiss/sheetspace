@@ -10,6 +10,5 @@ export type RecordAdmissionRequest = {
 
 export type RecordAdmissionResult = {
   rowId: string;
-  alreadyCommitted: boolean;
   workbook: Workbook;
 };

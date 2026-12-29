@@ -4,7 +4,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
-import kotlin.test.assertTrue
 
 class RecordAdmissionNormalizationTest {
     @Test
@@ -23,10 +22,9 @@ class RecordAdmissionNormalizationTest {
     }
 
     @Test
-    fun `canonical identities and unordered bundle collections retry the same receipt without changing formulas or values`() = withSqliteStore { store ->
+    fun `canonical identities and unordered bundle collections admit without changing formulas or values`() = withSqliteStore { store ->
         val scenario = AtomicAdmissionScenario(store)
         val request = scenario.request
-        val committed = scenario.admit()
         val alias = request.copy(
             rowId = request.rowId.uppercase(),
             before = uppercaseGuardIdentifiers(request.before).let { before -> before.copy(documents = before.documents.reversed().map {
@@ -35,29 +33,28 @@ class RecordAdmissionNormalizationTest {
             values = request.values.mapKeys { it.key.uppercase() },
             rowOrders = request.rowOrders.reversed().map { it.copy(sheetId = it.sheetId.uppercase(), order = it.order.map(String::uppercase)) },
         )
-        val retried = scenario.app.admitRecord(scenario.target.id.value.uppercase(), scenario.target.revision, alias.rowId, alias.values, alias.before, alias.rowOrders)
-        assertTrue(retried.alreadyCommitted)
-        assertEquals(committed.copy(alreadyCommitted = true), retried)
-        assertEquals(1, admissionReceipts(store))
+        val admitted = scenario.app.admitRecord(scenario.target.id.value.uppercase(), scenario.target.revision, alias.rowId, alias.values, alias.before, alias.rowOrders)
+        assertEquals(scenario.row, admitted.rowId)
+        assertEquals(admitted.workbook, store.loadWorkbookBundle())
     }
 
     @Test
-    fun `fingerprinting ignores map insertion order but preserves value text and meaningful sequence ordering`() = withSqliteStore { store ->
+    fun `normalization ignores map insertion order but preserves value text and meaningful sequence ordering`() = withSqliteStore { store ->
         val scenario = AtomicAdmissionScenario(store)
         val first = "abcdefab-cdef-4abc-8def-abcdefabcdef"
         val second = "bbcdefab-cdef-4abc-8def-abcdefabcdef"
         val before = scenario.request.before
         val values = linkedMapOf(first to "a:1b", second to "2:c")
-        fun fingerprint(values: Map<String, String> = linkedMapOf(first to "a:1b", second to "2:c"), guard: WorkbookBundleResponse = before) =
-            prepareRecordAdmission(0, values, guard, emptyList()).fingerprint
-        assertEquals(fingerprint(values), fingerprint(values.entries.reversed().associate { it.toPair() }))
-        assertEquals(fingerprint(values), fingerprint(values.mapKeys { it.key.uppercase() }))
-        assertNotEquals(fingerprint(), fingerprint(mapOf(first to "a:1", second to "b2:c")))
-        assertNotEquals(fingerprint(), fingerprint(guard = before.copy(manifest = before.manifest.copy(sheetIds = before.manifest.sheetIds.reversed()))))
-        assertNotEquals(fingerprint(), fingerprint(guard = before.copy(documents = before.documents.map { it.copy(content = it.content.copy(rows = it.content.rows.reversed())) })))
+        fun prepared(values: Map<String, String> = linkedMapOf(first to "a:1b", second to "2:c"), guard: WorkbookBundleResponse = before) =
+            prepareRecordAdmission(0, values, guard, emptyList())
+        assertEquals(prepared(values), prepared(values.entries.reversed().associate { it.toPair() }))
+        assertEquals(prepared(values), prepared(values.mapKeys { it.key.uppercase() }))
+        assertNotEquals(prepared(), prepared(mapOf(first to "a:1", second to "b2:c")))
+        assertNotEquals(prepared(), prepared(guard = before.copy(manifest = before.manifest.copy(sheetIds = before.manifest.sheetIds.reversed()))))
+        assertNotEquals(prepared(), prepared(guard = before.copy(documents = before.documents.map { it.copy(content = it.content.copy(rows = it.content.rows.reversed())) })))
         val model = before.dataModels.single()
-        assertNotEquals(fingerprint(), fingerprint(guard = before.copy(dataModels = listOf(model.copy(columns = model.columns.reversed())))))
-        assertFailsWith<WorkbookApplicationException> { fingerprint(values + (first.uppercase() to "duplicate")) }
+        assertNotEquals(prepared(), prepared(guard = before.copy(dataModels = listOf(model.copy(columns = model.columns.reversed())))))
+        assertFailsWith<WorkbookApplicationException> { prepared(values + (first.uppercase() to "duplicate")) }
     }
 
     @Test

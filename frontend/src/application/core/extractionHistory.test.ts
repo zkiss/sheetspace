@@ -48,23 +48,23 @@ describe('extraction history', () => {
   it('allows undo after moving and resizing the extracted sheet but still rejects edited content', () => {
     const { before, after } = extraction('cells');
     const history = new ContentHistory();
-    history.recordExtraction(before, after, ids[5]);
+    history.recordExtraction(before, after);
     const current = structuredClone(after);
     const target = current.documents[ids[0]!]!;
     target.frame.position = { x: 500, y: 600 };
     target.frame.size = { width: 400, height: 300 };
-    expect(prepareExtractionReplay(current, history.peekUndo()!, 'undo', true).ok).toBe(true);
+    expect(prepareExtractionReplay(current, history.peekUndo()!, 'undo').ok).toBe(true);
     target.content.cells[cellIdentityKey(cellIdentityAt(target.content, 'A1')!)] = 'changed';
-    expect(prepareExtractionReplay(current, history.peekUndo()!, 'undo', true)).toEqual({ ok: false, reason: 'stale-extraction-history' });
+    expect(prepareExtractionReplay(current, history.peekUndo()!, 'undo')).toEqual({ ok: false, reason: 'stale-extraction-history' });
   });
   it('rejects other changes to the extracted sheet after moving it', () => {
     const { before, after } = extraction('cells');
     const history = new ContentHistory();
-    history.recordExtraction(before, after, ids[5]);
+    history.recordExtraction(before, after);
     const current = structuredClone(after);
     current.documents[ids[0]!]!.frame.position = { x: 500, y: 600 };
     current.documents[ids[0]!]!.name = 'Changed';
-    expect(prepareExtractionReplay(current, history.peekUndo()!, 'undo', true)).toEqual({ ok: false, reason: 'stale-extraction-history' });
+    expect(prepareExtractionReplay(current, history.peekUndo()!, 'undo')).toEqual({ ok: false, reason: 'stale-extraction-history' });
   });
   it('replays when persistence omits empty source formatting and target column names', () => {
     const extracted = extraction('cells');
@@ -75,17 +75,17 @@ describe('extraction history', () => {
     after.documents.source!.presentation.formatOverrides = { rows: {}, columns: {}, cells: {} };
     after.documents[ids[0]!]!.columnNames = {};
     const history = new ContentHistory();
-    history.recordExtraction(before, after, ids[5]);
+    history.recordExtraction(before, after);
     const persisted = structuredClone(after);
     delete persisted.documents.source!.presentation.formatOverrides;
     delete persisted.documents[ids[0]!]!.columnNames;
 
-    const undo = prepareExtractionReplay(persisted, history.peekUndo()!, 'undo', true);
+    const undo = prepareExtractionReplay(persisted, history.peekUndo()!, 'undo');
     expect(undo.ok).toBe(true);
     if (!undo.ok) throw new Error(undo.reason);
     expect(undo.workbook.documents.source!.presentation.formatOverrides).toEqual(source.presentation.formatOverrides);
     history.commitUndo();
-    const redo = prepareExtractionReplay(undo.workbook, history.peekRedo()!, 'redo', true);
+    const redo = prepareExtractionReplay(undo.workbook, history.peekRedo()!, 'redo');
     expect(redo.ok).toBe(true);
     if (!redo.ok) throw new Error(redo.reason);
     expect(redo.workbook.documents.source!.presentation.formatOverrides).toEqual(after.documents.source!.presentation.formatOverrides);
@@ -108,13 +108,13 @@ describe('extraction history', () => {
       const targetId = uuid(index * 3 + 1);
       const result = extractSelection(before, { sourceSheetId: sourceId, selection: { kind: 'cells', start: identity, end: identity }, targetSheetId: targetId, targetName: `Target ${index}`, targetRows: [uuid(index * 3 + 2)], targetColumns: [uuid(index * 3 + 3)], frame: { position: { x: index * 200, y: 0 }, size: { width: 100, height: 100 }, zIndex: 1 } });
       if (!result.ok) throw new Error(result.reason);
-      history.recordExtraction(before, result.workbook, uuid(index + 20));
+      history.recordExtraction(before, result.workbook);
       current = semantic(result.workbook);
       sourceId = targetId;
     }
 
     for (let index = 2; index >= 0; index--) {
-      const undo = prepareExtractionReplay(current, history.peekUndo()!, 'undo', true);
+      const undo = prepareExtractionReplay(current, history.peekUndo()!, 'undo');
       expect(undo.ok).toBe(true);
       if (!undo.ok) throw new Error(undo.reason);
       current = semantic(undo.workbook);
@@ -125,34 +125,32 @@ describe('extraction history', () => {
     expect(current.documents.source!.presentation.formatOverrides?.cells[cellIdentityKey(cell)]).toEqual({ horizontalAlignment: 'right' });
   });
 
-  it.each([false, true])('accounts for the exact UTF-8 capacity boundary (online: %s)', (online) => {
+  it('accounts for the exact UTF-8 capacity boundary', () => {
     const { before, after } = extraction('cells');
     before.documents.source!.content.cells.padding = 'é';
     const sample = new ContentHistory();
-    expect(sample.recordExtraction(before, after, online ? ids[5] : undefined).ok).toBe(true);
+    expect(sample.recordExtraction(before, after).ok).toBe(true);
     const initialBytes = sample.peekUndo()!.bytes;
     before.documents.source!.content.cells.padding += 'x'.repeat(EXTRACTION_HISTORY_MAX_BYTES - initialBytes - (String(EXTRACTION_HISTORY_MAX_BYTES).length - String(initialBytes).length));
     const history = new ContentHistory();
-    const prepared = history.prepareExtraction(before, after, online);
+    const prepared = history.prepareExtraction(before, after);
     expect(prepared).toBeDefined();
-    prepared!(online ? ids[5] : undefined);
+    prepared!();
     const entry = history.peekUndo()!;
     expect(entry.bytes).toBe(EXTRACTION_HISTORY_MAX_BYTES);
     expect(entry.bytes).toBe(new TextEncoder().encode(JSON.stringify(entry)).byteLength);
     before.documents.source!.content.cells.padding += 'x';
-    expect(new ContentHistory().prepareExtraction(before, after, online)).toBeUndefined();
+    expect(new ContentHistory().prepareExtraction(before, after)).toBeUndefined();
   });
   it('preflights the complete UTF-8 representation and retains immutable bounded entries', () => {
     const { before, after } = extraction('cells');
     const history = new ContentHistory();
-    const prepare = history.prepareExtraction(before, after, true)!;
+    const prepare = history.prepareExtraction(before, after)!;
     before.documents.source!.name = 'changed after preparation';
-    expect(() => prepare('x'.repeat(37))).toThrow('Invalid extraction transition identity');
-    prepare(ids[5]);
-    prepare(ids[5]);
+    prepare();
+    prepare();
     const entry = history.peekUndo()!;
     expect(entry.snapshots!.before.documents.source!.name).toBe('Source');
-    expect(entry.transitionId).toBe(ids[5]);
     expect(entry.bytes).toBe(new TextEncoder().encode(JSON.stringify(entry)).byteLength);
     expect(entry).not.toHaveProperty('extractionAfter');
     history.commitUndo();
@@ -160,38 +158,6 @@ describe('extraction history', () => {
     expect(history.canRedo).toBe(true);
     expect(history.commitGuarded('redo', entry.identity + 1)).toBe(false);
     expect(history.commitGuarded('redo', entry.identity)).toBe(true);
-  });
-
-  it('rejects metadata overflow at the byte boundary without consuming redo', () => {
-    const { before, after } = extraction('cells');
-    const history = new ContentHistory();
-    history.recordExtraction(before, after);
-    history.commitUndo();
-    const baseline = new ContentHistory();
-    baseline.recordExtraction(before, after, ids[5]);
-    const bytes = baseline.peekUndo()!.bytes;
-    before.documents.source!.content.cells.padding = 'é' + 'x'.repeat(EXTRACTION_HISTORY_MAX_BYTES - bytes - 21);
-    const exact = new ContentHistory();
-    expect(exact.recordExtraction(before, after, ids[5]).ok).toBe(true);
-    expect(exact.peekUndo()!.bytes).toBeLessThanOrEqual(EXTRACTION_HISTORY_MAX_BYTES);
-    before.documents.source!.content.cells.padding += 'x'.repeat(EXTRACTION_HISTORY_MAX_BYTES - exact.peekUndo()!.bytes + 1);
-    expect(new TextEncoder().encode(JSON.stringify({ before, after })).byteLength).toBeLessThan(EXTRACTION_HISTORY_MAX_BYTES);
-    expect(history.prepareExtraction(before, after, true)).toBeUndefined();
-    expect(history.canRedo).toBe(true);
-  });
-
-  it('retains authority with its extraction through undo and redo and rejects missing authority when required', () => {
-    const { before, after } = extraction('cells');
-    const history = new ContentHistory();
-    history.recordExtraction(before, after, ids[5]);
-    const undo = prepareExtractionReplay(after, history.peekUndo()!, 'undo', true);
-    expect(undo.ok && undo.persistence).toMatchObject({ replay: { transitionId: ids[5], direction: 'undo' } });
-    if (!undo.ok) throw new Error(undo.reason);
-    history.commitUndo();
-    const redo = prepareExtractionReplay(undo.workbook, history.peekRedo()!, 'redo', true);
-    expect(redo.ok && redo.persistence).toMatchObject({ replay: { transitionId: ids[5], direction: 'redo' } });
-    history.recordExtraction(before, after);
-    expect(prepareExtractionReplay(after, history.peekUndo()!, 'undo', true)).toEqual({ ok: false, reason: 'missing-extraction-authority' });
   });
   it('replays retargeted ordinary formulas on model sheets while protecting calculated cells', () => {
     const source = sheetDocument({ id: 'source', name: 'Source', rowCount: 1, columnCount: 1 });
@@ -320,31 +286,30 @@ describe('extraction history', () => {
 
   it('preserves independently edited functions instead of replaying captured binding changes', () => {
     const { before, after } = extraction('cells'), history = new ContentHistory();
-    before.functions = [{ name: 'F', parameters: [], body: '=1', bodyBindings: { source: '=1' as never } }];
-    after.functions = [{ name: 'F', parameters: [], body: '=1', bodyBindings: { source: '=2' as never } }];
-    history.recordExtraction(before, after, ids[5]);
+    before.functions = [{ name: 'F', parameters: [], body: '=1' }];
+    after.functions = [{ name: 'F', parameters: [], body: '=1' }];
+    history.recordExtraction(before, after);
     const current = structuredClone(after);
-    current.functions = [{ name: 'F', parameters: [], body: '=3', bodyBindings: { source: '=3' as never } }, { name: 'G', parameters: [], body: '=4' }];
+    current.functions = [{ name: 'F', parameters: [], body: '=3' }, { name: 'G', parameters: [], body: '=4' }];
 
-    const undo = prepareExtractionReplay(current, history.peekUndo()!, 'undo', true);
+    const undo = prepareExtractionReplay(current, history.peekUndo()!, 'undo');
 
     expect(undo.ok).toBe(true); if (!undo.ok) return;
     expect(undo.workbook.functions).toEqual(current.functions);
-    expect(undo.persistence).toMatchObject({ replay: { transitionId: ids[5], direction: 'undo' } });
     history.commitUndo();
-    const redo = prepareExtractionReplay(undo.workbook, history.peekRedo()!, 'redo', true);
+    const redo = prepareExtractionReplay(undo.workbook, history.peekRedo()!, 'redo');
     expect(redo.ok && redo.workbook.functions).toEqual(current.functions);
   });
 
   it('rejects stale extraction-owned cells despite independent function edits', () => {
     const { before, after } = extraction('cells'), history = new ContentHistory();
-    history.recordExtraction(before, after, ids[5]);
+    history.recordExtraction(before, after);
     const current = structuredClone(after);
     current.functions = [{ name: 'F', parameters: [], body: '=3' }];
     const target = current.documents[ids[0]!]!;
     target.content.cells[cellIdentityKey(cellIdentityAt(target.content, 'A1')!)] = 'overlap';
 
-    expect(prepareExtractionReplay(current, history.peekUndo()!, 'undo', true)).toEqual({ ok: false, reason: 'stale-extraction-history' });
+    expect(prepareExtractionReplay(current, history.peekUndo()!, 'undo')).toEqual({ ok: false, reason: 'stale-extraction-history' });
     expect(history.canUndo).toBe(true);
   });
 

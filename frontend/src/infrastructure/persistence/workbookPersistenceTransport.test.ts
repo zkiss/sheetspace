@@ -1,17 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { WorkbookApiError, type WorkbookApi } from '@infrastructure/persistence/workbookApi';
-import { WorkbookOutbox } from '@infrastructure/persistence/workbookOutbox';
 import { WorkbookPersistenceTransport } from '@infrastructure/persistence/workbookPersistenceTransport';
-import { sheetDocument } from '@test-support/workbookFactories';
 
 const rename = (sheetId: string, name: string) => ({ kind: 'rename-sheet', sheetId, name } as const);
 
 describe('WorkbookPersistenceTransport', () => {
-  it('reloads on conflict and records the retry revision', async () => {
-    const renameSheet = vi.fn().mockRejectedValueOnce(new WorkbookApiError('conflict', 409, 'sheet-revision-conflict')).mockResolvedValueOnce({ sheetId: 'a', revision: 8 });
-    const transport = new WorkbookPersistenceTransport({ renameSheet, loadSheet: vi.fn().mockResolvedValue({ id: 'a', revision: 7 }) } as Partial<WorkbookApi>);
-    await transport.execute({ intent: rename('a', 'new'), affectedSheetIds: ['a'] }); expect(renameSheet).toHaveBeenNthCalledWith(2, 'a', 'new', { revision: 7 }); expect(transport.revision('a')).toBe(8);
-  });
   it('sends a multi-sheet atomic patch with stable identities and all expected revisions', async () => {
     const writeCells = vi.fn().mockResolvedValue({ sheets: [{ sheetId: 'a', revision: 2 }, { sheetId: 'b', revision: 4 }] });
     const transport = new WorkbookPersistenceTransport({ writeCells } as Partial<WorkbookApi>);
@@ -39,199 +32,16 @@ describe('WorkbookPersistenceTransport', () => {
       [{ sheetId: 'a', rowId: 'r', columnId: 'c', raw: 'value' }],
     );
   });
-  it('recovers a lost response when the durable sheet holds the written cells', async () => {
-    const writeCells = vi.fn().mockRejectedValue(new TypeError('network disconnected'));
-    const saved = sheetDocument({ id: 'a', name: 'A', revision: 2, cells: { A1: 'saved' } });
-    const transport = new WorkbookPersistenceTransport({ writeCells, loadSheet: vi.fn().mockResolvedValue(saved) } as Partial<WorkbookApi>);
-    transport.recordRevision('a', 1);
-    const outbox = new WorkbookOutbox();
-    outbox.enqueue('cell', { kind: 'write-cells', writes: [
-      { sheetId: 'a', rowId: 'a:row:1', columnId: 'a:column:1', beforeRaw: null, afterRaw: 'saved' },
-    ] });
-
-    expect((await outbox.executeNext(transport))?.status).toBe('succeeded');
-  });
-  it('refuses to recover a lost response whose durable sheet holds another cell state', async () => {
-    const writeCells = vi.fn().mockRejectedValue(new TypeError('network disconnected'));
-    const saved = sheetDocument({ id: 'a', name: 'A', revision: 2, cells: { A1: 'other' } });
-    const transport = new WorkbookPersistenceTransport({ writeCells, loadSheet: vi.fn().mockResolvedValue(saved) } as Partial<WorkbookApi>);
-    transport.recordRevision('a', 1);
-    const outbox = new WorkbookOutbox();
-    outbox.enqueue('cell', { kind: 'write-cells', writes: [
-      { sheetId: 'a', rowId: 'a:row:1', columnId: 'a:column:1', beforeRaw: null, afterRaw: 'saved' },
-    ] });
-
-    expect((await outbox.executeNext(transport))?.status).toBe('failed');
-  });
-  it('accepts a lost response only when every patched cell is present at its complete after-state', async () => {
-    const sheet = sheetDocument({ id: 'a', name: 'A', revision: 2, cells: { A1: 'saved', B1: 'also saved' } });
-    const writeCells = vi.fn().mockRejectedValue(new TypeError('network disconnected'));
-    const transport = new WorkbookPersistenceTransport({ writeCells, loadSheet: vi.fn().mockResolvedValue(sheet) } as Partial<WorkbookApi>);
-    transport.recordRevision('a', 1);
-    await expect(transport.execute({ intent: { kind: 'write-cells', writes: [
-      { sheetId: 'a', rowId: 'a:row:1', columnId: 'a:column:1', beforeRaw: null, afterRaw: 'saved' },
-      { sheetId: 'a', rowId: 'a:row:1', columnId: 'a:column:2', beforeRaw: null, afterRaw: 'also saved' },
-    ] }, affectedSheetIds: ['a'] })).resolves.toEqual({ kind: 'saved', revisions: [{ sheetId: 'a', revision: 2 }] });
-    expect(writeCells).toHaveBeenCalledTimes(1);
-  });
-  it('fails after one automatic retry when consecutive conflicts preserve the before-state', async () => {
-    const conflict = new WorkbookApiError('conflict', 409, 'sheet-revision-conflict');
-    const writeCells = vi.fn().mockRejectedValue(conflict);
-    const beforeSheet = sheetDocument({ id: 'a', name: 'A', revision: 2 });
-    const transport = new WorkbookPersistenceTransport({ writeCells, loadSheet: vi.fn().mockResolvedValue(beforeSheet) } as Partial<WorkbookApi>);
-    transport.recordRevision('a', 1);
-    const outbox = new WorkbookOutbox();
-    outbox.enqueue('cell', { kind: 'write-cells', writes: [
-      { sheetId: 'a', rowId: 'a:row:1', columnId: 'a:column:1', beforeRaw: null, afterRaw: 'local' },
-    ] });
-
-    expect((await outbox.executeNext(transport))?.status).toBe('failed');
-
-    expect(writeCells).toHaveBeenCalledTimes(2);
-    expect(outbox.inspect('cell')?.status).toBe('failed');
-  });
-  it('does not replay a manually retried conflict after a remote touched-cell change', async () => {
+  it('does not retry a stale atomic z-order update', async () => {
     const failure = new WorkbookApiError('conflict', 409, 'sheet-revision-conflict');
-    const writeCells = vi.fn().mockRejectedValue(failure);
-    const remoteSheet = sheetDocument({ id: 'a', name: 'A', revision: 2, cells: { A1: 'remote' } });
-    const transport = new WorkbookPersistenceTransport({ writeCells, loadSheet: vi.fn().mockResolvedValue(remoteSheet) } as Partial<WorkbookApi>);
-    transport.recordRevision('a', 1);
-    const outbox = new WorkbookOutbox();
-    outbox.enqueue('cell', { kind: 'write-cells', writes: [
-      { sheetId: 'a', rowId: 'a:row:1', columnId: 'a:column:1', beforeRaw: null, afterRaw: 'local' },
-    ] });
-
-    expect((await outbox.executeNext(transport))?.status).toBe('failed');
-    outbox.retry('cell');
-    expect((await outbox.executeNext(transport))?.status).toBe('failed');
-
-    expect(writeCells).toHaveBeenCalledTimes(1);
-    expect(outbox.inspect('cell')?.status).toBe('failed');
-  });
-  it('does not replay a manually retried ambiguous response without complete original state', async () => {
-    const failure = new TypeError('network disconnected');
-    const writeCells = vi.fn().mockRejectedValue(failure);
-    const remoteSheet = sheetDocument({ id: 'a', name: 'A', revision: 2, cells: { A1: 'remote' } });
-    const transport = new WorkbookPersistenceTransport({ writeCells, loadSheet: vi.fn().mockResolvedValue(remoteSheet) } as Partial<WorkbookApi>);
-    transport.recordRevision('a', 1);
-    const outbox = new WorkbookOutbox();
-    outbox.enqueue('cell', { kind: 'write-cells', writes: [
-      { sheetId: 'a', rowId: 'a:row:1', columnId: 'a:column:1', beforeRaw: null, afterRaw: 'local' },
-    ] });
-
-    expect((await outbox.executeNext(transport))?.status).toBe('failed');
-    outbox.retry('cell');
-    expect((await outbox.executeNext(transport))?.status).toBe('failed');
-
-    expect(writeCells).toHaveBeenCalledTimes(1);
-    expect(outbox.inspect('cell')?.status).toBe('failed');
-  });
-  it('keeps a failed cell write guarded when its conflict reload rejects', async () => {
-    const failure = new WorkbookApiError('conflict', 409, 'sheet-revision-conflict');
-    const writeCells = vi.fn().mockRejectedValue(failure);
-    const loadSheet = vi.fn().mockRejectedValue(new TypeError('reload unavailable'));
-    const transport = new WorkbookPersistenceTransport({ writeCells, loadSheet } as Partial<WorkbookApi>);
-    transport.recordRevision('a', 1);
-    const outbox = new WorkbookOutbox();
-    outbox.enqueue('cell', { kind: 'write-cells', writes: [
-      { sheetId: 'a', rowId: 'a:row:1', columnId: 'a:column:1', beforeRaw: null, afterRaw: 'local' },
-    ] });
-
-    expect((await outbox.executeNext(transport))?.status).toBe('failed');
-    outbox.retry('cell');
-    expect((await outbox.executeNext(transport))?.status).toBe('failed');
-
-    expect(writeCells).toHaveBeenCalledTimes(1);
-    expect(outbox.inspect('cell')?.status).toBe('failed');
-  });
-  it('keeps a cell write guarded when the conflict retry response cannot be recovered', async () => {
-    const conflict = new WorkbookApiError('conflict', 409, 'sheet-revision-conflict');
-    const writeCells = vi.fn().mockRejectedValueOnce(conflict).mockRejectedValueOnce(new TypeError('response lost'));
-    const beforeSheet = sheetDocument({ id: 'a', name: 'A', revision: 2 });
-    const remoteSheet = sheetDocument({ id: 'a', name: 'A', revision: 3, cells: { A1: 'remote' } });
-    const loadSheet = vi.fn().mockResolvedValueOnce(beforeSheet).mockRejectedValueOnce(new TypeError('reload unavailable')).mockResolvedValueOnce(remoteSheet);
-    const transport = new WorkbookPersistenceTransport({ writeCells, loadSheet } as Partial<WorkbookApi>);
-    transport.recordRevision('a', 1);
-    const outbox = new WorkbookOutbox();
-    outbox.enqueue('cell', { kind: 'write-cells', writes: [
-      { sheetId: 'a', rowId: 'a:row:1', columnId: 'a:column:1', beforeRaw: null, afterRaw: 'local' },
-    ] });
-
-    expect((await outbox.executeNext(transport))?.status).toBe('failed');
-    outbox.retry('cell');
-    expect((await outbox.executeNext(transport))?.status).toBe('failed');
-
-    expect(writeCells).toHaveBeenCalledTimes(2);
-    expect(outbox.inspect('cell')?.status).toBe('failed');
-  });
-  it('keeps a revalidated cell write guarded when its next response is unresolved', async () => {
-    const conflict = new WorkbookApiError('conflict', 409, 'sheet-revision-conflict');
-    const writeCells = vi.fn().mockRejectedValueOnce(conflict).mockRejectedValueOnce(new TypeError('response lost'));
-    const beforeSheet = sheetDocument({ id: 'a', name: 'A', revision: 2 });
-    const remoteSheet = sheetDocument({ id: 'a', name: 'A', revision: 3, cells: { A1: 'remote' } });
-    const loadSheet = vi.fn()
-      .mockResolvedValueOnce(beforeSheet)
-      .mockResolvedValueOnce(beforeSheet)
-      .mockRejectedValueOnce(new TypeError('reload unavailable'))
-      .mockResolvedValueOnce(remoteSheet);
-    const transport = new WorkbookPersistenceTransport({ writeCells, loadSheet } as Partial<WorkbookApi>);
-    transport.recordRevision('a', 1);
-    const outbox = new WorkbookOutbox();
-    outbox.enqueue('cell', { kind: 'write-cells', writes: [
-      { sheetId: 'a', rowId: 'a:row:1', columnId: 'a:column:1', beforeRaw: null, afterRaw: 'local' },
-    ] });
-
-    expect((await outbox.executeNext(transport))?.status).toBe('failed');
-    outbox.retry('cell');
-    expect((await outbox.executeNext(transport))?.status).toBe('failed');
-    outbox.retry('cell');
-    expect((await outbox.executeNext(transport))?.status).toBe('failed');
-
-    expect(writeCells).toHaveBeenCalledTimes(2);
-    expect(outbox.inspect('cell')?.status).toBe('failed');
-  });
-  it('persists surviving z-order updates before reporting a precisely missing sheet', async () => {
-    const updateSheetZOrder = vi.fn()
-      .mockRejectedValueOnce(new WorkbookApiError('conflict', 409, 'sheet-revision-conflict'))
-      .mockResolvedValueOnce({
-        sheets: [
-          { sheetId: 'b', revision: 5 },
-          { sheetId: 'c', revision: 6 },
-        ],
-      });
-    const loadSheet = vi.fn().mockImplementation(async (sheetId: string) => {
-      if (sheetId === 'a') throw new WorkbookApiError('missing', 404, 'sheet-not-found');
-      return { id: sheetId, revision: sheetId === 'b' ? 3 : 4 };
-    });
-    const transport = new WorkbookPersistenceTransport({ updateSheetZOrder, loadSheet } as Partial<WorkbookApi>);
+    const write = vi.fn().mockRejectedValue(failure);
+    const loadSheet = vi.fn();
+    const transport = new WorkbookPersistenceTransport({ updateSheetZOrder: write, loadSheet });
     transport.recordRevision('a', 1);
     transport.recordRevision('b', 1);
-    transport.recordRevision('c', 1);
-
-    await expect(transport.execute({
-      intent: {
-        kind: 'update-sheet-z-order',
-        updates: [
-          { sheetId: 'a', zIndex: 3 },
-          { sheetId: 'b', zIndex: 1 },
-          { sheetId: 'c', zIndex: 2 },
-        ],
-      },
-      affectedSheetIds: ['a', 'b', 'c'],
-    })).resolves.toEqual({
-      kind: 'saved',
-      revisions: [
-        { sheetId: 'b', revision: 5 },
-        { sheetId: 'c', revision: 6 },
-      ],
-      missingSheetIds: ['a'],
-    });
-    expect(updateSheetZOrder).toHaveBeenNthCalledWith(2, [
-      { sheetId: 'b', zIndex: 1, expectedRevision: 3 },
-      { sheetId: 'c', zIndex: 2, expectedRevision: 4 },
-    ]);
-    expect(transport.revision('b')).toBe(5);
-    expect(transport.revision('c')).toBe(6);
+    await expect(transport.execute({ intent: { kind: 'update-sheet-z-order', updates: [{ sheetId: 'a', zIndex: 2 }, { sheetId: 'b', zIndex: 1 }] }, affectedSheetIds: ['a', 'b'] })).rejects.toBe(failure);
+    expect(write).toHaveBeenCalledOnce();
+    expect(loadSheet).not.toHaveBeenCalled();
   });
   it('does not interpret an ambiguous multi-sheet request 404 as all sheets missing', async () => {
     const failure = new WorkbookApiError('missing', 404, 'sheet-not-found');
@@ -309,16 +119,6 @@ describe('WorkbookPersistenceTransport', () => {
       .resolves.toEqual({ kind: 'missing-sheet', sheetIds: ['gone'] });
   });
 
-  it('reports conflict reload misses without replaying an unsafe ordinary mutation', async () => {
-    const renameSheet = vi.fn().mockRejectedValue(new WorkbookApiError('conflict', 409, 'sheet-revision-conflict'));
-    const loadSheet = vi.fn().mockRejectedValue(new WorkbookApiError('missing', 404, 'sheet-not-found'));
-    const transport = new WorkbookPersistenceTransport({ renameSheet, loadSheet } as Partial<WorkbookApi>);
-    transport.recordRevision('gone', 1);
-    await expect(transport.execute({ intent: rename('gone', 'unused'), affectedSheetIds: ['gone'] }))
-      .resolves.toEqual({ kind: 'missing-sheet', sheetIds: ['gone'] });
-    expect(renameSheet).toHaveBeenCalledTimes(1);
-  });
-
   it('propagates an ordinary API failure without attempting conflict recovery', async () => {
     const failure = new WorkbookApiError('server error', 500, 'server-error');
     const loadSheet = vi.fn();
@@ -335,77 +135,6 @@ describe('WorkbookPersistenceTransport', () => {
       affectedSheetIds: ['a'],
     })).rejects.toBe(failure);
     expect(loadSheet).not.toHaveBeenCalled();
-  });
-
-  it('recovers an untracked ambiguous cell response from its complete remote after-state', async () => {
-    const saved = sheetDocument({ id: 'a', name: 'A', revision: 2, cells: { A1: 'local' } });
-    const transport = new WorkbookPersistenceTransport({
-      writeCells: vi.fn().mockRejectedValue(new TypeError('response lost')),
-      loadSheet: vi.fn().mockResolvedValue(saved),
-    } as Partial<WorkbookApi>);
-    transport.recordRevision('a', 1);
-
-    await expect(transport.execute({
-      intent: { kind: 'write-cells', writes: [
-        { sheetId: 'a', rowId: 'a:row:1', columnId: 'a:column:1', beforeRaw: null, afterRaw: 'local' },
-      ] },
-      affectedSheetIds: ['a'],
-    })).resolves.toEqual({ kind: 'saved', revisions: [{ sheetId: 'a', revision: 2 }] });
-  });
-
-  it('reports a missing sheet while recovering a failed cell response', async () => {
-    const transport = new WorkbookPersistenceTransport({
-      writeCells: vi.fn().mockRejectedValue(new TypeError('response lost')),
-      loadSheet: vi.fn().mockRejectedValue(new WorkbookApiError('missing', 404, 'sheet-not-found')),
-    } as Partial<WorkbookApi>);
-    transport.recordRevision('a', 1);
-
-    await expect(transport.execute({
-      intent: { kind: 'write-cells', writes: [
-        { sheetId: 'a', rowId: 'a:row:1', columnId: 'a:column:1', beforeRaw: null, afterRaw: 'local' },
-      ] },
-      affectedSheetIds: ['a'],
-    })).resolves.toEqual({ kind: 'missing-sheet', sheetIds: ['a'] });
-  });
-
-  it('revalidates a guarded before-state before a successful manual retry', async () => {
-    const before = sheetDocument({ id: 'a', name: 'A', revision: 2 });
-    const writeCells = vi.fn()
-      .mockRejectedValueOnce(new TypeError('response lost'))
-      .mockResolvedValueOnce({ sheets: [{ sheetId: 'a', revision: 3 }] });
-    const transport = new WorkbookPersistenceTransport({
-      writeCells,
-      loadSheet: vi.fn().mockResolvedValue(before),
-    } as Partial<WorkbookApi>);
-    transport.recordRevision('a', 1);
-    const outbox = new WorkbookOutbox();
-    outbox.enqueue('cell', { kind: 'write-cells', writes: [
-      { sheetId: 'a', rowId: 'a:row:1', columnId: 'a:column:1', beforeRaw: null, afterRaw: 'local' },
-    ] });
-
-    expect((await outbox.executeNext(transport))?.status).toBe('failed');
-    outbox.retry('cell');
-    expect((await outbox.executeNext(transport))?.status).toBe('succeeded');
-    expect(writeCells).toHaveBeenCalledTimes(2);
-  });
-
-  it('accepts a guarded operation when manual retry finds its complete after-state', async () => {
-    const after = sheetDocument({ id: 'a', name: 'A', revision: 2, cells: { A1: 'local' } });
-    const writeCells = vi.fn().mockRejectedValue(new TypeError('response lost'));
-    const loadSheet = vi.fn()
-      .mockResolvedValueOnce(sheetDocument({ id: 'a', name: 'A', revision: 1, cells: { A1: 'remote' } }))
-      .mockResolvedValueOnce(after);
-    const transport = new WorkbookPersistenceTransport({ writeCells, loadSheet } as Partial<WorkbookApi>);
-    transport.recordRevision('a', 1);
-    const outbox = new WorkbookOutbox();
-    outbox.enqueue('cell', { kind: 'write-cells', writes: [
-      { sheetId: 'a', rowId: 'a:row:1', columnId: 'a:column:1', beforeRaw: null, afterRaw: 'local' },
-    ] });
-
-    expect((await outbox.executeNext(transport))?.status).toBe('failed');
-    outbox.retry('cell');
-    expect((await outbox.executeNext(transport))?.status).toBe('succeeded');
-    expect(writeCells).toHaveBeenCalledTimes(1);
   });
 
   it('preserves blocked and newly missing outcomes while filtering a known-missing z-order target', async () => {
@@ -430,55 +159,6 @@ describe('WorkbookPersistenceTransport', () => {
     missing.recordRevision('live', 1);
 
     await expect(missing.execute({ intent, affectedSheetIds: ['known-missing', 'live'] }))
-      .resolves.toEqual({ kind: 'missing-sheet', sheetIds: ['known-missing', 'live'] });
+      .rejects.toMatchObject({ status: 409 });
   });
-});
-
-it.each(['deleted target', 'reload denied', 'wrong sheet returned', 'mixed remote state'] as const)('does not replay an ambiguous cross-sheet patch after %s', async (state) => {
-  const lost = new TypeError('response lost');
-  const denied = new WorkbookApiError('reload denied', 403, 'forbidden');
-  const deleted = new WorkbookApiError('deleted', 404, 'sheet-not-found');
-  const writeCells = vi.fn().mockRejectedValue(lost);
-  const beforeA = sheetDocument({ id: 'a', name: 'A', revision: 1, cells: { A1: 'old' } });
-  const beforeB = sheetDocument({ id: 'b', name: 'B', revision: 1 });
-  const afterA = sheetDocument({ id: 'a', name: 'A', revision: 2 });
-  const loadSheet = vi.fn(async (id: string) => id === 'a' ? beforeA : beforeB);
-  const transport = new WorkbookPersistenceTransport({ loadSheet, writeCells });
-  for (const id of ['a', 'b']) transport.recordRevision(id, 1);
-  const entry = {
-    intent: { kind: 'write-cells' as const, writes: [
-      { sheetId: 'a', rowId: 'a:row:1', columnId: 'a:column:1', beforeRaw: 'old', afterRaw: null },
-      { sheetId: 'b', rowId: 'b:row:1', columnId: 'b:column:1', beforeRaw: null, afterRaw: 'old' },
-    ] },
-    operationId: 'cut-and-paste',
-    affectedSheetIds: ['a', 'b'],
-  };
-  await expect(transport.execute(entry)).rejects.toBe(lost);
-  loadSheet.mockImplementation(async (id) => {
-    if (id === 'a') return afterA;
-    if (state === 'deleted target') throw deleted;
-    if (state === 'reload denied') throw denied;
-    if (state === 'wrong sheet returned') return afterA;
-    return beforeB;
-  });
-
-  const retry = transport.execute(entry);
-  if (state === 'deleted target') await expect(retry).resolves.toEqual({ kind: 'missing-sheet', sheetIds: ['b'] });
-  else await expect(retry).rejects.toBe(state === 'reload denied' ? denied : lost);
-  expect(writeCells).toHaveBeenCalledTimes(1);
-  expect(loadSheet.mock.calls).toEqual([['a'], ['b'], ['a'], ['b']]);
-});
-
-it('refuses to write a reordered axis if the command cannot be identified for retry', async () => {
-  const sheet = sheetDocument({ id: 'sheet', name: 'Sheet', revision: 2 });
-  const loadSheet = vi.fn();
-  const writeAxisOrder = vi.fn();
-  const transport = new WorkbookPersistenceTransport({ loadSheet, writeAxisOrder });
-  transport.recordRevision(sheet.id, sheet.revision);
-  await expect(transport.execute({
-    intent: { kind: 'write-axis-order', sheetId: sheet.id, axis: 'row', before: sheet.content.rows, after: [...sheet.content.rows].reverse() },
-    affectedSheetIds: [sheet.id],
-  })).resolves.toEqual({ kind: 'blocked', reason: 'Missing operation ID for an axis order.' });
-  expect(loadSheet).not.toHaveBeenCalled();
-  expect(writeAxisOrder).not.toHaveBeenCalled();
 });

@@ -1,6 +1,5 @@
-import { cellIdentityKey } from '@workbook/core/cellIdentity';
 import { type SheetDocument, type SheetId } from '@workbook/core/model';
-import type { WorkbookOperationId, WorkbookPersistenceIntent } from '@application/core/userActions';
+import type { WorkbookPersistenceIntent } from '@application/core/userActions';
 import { WorkbookApiError, workbookApi, type WorkbookApi } from './workbookApi';
 import { type OutboxEntry, type PersistenceTransport, type TransportResult } from './workbookOutbox';
 import { WorkbookPersistenceCoordinator } from './workbookPersistenceCoordinator';
@@ -8,11 +7,6 @@ import { validLifecycleWorkbook } from './lifecycleWorkbookValidation';
 
 /** Concrete HTTP adapter for the framework-independent outbox state machine. */
 export class WorkbookPersistenceTransport implements PersistenceTransport {
-  /** Transactions that failed recovery must prove their original state again before manual retry. */
-  private readonly unsafeCellWriteFailures = new Map<WorkbookOperationId, unknown>();
-  private readonly unsafeAxisOrderFailures = new Map<WorkbookOperationId, unknown>();
-  private readonly unsafeSortingFailures = new Map<WorkbookOperationId, unknown>();
-
   constructor(
     private readonly api: Partial<WorkbookApi> = {},
     private readonly coordinator = new WorkbookPersistenceCoordinator(),
@@ -22,189 +16,72 @@ export class WorkbookPersistenceTransport implements PersistenceTransport {
 
   async execute(entry: Pick<OutboxEntry, 'intent' | 'affectedSheetIds'> & Partial<Pick<OutboxEntry, 'operationId'>>): Promise<TransportResult> {
     const { intent, affectedSheetIds } = entry;
-    const { operationId } = entry;
-    try { return await this.coordinator.serialize(affectedSheetIds, () => this.executeKnownSheets(operationId, intent, affectedSheetIds)); }
+    try { return await this.coordinator.serialize(affectedSheetIds, () => this.executeKnownSheets(intent, affectedSheetIds)); }
     catch (failure) {
       if (isMissingSheet(failure) && affectedSheetIds.length === 1) return { kind: 'missing-sheet', sheetIds: [affectedSheetIds[0]] };
       throw failure;
     }
   }
-  private async executeKnownSheets(operationId: WorkbookOperationId | undefined, intent: WorkbookPersistenceIntent, affectedSheetIds: readonly SheetId[]): Promise<TransportResult> {
+  private async executeKnownSheets(intent: WorkbookPersistenceIntent, affectedSheetIds: readonly SheetId[]): Promise<TransportResult> {
     if (intent.kind === 'model-lifecycle') {
       if (intent.before.manifest.sheetIds.some((id) => this.coordinator.isSheetMissing(id))) return { kind: 'blocked', reason: 'Structural snapshot includes a missing sheet; reload required.' };
-      return this.executeWithRetry(operationId, intent, affectedSheetIds);
+      return this.executeMutation(intent);
     }
     const missingSheetIds = affectedSheetIds.filter((sheetId) => this.coordinator.isSheetMissing(sheetId));
-    if (missingSheetIds.length === 0) return this.executeWithRetry(operationId, intent, affectedSheetIds);
+    if (missingSheetIds.length === 0) return this.executeMutation(intent);
     if (intent.kind !== 'update-sheet-z-order') return { kind: 'missing-sheet', sheetIds: missingSheetIds };
     const updates = intent.updates.filter(({ sheetId }) => !missingSheetIds.includes(sheetId));
     if (updates.length === 0) return { kind: 'missing-sheet', sheetIds: missingSheetIds };
-    const result = await this.executeWithRetry(operationId, { kind: 'update-sheet-z-order', updates }, updates.map(({ sheetId }) => sheetId));
+    const result = await this.executeMutation({ kind: 'update-sheet-z-order', updates });
     if (result.kind === 'saved') return { ...result, missingSheetIds: [...missingSheetIds, ...result.missingSheetIds ?? []] };
     if (result.kind === 'missing-sheet') return { ...result, sheetIds: [...missingSheetIds, ...result.sheetIds] };
     return result;
   }
 
-  private async executeWithRetry(operationId: WorkbookOperationId | undefined, intent: WorkbookPersistenceIntent, affectedSheetIds: readonly SheetId[]) {
-    // A structural snapshot is a compare-and-swap, never a revision-only replay.
-    if (intent.kind === 'model-lifecycle') return this.requestLifecycle(operationId, intent);
-    if (intent.kind === 'write-sorting') return this.writeSorting(operationId, intent);
-    if (intent.kind === 'write-axis-order') return this.writeAxisOrder(operationId, intent);
-    if (intent.kind === 'write-cells' && operationId !== undefined && this.unsafeCellWriteFailures.has(operationId)) {
-      const recovered = await this.recoverUnsafeCellWrite(operationId, intent);
-      if (recovered) return recovered;
-    }
-    if (intent.kind === 'write-cells') return this.requestCellWrite(operationId, intent, true);
-    try { return await this.request(intent); }
-    catch (failure) {
-      if (!isRevisionConflict(failure)) throw failure;
-      const latest = await this.loadSheets(affectedSheetIds);
-      const missingSheetIds = latest.flatMap((result) => result.kind === 'missing' ? [result.sheetId] : []);
-      latest.forEach((result) => { if (result.kind === 'loaded') this.recordRevision(result.sheet.id, result.sheet.revision); });
-      if (missingSheetIds.length > 0) {
-        if (intent.kind !== 'update-sheet-z-order') return { kind: 'missing-sheet' as const, sheetIds: missingSheetIds };
-        const missing = new Set(missingSheetIds);
-        const updates = intent.updates.filter(({ sheetId }) => !missing.has(sheetId));
-        if (updates.length === 0) return { kind: 'missing-sheet' as const, sheetIds: missingSheetIds };
-        const saved = await this.request({ kind: 'update-sheet-z-order', updates });
-        return saved.kind === 'saved' ? { ...saved, missingSheetIds } : saved;
-      }
-      return this.request(intent);
-    }
+  private executeMutation(intent: WorkbookPersistenceIntent): Promise<TransportResult> {
+    if (intent.kind === 'model-lifecycle') return this.requestLifecycle(intent);
+    if (intent.kind === 'write-sorting') return this.writeSorting(intent);
+    if (intent.kind === 'write-axis-order') return this.writeAxisOrder(intent);
+    return this.request(intent);
   }
-  private async writeSorting(operationId: WorkbookOperationId | undefined, intent: Extract<WorkbookPersistenceIntent, { kind: 'write-sorting' }>): Promise<TransportResult> {
-    if (operationId === undefined || this.revision(intent.sheetId) === undefined) return { kind: 'blocked', reason: 'Missing operation ID or revision for sorting.' };
+  private async writeSorting(intent: Extract<WorkbookPersistenceIntent, { kind: 'write-sorting' }>): Promise<TransportResult> {
+    if (this.revision(intent.sheetId) === undefined) return { kind: 'blocked', reason: 'Missing revision for sorting.' };
     const matches = (sheet: SheetDocument, state: typeof intent.before) =>
       sheet.content.rows.length === state.rows.length && sheet.content.rows.every((id, index) => id === state.rows[index])
       && (sheet.sorting ?? []).length === state.sorting.length && (sheet.sorting ?? []).every((criterion, index) =>
         criterion.columnId === state.sorting[index].columnId && criterion.direction === state.sorting[index].direction);
     return this.writeGuardedSheetState(
-      operationId, intent.sheetId, this.unsafeSortingFailures,
-      (sheet) => matches(sheet, intent.before), (sheet) => matches(sheet, intent.after),
+      intent.sheetId, (sheet) => matches(sheet, intent.before),
       (revision) => this.method('writeSorting')(intent.sheetId, intent.after.sorting, intent.after.rows, revision),
       'Sorting differs from the expected prior state.',
     );
   }
-  private async writeAxisOrder(operationId: WorkbookOperationId | undefined, intent: Extract<WorkbookPersistenceIntent, { kind: 'write-axis-order' }>): Promise<TransportResult> {
-    if (operationId === undefined) return { kind: 'blocked', reason: 'Missing operation ID for an axis order.' };
+  private async writeAxisOrder(intent: Extract<WorkbookPersistenceIntent, { kind: 'write-axis-order' }>): Promise<TransportResult> {
     if (this.revision(intent.sheetId) === undefined) return { kind: 'blocked', reason: 'Missing revision for an axis order.' };
     const matches = (sheet: SheetDocument, expected: readonly string[]) => {
       const order = intent.axis === 'row' ? sheet.content.rows : sheet.content.columns;
       return order.length === expected.length && order.every((id, index) => id === expected[index]);
     };
     return this.writeGuardedSheetState(
-      operationId, intent.sheetId, this.unsafeAxisOrderFailures,
-      (sheet) => matches(sheet, intent.before), (sheet) => matches(sheet, intent.after),
+      intent.sheetId, (sheet) => matches(sheet, intent.before),
       (revision) => this.method('writeAxisOrder')(intent.sheetId, intent.axis, intent.after, revision),
       'Axis order differs from the expected prior order.',
     );
   }
   private async writeGuardedSheetState(
-    operationId: WorkbookOperationId,
     sheetId: SheetId,
-    failures: Map<WorkbookOperationId, unknown>,
     matchesBefore: (sheet: SheetDocument) => boolean,
-    matchesAfter: (sheet: SheetDocument) => boolean,
     write: (revision: number) => Promise<SheetDocument>,
     mismatch: string,
   ): Promise<TransportResult> {
-    const acknowledge = (sheet: SheetDocument) => {
-      failures.delete(operationId);
-      return this.recordMany([{ sheetId: sheet.id, revision: sheet.revision }]);
-    };
-    const recover = async (failure: unknown): Promise<{ result: TransportResult } | { revision: number }> => {
-      const [loaded] = await this.loadSheets([sheetId]);
-      if (loaded.kind === 'missing') return { result: { kind: 'missing-sheet', sheetIds: [sheetId] } };
-      const sheet = loaded.sheet;
-      this.recordRevision(sheet.id, sheet.revision);
-      if (matchesAfter(sheet)) return { result: acknowledge(sheet) };
-      if (!matchesBefore(sheet)) throw failure;
-      return { revision: sheet.revision };
-    };
-    let state = await recover(failures.get(operationId) ?? new Error(mismatch));
-    let mayRetryConflict = true;
-    while (true) {
-      if ('result' in state) return state.result;
-      try {
-        return acknowledge(await write(state.revision));
-      } catch (failure) {
-        if (!isRevisionConflict(failure) && !isAmbiguousAxisResponse(failure)) throw failure;
-        failures.set(operationId, failure);
-        state = await recover(failure);
-        if ('result' in state) return state.result;
-        if (!isRevisionConflict(failure) || !mayRetryConflict) throw failure;
-        mayRetryConflict = false;
-      }
-    }
+    const sheet = await this.method('loadSheet')(sheetId);
+    if (sheet.id !== sheetId || sheet.revision !== this.revision(sheetId) || !matchesBefore(sheet)) throw new Error(mismatch);
+    const saved = await write(sheet.revision);
+    return this.recordMany([{ sheetId: saved.id, revision: saved.revision }]);
   }
-  private async recoverUnsafeCellWrite(operationId: WorkbookOperationId, intent: Extract<WorkbookPersistenceIntent, { kind: 'write-cells' }>): Promise<TransportResult | undefined> {
-    const failure = this.unsafeCellWriteFailures.get(operationId);
-    const latest = await this.loadSheets(cellPatchSheetIds(intent));
-    const missingSheetIds = latest.flatMap((result) => result.kind === 'missing' ? [result.sheetId] : []);
-    if (missingSheetIds.length > 0) return { kind: 'missing-sheet', sheetIds: missingSheetIds };
-    const sheets = latest.flatMap((result) => result.kind === 'loaded' ? [result.sheet] : []);
-    sheets.forEach((sheet) => this.recordRevision(sheet.id, sheet.revision));
-    if (matchesCellStates(intent, sheets, 'afterRaw')) {
-      this.unsafeCellWriteFailures.delete(operationId);
-      return this.recordMany(sheets.map((sheet) => ({ sheetId: sheet.id, revision: sheet.revision })));
-    }
-    if (matchesCellStates(intent, sheets, 'beforeRaw')) {
-      return undefined;
-    }
-    throw failure;
-  }
-  private async requestCellWrite(
-    operationId: WorkbookOperationId | undefined,
-    intent: Extract<WorkbookPersistenceIntent, { kind: 'write-cells' }>,
-    mayRetryConflict: boolean,
-  ): Promise<TransportResult> {
-    try {
-      const result = await this.request(intent);
-      if (operationId !== undefined) this.unsafeCellWriteFailures.delete(operationId);
-      return result;
-    } catch (failure) {
-      return this.recoverCellWrite(operationId, intent, failure, mayRetryConflict);
-    }
-  }
-  private async recoverCellWrite(
-    operationId: WorkbookOperationId | undefined,
-    intent: Extract<WorkbookPersistenceIntent, { kind: 'write-cells' }>,
-    failure: unknown,
-    mayRetryConflict: boolean,
-  ): Promise<TransportResult> {
-    if (!isRevisionConflict(failure) && !isAmbiguousResponse(failure)) throw failure;
-    if (operationId !== undefined) this.unsafeCellWriteFailures.set(operationId, failure);
-    const latest = await this.loadSheets(cellPatchSheetIds(intent));
-    const missingSheetIds = latest.flatMap((result) => result.kind === 'missing' ? [result.sheetId] : []);
-    if (missingSheetIds.length > 0) return { kind: 'missing-sheet', sheetIds: missingSheetIds };
-    const sheets = latest.flatMap((result) => result.kind === 'loaded' ? [result.sheet] : []);
-    sheets.forEach((sheet) => this.recordRevision(sheet.id, sheet.revision));
-    if (matchesCellStates(intent, sheets, 'afterRaw')) {
-      if (operationId !== undefined) this.unsafeCellWriteFailures.delete(operationId);
-      return this.recordMany(sheets.map((sheet) => ({ sheetId: sheet.id, revision: sheet.revision })));
-    }
-    if (mayRetryConflict && isRevisionConflict(failure) && matchesCellStates(intent, sheets, 'beforeRaw')) {
-      return this.requestCellWrite(operationId, intent, false);
-    }
-    throw failure;
-  }
-  private async loadSheets(sheetIds: readonly SheetId[]) {
-    return Promise.all(sheetIds.map(async (sheetId) => {
-      try { return { kind: 'loaded' as const, sheet: await this.method('loadSheet')(sheetId) }; }
-      catch (reloadFailure) { if (isMissingSheet(reloadFailure)) return { kind: 'missing' as const, sheetId }; throw reloadFailure; }
-    }));
-  }
-  private async requestLifecycle(operationId: WorkbookOperationId | undefined, intent: Extract<WorkbookPersistenceIntent, { kind: 'model-lifecycle' }>): Promise<TransportResult> {
-    if (!operationId) return { kind: 'blocked', reason: 'Missing operation ID for a model transition.' };
-    const receipt = intent.replay
-      ? await this.method('replayModelLifecycle')(operationId, intent.replay.transitionId, intent.replay.direction)
-      : await this.method('admitModelLifecycle')(operationId, intent.before, intent.after);
-    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (!receipt || receipt.operationId !== operationId || !uuid.test(receipt.transitionId)
-      || (intent.replay && receipt.transitionId !== intent.replay.transitionId)
-      || typeof receipt.alreadyCommitted !== 'boolean' || !validLifecycleWorkbook(receipt.workbook)) {
-      throw new Error('Invalid lifecycle receipt.');
-    }
+  private async requestLifecycle(intent: Extract<WorkbookPersistenceIntent, { kind: 'model-lifecycle' }>): Promise<TransportResult> {
+    const receipt = await this.method('admitModelLifecycle')(intent.before, intent.after);
+    if (!receipt || !validLifecycleWorkbook(receipt.workbook)) throw new Error('Invalid workbook mutation response.');
     const revisions = Object.values(receipt.workbook.documents).map(({ id, revision }) => ({ sheetId: id, revision }));
     const removed = intent.before.manifest.sheetIds.filter((id) => !receipt.workbook.manifest.sheetIds.includes(id));
     return { kind: 'saved', revisions: this.coordinator.recordSnapshot(revisions, removed), receipt };
@@ -241,23 +118,8 @@ export class WorkbookPersistenceTransport implements PersistenceTransport {
   private method<K extends keyof WorkbookApi>(name: K): WorkbookApi[K] { return (this.api[name] ?? workbookApi[name]) as WorkbookApi[K]; }
 }
 
-function isRevisionConflict(error: unknown) { return error instanceof WorkbookApiError && error.status === 409 && error.code === 'sheet-revision-conflict'; }
 function isMissingSheet(error: unknown) { return error instanceof WorkbookApiError && error.status === 404 && error.code === 'sheet-not-found'; }
-function isAmbiguousResponse(error: unknown) { return !(error instanceof WorkbookApiError); }
-function isAmbiguousAxisResponse(error: unknown) { return !(error instanceof WorkbookApiError) || error.status === undefined || error.status >= 500; }
 type CellPatchIntent = Extract<WorkbookPersistenceIntent, { kind: 'write-cells' }>;
 function cellPatchSheetIds(intent: CellPatchIntent) {
   return [...new Set(intent.writes.map(({ sheetId }) => sheetId))];
-}
-function matchesCellStates(
-  intent: CellPatchIntent,
-  sheets: readonly SheetDocument[],
-  state: 'beforeRaw' | 'afterRaw',
-) {
-  const byId = new Map(sheets.map((sheet) => [sheet.id, sheet]));
-  return intent.writes.every((write) => {
-    const sheet = byId.get(write.sheetId);
-    if (!sheet) return false;
-    return (sheet.content.cells[cellIdentityKey(write)] ?? null) === write[state];
-  });
 }

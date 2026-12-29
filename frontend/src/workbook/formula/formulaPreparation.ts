@@ -6,7 +6,6 @@ import type { StoredFormulaContent } from '../core/storedFormulaContent';
 import { escapeFormulaText, opaqueFormulaText } from './opaqueFormulaText';
 import { formatCanonicalFormulaEndpoint } from './reference';
 import { projectStoredFormula } from './storedFormulaProjection';
-import { analyzeStoredFormula } from './storedFormulaAnalysis';
 
 type Replacement = FormulaSourceSpan & { text: string };
 
@@ -31,90 +30,59 @@ export function prepareUserFormula(text: string, workbook: Workbook, currentShee
   return prepare(text, workbook, currentSheetId, []);
 }
 
-export function prepareFunctionBody(text: string, workbook: Workbook, currentSheetId: string, parameters: readonly string[], excludedQualifiedSheetId?: string): StoredFormulaContent {
-  return prepare(text, workbook, currentSheetId, [], false, parameters, excludedQualifiedSheetId);
+/** Global functions have no implicit caller sheet. Only qualified workbook references can bind. */
+export function prepareFunctionBody(text: string, workbook: Workbook, parameters: readonly string[]): StoredFormulaContent {
+  return prepare(text, workbook, undefined, brokenReferences(text).map((span) => ({ ...span, text: escapeFormulaText('#REF!') })), false, parameters);
 }
 
-export function functionBodyReferences(text: string, content: StoredFormulaContent, workbook: Workbook, sheetId: string, parameters: readonly string[]) {
-  const raw = parseFormulaSyntax(text, { referenceMode: 'user', parameters, isNamedColumn: () => true }).referenceLexemes;
-  const stored = analyzeStoredFormula(content, workbook, sheetId, parameters).references.map(({ lexeme, live }) => ({ ...lexeme.sourceSpan, live }));
-  const opaque = opaqueFormulaText(content);
-  const replacements = [...stored.map((span) => ({ ...span, text: undefined as string | undefined })), ...opaque.map((span) => ({ ...span, live: false }))].sort((a, b) => a.start - b.start);
-  let cursor = 0, rawCursor = 0;
-  const mapped: { raw: FormulaSourceSpan; stored: FormulaSourceSpan; live: boolean }[] = [];
-  for (const replacement of replacements) {
-    rawCursor += replacement.start - cursor;
-    const lexeme = raw.find((item) => item.sourceSpan.start === rawCursor);
-    const length = replacement.text?.length ?? (lexeme ? lexeme.sourceSpan.end - lexeme.sourceSpan.start : 0);
-    if (lexeme && length === lexeme.sourceSpan.end - lexeme.sourceSpan.start) mapped.push({ raw: lexeme.sourceSpan, stored: replacement, live: replacement.live });
-    rawCursor += length;
-    cursor = replacement.end;
+export function prepareFunctionBodyEdit(text: string, original: string, workbook: Workbook, parameters: readonly string[], previousParameters: readonly string[]): StoredFormulaContent {
+  const projection = projectStoredFormula(original, workbook, '', previousParameters);
+  if (text === projection.text && JSON.stringify(parameters) === JSON.stringify(previousParameters)) return requireStoredFormula(original);
+  const oldSpans = [...projection.references, ...opaqueFormulaText(original).map((sourceSpan) => ({
+    sourceSpan, displaySpan: projection.displaySpan(sourceSpan),
+  }))];
+  const occurrences = new Map<string, Replacement[]>();
+  for (const { sourceSpan, displaySpan } of oldSpans.sort((a, b) => a.displaySpan.start - b.displaySpan.start)) {
+    const spelling = projection.text.slice(displaySpan.start, displaySpan.end);
+    const entries = occurrences.get(spelling) ?? [];
+    entries.push({ ...displaySpan, text: original.slice(sourceSpan.start, sourceSpan.end) });
+    occurrences.set(spelling, entries);
   }
-  return mapped;
-}
-
-export type ReconciliationWork = { plans: number; visits: number; comparisons: number; copied: number };
-
-export type FunctionBodyEditPlan = { work?: ReconciliationWork; pairs: { old: FormulaSourceSpan; next: FormulaSourceSpan }[]; oldReferences: FormulaSourceSpan[] };
-
-export function planFunctionBodyEdit(text: string, previousText: string, parameters: readonly string[], previousParameters: readonly string[], work?: ReconciliationWork): FunctionBodyEditPlan {
-  if (work) work.plans++;
-  const lexemes = (source: string, names: readonly string[]) => parseFormulaSyntax(source, { referenceMode: 'user', parameters: names, isNamedColumn: () => true }).referenceLexemes;
-  const occurrences = new Map<string, FormulaSourceSpan[]>();
-  const oldReferences = lexemes(previousText, previousParameters).map(({ sourceSpan }) => sourceSpan);
-  for (const sourceSpan of oldReferences) {
-    if (work) { work.visits++; work.copied += sourceSpan.end - sourceSpan.start; }
-    const key = previousText.slice(sourceSpan.start, sourceSpan.end);
-    const spans = occurrences.get(key) ?? [];
-    spans.push(sourceSpan);
-    occurrences.set(key, spans);
-  }
-  const cursors = new Map<string, number>();
-  const pairs: FunctionBodyEditPlan['pairs'] = [];
-  // Identical spellings are paired by occurrence, not by inferred edit intent.
-  for (const { sourceSpan } of lexemes(text, parameters)) {
-    if (work) { work.visits++; work.copied += sourceSpan.end - sourceSpan.start; }
-    const key = text.slice(sourceSpan.start, sourceSpan.end);
-    const index = cursors.get(key) ?? 0;
-    const old = occurrences.get(key)?.[index];
-    cursors.set(key, index + 1);
-    if (old) pairs.push({ old, next: sourceSpan });
-  }
-  return { pairs, oldReferences, work };
-}
-
-export function prepareFunctionBodyEdit(text: string, previousText: string, original: StoredFormulaContent, workbook: Workbook, sheetId: string, parameters: readonly string[], previousParameters: readonly string[], excludedQualifiedSheetId?: string, plan = planFunctionBodyEdit(text, previousText, parameters, previousParameters)): StoredFormulaContent {
-  const stored = parseFormulaSyntax(original, { stored: true, parameters: previousParameters }).referenceLexemes.map(({ sourceSpan }) => {
-    if (plan.work) plan.work.visits++;
-    return { ...sourceSpan, text: undefined as string | undefined };
-  });
-  const replacements = [...stored, ...opaqueFormulaText(original)].sort((a, b) => { if (plan.work) plan.work.comparisons++; return a.start - b.start; });
-  const rawByStart = new Map<number, FormulaSourceSpan>();
-  for (const span of plan.oldReferences) {
-    if (plan.work) plan.work.visits++;
-    rawByStart.set(span.start, span);
-  }
-  const mapped = new Map<number, FormulaSourceSpan>();
-  let cursor = 0, rawCursor = 0;
-  for (const replacement of replacements) {
-    if (plan.work) plan.work.visits++;
-    rawCursor += replacement.start - cursor;
-    const lexeme = rawByStart.get(rawCursor);
-    const length = replacement.text?.length ?? (lexeme ? lexeme.end - lexeme.start : 0);
-    if (lexeme && length === lexeme.end - lexeme.start) mapped.set(lexeme.start, replacement);
-    rawCursor += length;
-    cursor = replacement.end;
-  }
+  const syntax = parseFormulaSyntax(text, { referenceMode: 'user', parameters, isNamedColumn: () => true });
   const retained: Replacement[] = [];
-  for (const { old, next } of plan.pairs) {
-    if (plan.work) plan.work.visits++;
-    const span = mapped.get(old.start);
-    if (span) {
-      if (plan.work) plan.work.copied += span.end - span.start;
-      retained.push({ ...next, text: original.slice(span.start, span.end) });
+  const cursors = new Map<string, number>();
+  for (const { sourceSpan } of syntax.referenceLexemes) {
+    const spelling = text.slice(sourceSpan.start, sourceSpan.end);
+    const cursor = cursors.get(spelling) ?? 0;
+    const match = occurrences.get(spelling)?.[cursor];
+    cursors.set(spelling, cursor + 1);
+    if (match) retained.push({ ...sourceSpan, text: match.text });
+  }
+  // Broken projected references are not normal reference lexemes. Preserve their identity
+  // when they are unchanged, rather than trying to resolve the name of a replacement sheet.
+  const broken = occurrences.get('#REF!') ?? [];
+  retained.push(...brokenReferences(text).map((span, index) => ({ ...span, text: broken[index]?.text ?? escapeFormulaText('#REF!') })));
+  return prepare(text, workbook, undefined, retained, false, parameters);
+}
+
+function brokenReferences(text: string): FormulaSourceSpan[] {
+  const spans: FormulaSourceSpan[] = [];
+  let quote: string | undefined;
+  for (let index = 0; index < text.length; index++) {
+    const character = text[index];
+    if (quote) {
+      if (character === quote) {
+        if (text[index + 1] === quote) index++;
+        else quote = undefined;
+      }
+    } else if (character === '"' || character === "'") {
+      quote = character;
+    } else if (text.startsWith('#REF!', index)) {
+      spans.push({ start: index, end: index + 5 });
+      index += 4;
     }
   }
-  return prepare(text, workbook, sheetId, retained, false, parameters, excludedQualifiedSheetId, plan.work);
+  return spans;
 }
 
 /** A model declaration supplies the row recipe even before its first output row exists. */
@@ -122,21 +90,19 @@ export function prepareModelFormulaContent(text: string, workbook: Workbook, cur
   return prepare(text, workbook, currentSheetId, [], true);
 }
 
-function prepare(text: string, workbook: Workbook, currentSheetId: string | undefined, retained: Replacement[], modelTemplate = false, parameters?: readonly string[], excludedQualifiedSheetId?: string, work?: ReconciliationWork): StoredFormulaContent {
+function prepare(text: string, workbook: Workbook, currentSheetId: string | undefined, retained: Replacement[], modelTemplate = false, parameters?: readonly string[]): StoredFormulaContent {
   const sheetFor = (qualifier?: string) => qualifier === undefined
     ? currentSheetId === undefined ? undefined : workbook.documents[currentSheetId]
-    : Object.values(workbook.documents).find((sheet) => sheet.id !== excludedQualifiedSheetId && sheet.name === qualifier);
+    : Object.values(workbook.documents).find((sheet) => sheet.name === qualifier);
   const propertiesFor = (sheet?: SheetDocument) => sheet ? namedColumns(workbook, sheet) : [];
   const retainedByStart = new Map<number, Replacement>();
   for (const span of retained) {
-    if (work) work.visits++;
     retainedByStart.set(span.start, span);
   }
-  const retainedInOrder = [...retained].sort((a, b) => { if (work) work.comparisons++; return a.start - b.start; });
+  const retainedInOrder = [...retained].sort((a, b) => a.start - b.start);
   const containsRetained = (span: FormulaSourceSpan) => {
     let low = 0, high = retainedInOrder.length;
     while (low < high) {
-      if (work) work.comparisons++;
       const middle = Math.floor((low + high) / 2);
       if (retainedInOrder[middle].start <= span.start) low = middle + 1;
       else high = middle;
@@ -149,7 +115,6 @@ function prepare(text: string, workbook: Workbook, currentSheetId: string | unde
   const replacements: Replacement[] = [];
   const parameterStarts = new Set(syntax.tokens.filter((token) => token.kind === 'text' && text[token.sourceSpan.start] === '@').map((token) => token.sourceSpan.start));
   for (const lexeme of syntax.referenceLexemes) {
-    if (work) work.visits++;
     const retainedSpan = retainedByStart.get(lexeme.sourceSpan.start);
     if (retainedSpan && retainedSpan.end === lexeme.sourceSpan.end) { replacements.push(retainedSpan); continue; }
     const sheet = sheetFor(lexeme.qualifier?.value);
@@ -160,10 +125,12 @@ function prepare(text: string, workbook: Workbook, currentSheetId: string | unde
       replacements.push({ ...lexeme.sourceSpan, text: escapeFormulaText(text.slice(lexeme.sourceSpan.start, lexeme.sourceSpan.end)) });
     }
   }
+  if (parameters !== undefined) replacements.push(...retained.filter((span) => text.slice(span.start, span.end) === '#REF!'
+    && !replacements.some((reference) => reference.start < span.end && span.start < reference.end)));
+  replacements.sort((a, b) => a.start - b.start);
   let quoted = false, replacementIndex = 0;
   const escapes: Replacement[] = [];
   for (let index = 0; index < text.length; index++) {
-    if (work) work.visits++;
     const bound = replacements[replacementIndex];
     if (bound?.start === index) { index = bound.end - 1; replacementIndex++; continue; }
     if (text[index] === '"') {
@@ -173,14 +140,12 @@ function prepare(text: string, workbook: Workbook, currentSheetId: string | unde
       escapes.push({ start: index, end: index + 1, text: escapeFormulaText(text[index]) });
     }
   }
-  const all = [...replacements, ...escapes].sort((a, b) => { if (work) work.comparisons++; return a.start - b.start; });
+  const all = [...replacements, ...escapes].sort((a, b) => a.start - b.start);
   const parts: string[] = [];
   let cursor = 0;
   for (const span of all) {
-    if (work) { work.visits++; work.copied += span.start - cursor + span.text.length; }
     parts.push(text.slice(cursor, span.start), span.text); cursor = span.end;
   }
-  if (work) work.copied += text.length - cursor;
   parts.push(text.slice(cursor));
   return requireStoredFormula(parts.join(''));
 }

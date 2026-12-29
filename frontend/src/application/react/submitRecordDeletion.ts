@@ -14,7 +14,6 @@ export function submitRecordDeletion(options: {
   validate: (before: Workbook, after: Workbook, protectContents: boolean) => TransitionFailure | undefined;
 }): ReturnType<WorkbookCommands['deleteRow']> {
   const { sheetId, rowId, before, capture, publication } = options;
-  if (capture.canConfirm(sheetId, rowId)) return { result: { ok: true, value: before }, completion: capture.confirm() };
   const sheet = before.documents[sheetId];
   if (!options.enabled || !sheet?.modelId) return options.local(sheetId, rowId, publication);
   if (options.blocked() || !before.dataModels?.[sheet.modelId]) {

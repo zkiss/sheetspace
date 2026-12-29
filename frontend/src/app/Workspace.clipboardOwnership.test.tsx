@@ -38,7 +38,7 @@ describe('registered clipboard alternatives and native grid ownership', () => {
     ['pending-model-transition', 'pending workbook change'],
     ['pending-axis-creation', 'Wait for row or column creation to finish saving, then try again. No cells were changed.'],
     ['pending-sheet-creation', 'Wait for sheet creation to finish saving, then try again. No cells were changed.'],
-    ['blocked-persistence-prerequisite', 'Retry earlier failed saves, then try again. No cells were changed.'],
+    ['blocked-persistence-prerequisite', 'Reload the workbook, then try again. No cells were changed.'],
     ['persistence-failed', 'could not be saved'],
     ['sorting-history-too-large', 'too large to undo'],
   ] as const)('explains %s when a paste or clear is rejected', (reason, message) => {
@@ -343,7 +343,7 @@ it('restores grid focus only after an explicit formula apply succeeds on retry',
   formula.focus();
 
   fireEvent.keyDown(formula, { key: 'Enter', ctrlKey: true });
-  expect(screen.getByRole('alert')).toHaveTextContent('Retry earlier failed saves, then try again. No cells were changed.');
+  expect(screen.getByRole('alert')).toHaveTextContent('Reload the workbook, then try again. No cells were changed.');
   expect(formula).toHaveFocus();
   expect(props.onRestoreGridFocus).not.toHaveBeenCalled();
   expect(formula).toHaveValue('=42');

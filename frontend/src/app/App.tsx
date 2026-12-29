@@ -216,16 +216,8 @@ export function App({ apiClient, initialWorkbook }: AppProps = {}) {
       />
       {mutationFailure ? <p className="form-error" role="alert">{workbookMutationFailureMessage(mutationFailure)}</p> : null}
       {recordReplay.error ? <p className="form-error" role="alert">Undo or redo could not be completed: {recordReplay.error}</p> : null}
-      {recordReplay.unresolved ? <div role="status">The previous undo or redo needs confirmation before another history action.
-        <button type="button" disabled={recordReplay.pending} onClick={commands.undo}>Confirm previous undo or redo</button>
-      </div> : null}
       {recordDeletion.error ? <p className="form-error" role="alert">Deletion could not be completed: {recordDeletion.error}</p> : null}
-      {recordDeletion.pending || recordDeletion.unresolved ? <div role="status">
-        {recordDeletion.pending ? 'Confirming deletion. ' : null}
-        {recordDeletion.unresolved ? <>The previous deletion needs confirmation before further conflicting changes.
-          <button type="button" disabled={recordDeletion.pending} onClick={commands.confirmRecordDeletion}>Confirm previous deletion</button>
-        </> : null}
-      </div> : null}
+      {recordDeletion.pending ? <div role="status">Saving deletion.</div> : null}
 
       {demoOpen ? <LoadDemoWorkbookDialog kind={demoOpen} load={(onLoaded) => commands.loadDemoWorkbook(demoOpen, onLoaded)} onCancel={closeDemoDialog} onLoaded={() => {
         cancelActiveEdit(); clearSelection();

@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 data class CustomFunctionParameter(val name: String, val type: String)
 
 @Serializable
-data class CustomFunction(val name: String, val parameters: List<CustomFunctionParameter>, val body: String, val bodyBindings: Map<String, String> = emptyMap(), val identity: String = "")
+data class CustomFunction(val name: String, val parameters: List<CustomFunctionParameter>, val body: String)
 
 data class WorkbookManifest(
     val version: Int = WORKBOOK_SCHEMA_VERSION,

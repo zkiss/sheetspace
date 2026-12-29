@@ -2,13 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { evaluateFormulaCells, evaluateStoredFormulaCells, FormulaEvaluator } from './formulaEvaluator';
 import { calculationProjection } from '@workbook/read/calculationProjection';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import type { CustomFunction, ModelColumnType } from '@workbook/core/model';
+import { prepareFunctionBody } from '@workbook/formula/formulaPreparation';
+import type { CustomFunction, ModelColumnType, Workbook } from '@workbook/core/model';
 
 const definition = (name: string, body: string, parameters: [string, ModelColumnType][] = []): CustomFunction => ({ name, body, parameters: parameters.map(([name, type]) => ({ name, type })) });
+function withFunctions(workbook: Workbook, functions: CustomFunction[]): Workbook {
+  return { ...workbook, functions: functions.map((fn) => ({ ...fn, body: fn.body.startsWith('=') ? prepareFunctionBody(fn.body, workbook, fn.parameters.map((p) => p.name)) : fn.body })) };
+}
 function evaluator(functions: CustomFunction[]) {
   const first = sheetDocument({ id: 'first', name: 'First', cells: { A1: '7' } });
   const second = sheetDocument({ id: 'second', name: 'Second', cells: { A1: '10' } });
-  return new FormulaEvaluator(calculationProjection({ ...workbookWithSheets([first, second]), functions }));
+  return new FormulaEvaluator(calculationProjection(withFunctions(workbookWithSheets([first, second]), functions)));
 }
 const number = (value: number) => ({ kind: 'number', value });
 const error = (error: string) => ({ kind: 'error', error });
@@ -55,10 +59,12 @@ describe('custom function evaluation', () => {
     expect(evaluator([definition('bad', '=2')]).evaluateExpressionContent('=bad()', 'first')).toEqual(number(2));
     expect(evaluator([definition('forward', '=later()')]).evaluateExpressionContent('=forward()', 'first')).toEqual(error('#NAME!'));
   });
-  it('resolves body references in the caller sheet and explicit sheet', () => {
-    const engine = evaluator([definition('refs', '=@A[1]+@Second!A[1]')]);
+  it('resolves body references globally, independently of the caller sheet', () => {
+    const engine = evaluator([definition('refs', '=@First!A[1]+@Second!A[1]'), definition('unqualified', '=@A[1]')]);
     expect(engine.evaluateExpressionContent('=refs()', 'first')).toEqual(number(17));
-    expect(engine.evaluateExpressionContent('=refs()', 'second')).toEqual(number(20));
+    expect(engine.evaluateExpressionContent('=refs()', 'second')).toEqual(number(17));
+    expect(engine.evaluateExpressionContent('=unqualified()', 'first')).toEqual(error('#REF!'));
+    expect(engine.evaluateExpressionContent('=unqualified()', 'second')).toEqual(error('#REF!'));
   });
   it('preserves reference identity through nested typed parameters to reference builtins', () => {
     const engine = evaluator([definition('mycount', '=COUNTIF(@x,7)', [['x', 'int']]), definition('outer', '=mycount(@y)', [['y', 'int']])]);
@@ -83,8 +89,8 @@ describe('custom function evaluation', () => {
   });
   it('validates reference values only when conditional aggregates consume them', () => {
     const sheet = sheetDocument({ id: 'first', name: 'First', cells: { A1: '7', A2: '8', B1: '=1/0', B2: '4', C1: 'wrong', C2: '2' } });
-    const functions = [definition('sumref', '=SUMIF(@A[1],99,@x)', [['x', 'int']]), definition('countref', '=COUNTIF(@x,">0")', [['x', 'int']]), definition('sumrange', '=SUMIF(@A[1]:A[2],">0",@x)', [['x', 'int']]), definition('outer', '=countref(@y)', [['y', 'int']]), definition('outerstring', '=countref(@y)', [['y', 'string']])];
-    const engine = new FormulaEvaluator(calculationProjection({ ...workbookWithSheets([sheet]), functions }));
+    const functions = [definition('sumref', '=SUMIF(@First!A[1],99,@x)', [['x', 'int']]), definition('countref', '=COUNTIF(@x,">0")', [['x', 'int']]), definition('sumrange', '=SUMIF(@First!A[1]:A[2],">0",@x)', [['x', 'int']]), definition('outer', '=countref(@y)', [['y', 'int']]), definition('outerstring', '=countref(@y)', [['y', 'string']])];
+    const engine = new FormulaEvaluator(calculationProjection(withFunctions(workbookWithSheets([sheet]), functions)));
     expect(engine.evaluateExpressionContent('=sumref(@B[1])', 'first')).toEqual(number(0));
     expect(engine.evaluateExpressionContent('=countref(@A[1]:A[2])', 'first')).toEqual(number(2));
     expect(engine.evaluateExpressionContent('=outer(@A[1]:A[2])', 'first')).toEqual(number(2));

@@ -1,6 +1,5 @@
 package com.sheetspace
 
-import java.util.UUID
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -12,36 +11,18 @@ internal fun reconcileModelLifecycle(current: WorkbookState, before: WorkbookSta
     if (!sameWorkbookContent(current, before)) {
         throw WorkbookApplicationException(WorkbookApplicationError.MODEL_LIFECYCLE_CONFLICT)
     }
-    val source = admitReplacementFunction(current, after)
-    val reconciled = reconcileFunctionMembership(source, after)
-    return reconciled.copy(
+    validateFunctionMembership(current, after)
+    return after.copy(
         manifest = after.manifest.copy(revision = current.manifest.revision + if (current.manifest.sheetIds == after.manifest.sheetIds) 0 else 1),
         documents = after.documents.mapValues { (id, sheet) -> sheet.copy(revision = current.documents[id]?.revision ?: 0) },
     )
 }
 
-private fun admitReplacementFunction(current: WorkbookState, after: WorkbookState): WorkbookState {
-    if (current.functions == after.functions) return current
+private fun validateFunctionMembership(current: WorkbookState, after: WorkbookState) {
+    if (current.functions == after.functions) return
     requireLifecycle(after.documents.isNotEmpty() && current.documents.keys.none(after.documents::containsKey))
     requireLifecycle(after.functions.size == current.functions.size + 1 && after.functions.dropLast(1) == current.functions)
-    val declaration = after.functions.last()
-    requireLifecycle(declaration.bodyBindings.isEmpty() && declaration.identity.isEmpty())
-    val functions = FunctionAdmission.set(current, declaration, null)
-        ?: throw WorkbookApplicationException(WorkbookApplicationError.INVALID_MODEL_LIFECYCLE)
-    val identity = UUID.randomUUID().toString()
-    return current.copy(functions = functions.map { function ->
-        if (function.name.equals(declaration.name, ignoreCase = true)) function.copy(identity = identity) else function
-    })
-}
-
-private fun reconcileFunctionMembership(before: WorkbookState, after: WorkbookState): WorkbookState {
-    val removedIds = (before.documents.keys - after.documents.keys).map { it.value }.toSet()
-    val addedIds = after.documents.keys - before.documents.keys
-    var reconciled = after.copy(functions = before.functions.map { it.copy(bodyBindings = it.bodyBindings - removedIds) })
-    if (reconciled.functions.isNotEmpty()) {
-        addedIds.forEach { id -> reconciled = reconciled.copy(functions = FunctionAdmission.bindSheet(reconciled, id)) }
-    }
-    return reconciled
+    requireLifecycle(current.functions.none { it.name.equals(after.functions.last().name, ignoreCase = true) })
 }
 
 internal fun sameWorkbookContent(left: WorkbookState, right: WorkbookState): Boolean =

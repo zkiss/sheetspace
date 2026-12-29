@@ -61,10 +61,10 @@ describe('lifecycle HTTP mapping', () => {
     const before: Workbook = { ...workbookWithSheets([sheet]), dataModels: { model } };
     const bound = successful(bindSheetToModel(before, sheet.id, model.id, () => 'new'));
     const after = successful(unbindSheetFromModel(bound, sheet.id));
-    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(encodeWorkbookBundle(after)), { status: 200 }));
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ workbook: encodeWorkbookBundle(after) }), { status: 200 }));
     vi.stubGlobal('fetch', fetch);
 
-    const reloaded = await workbookApi.saveModelLifecycle(bound, after);
+    const reloaded = (await workbookApi.admitModelLifecycle(bound, after)).workbook;
 
     expect(fetch).toHaveBeenCalledWith('/api/workbook/model-lifecycle', expect.objectContaining({ method: 'PUT' }));
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ before: encodeWorkbookBundle(bound), after: encodeWorkbookBundle(after) });

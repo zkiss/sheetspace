@@ -10,8 +10,8 @@ import kotlin.test.assertFalse
 
 class CustomFunctionRoundtripTest {
     private val definitions = listOf(
-        CustomFunction("zero", emptyList(), "not a formula", mapOf(TEST_SHEET_1 to "=@old!identity", TEST_SHEET_2 to "=@other!identity")),
-        CustomFunction("many", listOf(CustomFunctionParameter("a", "int"), CustomFunctionParameter("b", "float"), CustomFunctionParameter("c", "string"), CustomFunctionParameter("d", "boolean")), "=UNKNOWN(a,", mapOf(TEST_SHEET_1 to "=UNKNOWN(@stable,", TEST_SHEET_2 to "=UNKNOWN(@different,")),
+        CustomFunction("zero", emptyList(), "not a formula"),
+        CustomFunction("many", listOf(CustomFunctionParameter("a", "int"), CustomFunctionParameter("b", "float"), CustomFunctionParameter("c", "string"), CustomFunctionParameter("d", "boolean")), "=UNKNOWN(a,"),
         CustomFunction("valid", emptyList(), "=SUM(1, 2)"),
     )
 

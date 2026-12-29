@@ -133,14 +133,6 @@ describe('model entry row', () => {
     fireEvent.blur(price); expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('offers retry and prevents entry while an admission is uncertain', () => {
-    const { commands, session, rerender } = setup();
-    rerender(<ModelEntryRow model={model} session={{ ...session, retryRequired: true, failure: 'Connection lost' }} commands={commands} />);
-    expect(cell('Price new record')).toHaveAttribute('tabindex', '-1');
-    fireEvent.click(screen.getByRole('button', { name: 'Retry saving record' }));
-    expect(commands.submit).toHaveBeenCalledOnce();
-  });
-
   it('keeps clipboard events from reaching the surrounding grid', () => {
     const onCopy = vi.fn(); const onCut = vi.fn(); const onPaste = vi.fn();
     const commands = { change: vi.fn(), leave: vi.fn(), dismiss: vi.fn(), submit: vi.fn().mockResolvedValue({}) };

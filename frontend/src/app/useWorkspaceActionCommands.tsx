@@ -136,7 +136,7 @@ export function useWorkspaceActionCommands({ commands, controller, sheet, workbo
   add('forward', 'Forward', 'Navigation', run(() => navigation.traverse('forward'), false), navigation.canGoForward ? undefined : 'No forward location', ['navigation']);
   add('undo', 'Undo', 'Editing', run(commands.undo), canUndo ? undefined : 'Nothing to undo');
   add('redo', 'Redo', 'Editing', run(commands.redo), canRedo ? undefined : 'Nothing to redo');
-  add('retry-save', 'Retry failed saves', 'Workspace', run(commands.retryFailedSaves), canRetryFailedSaves ? undefined : 'No failed saves');
+  add('retry-save', 'Reload workbook', 'Workspace', run(commands.retryFailedSaves), canRetryFailedSaves ? undefined : 'No failed saves');
   add('maximise-sheet', maximise?.active ? 'Restore to workspace' : 'Maximise sheet', 'View', run(() => maximise?.toggle()), maximise && (maximise.active || sheet) ? undefined : 'Select a sheet first');
   add('zoom-in', 'Zoom in', 'View', run(() => maximise?.active ? maximise.zoom(1.2) : controller.zoomWorkspaceBy(1.2)));
   add('zoom-out', 'Zoom out', 'View', run(() => maximise?.active ? maximise.zoom(1 / 1.2) : controller.zoomWorkspaceBy(1 / 1.2)));

@@ -7,7 +7,6 @@ import { FormulaCalculation } from '@calculation/formulaCalculation';
 import { bindSheetToModel } from './modelLifecycle';
 import { CONTENT_HISTORY_MAX_BYTES, ContentHistory } from './contentHistory';
 import { admitLocalRecord, captureLocalRecord, replayLocalRecord } from './localRecordReplay';
-import { RecordReplayOwner } from './recordReplayOwner';
 
 function endpoints() {
   const sheet = sheetDocument({ id: 'target', name: 'Target', rowCount: 1, columnCount: 2, cells: { A1: 'old' } });
@@ -91,26 +90,25 @@ describe('local admission record replay', () => {
   it('copies and budgets local metadata, clearing redo on oversized admission', () => {
     const { delta } = endpoints();
     const history = new ContentHistory();
-    history.recordModelRecord({ sheetId: 'target', rowId: 'new' }, delta);
+    history.recordModelRecord(delta);
     const peek = history.peekUndo()!;
     expect(peek.bytes).toBeGreaterThan(JSON.stringify(delta).length);
     delta.orders[0]!.before.push('external');
-    peek.localRecord!.orders[0]!.before.push('peek');
-    expect(history.peekUndo()!.localRecord!.orders[0]!.before).not.toContain('external');
-    expect(history.peekUndo()!.localRecord!.orders[0]!.before).not.toContain('peek');
+    peek.record!.orders[0]!.before.push('peek');
+    expect(history.peekUndo()!.record!.orders[0]!.before).not.toContain('external');
+    expect(history.peekUndo()!.record!.orders[0]!.before).not.toContain('peek');
     history.commitUndo();
-    history.recordModelRecord({ sheetId: 'target', rowId: 'new' }, { ...delta, cells: { large: 'x'.repeat(CONTENT_HISTORY_MAX_BYTES) } });
+    history.recordModelRecord({ ...delta, cells: { large: 'x'.repeat(CONTENT_HISTORY_MAX_BYTES) } });
     expect(history.canUndo).toBe(false);
     expect(history.canRedo).toBe(false);
   });
 
-  it('keeps the history cursor on endpoint rejection and rejects occupied redo cells', async () => {
+  it('keeps the history cursor on endpoint rejection and rejects occupied redo cells', () => {
     const { before, after, delta, key } = endpoints();
     const history = new ContentHistory();
-    history.recordModelRecord({ sheetId: 'target', rowId: 'new' }, delta);
-    const owner = new RecordReplayOwner(history);
+    history.recordModelRecord(delta);
     const conflict = structuredClone(after); conflict.documents.target!.content.cells[key] = 'other';
-    await expect(owner.replay(history.peekUndo()!, 'undo', async () => replayLocalRecord(conflict, delta, 'undo'))).rejects.toThrow();
+    expect(() => replayLocalRecord(conflict, delta, 'undo')).toThrow();
     expect(history.canUndo).toBe(true);
     expect(history.canRedo).toBe(false);
     const occupied = structuredClone(before); occupied.documents.target!.content.cells[key] = 'other';
@@ -121,9 +119,9 @@ describe('local admission record replay', () => {
     const { delta } = endpoints();
     const history = new ContentHistory();
     const large = { ...delta, cells: { large: 'x'.repeat(CONTENT_HISTORY_MAX_BYTES / 2) } };
-    history.recordModelRecord({ sheetId: 'target', rowId: 'one' }, large);
+    history.recordModelRecord({ ...large, rowId: 'one' });
     const first = history.peekUndo()!.identity;
-    history.recordModelRecord({ sheetId: 'target', rowId: 'two' }, large);
+    history.recordModelRecord({ ...large, rowId: 'two' });
     expect(history.peekUndo()!.identity).not.toBe(first);
     history.commitUndo();
     expect(history.canUndo).toBe(false);

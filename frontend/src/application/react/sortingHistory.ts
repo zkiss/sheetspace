@@ -9,7 +9,7 @@ type Candidate = { ok: true; value: Workbook; changed: boolean } | { ok: false; 
 type Submission = { result: Candidate | import('./workbookControllerTypes').TransitionFailure; completion: Promise<Candidate | import('./workbookControllerTypes').TransitionFailure> };
 
 export function createSortingHistory(options: {
-  submit: (transform: (source: Workbook) => Candidate, success: (before: Workbook, after: Workbook) => void, replay?: { transitionId: string; direction: 'undo' | 'redo' }) => Submission;
+  submit: (transform: (source: Workbook) => Candidate, success: (before: Workbook, after: Workbook) => void) => Submission;
   history: ContentHistory;
   calculation: FormulaCalculation;
   publish: () => void;
@@ -21,11 +21,9 @@ export function createSortingHistory(options: {
     const { before, after } = transaction.snapshots;
     const expected = direction === 'undo' ? after : before;
     const target = direction === 'undo' ? before : after;
-    const replay = transaction.transitionId ? { transitionId: transaction.transitionId, direction } : undefined;
     options.reportReplayFailure(undefined);
     const submission = options.submit((current) => {
-      const delta = replay ? replayMembership(current, expected, target)
-        : replayDelta(semantic(current), semantic(expected), semantic(target), current, target);
+      const delta = replayMembership(current, expected, target);
       if (!delta.ok) return { ok: false, reason: 'stale-history' };
       const next = delta.value as Workbook;
       next.manifest.revision = current.manifest.revision;
@@ -33,7 +31,7 @@ export function createSortingHistory(options: {
       return { ok: true, value: next, changed: true };
     }, (beforeReplay, afterReplay) => {
       if (options.history.commitGuarded(direction, transaction.identity)) options.publishReplay(beforeReplay, afterReplay);
-    }, replay);
+    });
     void submission.completion.then((result) => {
       if (!result.ok) options.reportReplayFailure(result.reason === 'stale-history' ? 'stale-history' : 'history-save-failed');
     }, () => options.reportReplayFailure('history-save-failed'));

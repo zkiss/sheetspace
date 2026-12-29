@@ -41,10 +41,6 @@ internal class AtomicAdmissionScenario(val store: SqliteWorkbookStore) {
         app.admitRecord(target.id.value, revision, request.rowId, request.values, request.before, request.rowOrders)
 }
 
-internal fun admissionReceipts(store: SqliteWorkbookStore): Int = DriverManager.getConnection(store.jdbcUrl).use { connection ->
-    connection.createStatement().use { statement -> statement.executeQuery("SELECT COUNT(*) FROM record_admissions").use { result -> result.next(); result.getInt(1) } }
-}
-
 internal fun admissionSql(store: SqliteWorkbookStore, sql: String) = DriverManager.getConnection(store.jdbcUrl).use { connection ->
     connection.createStatement().use { it.execute(sql) }
 }

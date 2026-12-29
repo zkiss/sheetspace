@@ -34,7 +34,7 @@ export function ModelEntryRow({ model, session, commands, style, columnWidths, e
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; initial: string; session: CellEditSession } | null>(null);
   const [feedbackPosition, setFeedbackPosition] = useState<{ left: number; top: number } | null>(null);
-  const disabled = session.pending || session.stale || session.retryRequired;
+  const disabled = session.pending || session.stale;
   const focusedProperty = editing?.id ?? selected;
 
   useEffect(() => {
@@ -148,7 +148,7 @@ export function ModelEntryRow({ model, session, commands, style, columnWidths, e
       {session.draft.fields[focusedProperty]?.message}
       <button type="button" aria-keyshortcuts={shortcutAria('cancel')} onClick={() => { commands.dismiss(focusedProperty); cells.current.get(focusedProperty)?.focus(); }}>Dismiss ({shortcutLabel('cancel')})</button>
     </div>, document.body)}
-    {!model.columns.some((column) => column.kind === 'manual') && !session.retryRequired && <div role="cell" className="model-entry-submit"><button type="button" disabled={session.pending || session.stale} onClick={() => void submit()}>Save record</button></div>}
-    {session.failure && <div className="model-entry-failure" role="alert">{session.failure}{session.retryRequired && <button type="button" onClick={() => void submit()}>Retry saving record</button>}</div>}
+    {!model.columns.some((column) => column.kind === 'manual') && <div role="cell" className="model-entry-submit"><button type="button" disabled={session.pending || session.stale} onClick={() => void submit()}>Save record</button></div>}
+    {session.failure && <div className="model-entry-failure" role="alert">{session.failure}</div>}
   </div>;
 }

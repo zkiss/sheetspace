@@ -4,9 +4,8 @@ import type { CreatingSheetFrame } from '@application/core/sheetCreationState';
 import { clampSheetVisualScale, DEFAULT_SHEET_FRAME_SIZE, type SheetDocument, type Workbook, type WorkspacePosition } from '@workbook/core/model';
 import { sheetsInOrder } from '@workbook/read/queries';
 import { validateSheetName } from '@workbook/mutations/operations';
-import { workbookApi, WorkbookApiError, type WorkbookApi } from '@infrastructure/persistence/workbookApi';
+import { workbookApi, type WorkbookApi } from '@infrastructure/persistence/workbookApi';
 import type { SheetCreationReceipt } from '@infrastructure/persistence/sheetCreationReceipt';
-import { bindCustomFunctionsForSheet } from '@calculation/customFunctions';
 import { emptySheetPresentation } from '@workbook/core/axisSizePolicy';
 import type { SetWorkbook } from '@calculation/workbookCalculation';
 
@@ -52,7 +51,7 @@ export function useSheetCreationOperations({
         content: { kind: 'tabular', rows: Array.from({ length: 20 }, () => crypto.randomUUID()), columns: Array.from({ length: 10 }, () => crypto.randomUUID()), cells: {} },
       };
       const admitted = { ...workbook, manifest: { ...workbook.manifest, sheetIds: [...workbook.manifest.sheetIds, id] }, documents: { ...workbook.documents, [id]: sheet } };
-      setWorkbook(bindCustomFunctionsForSheet(admitted, id), { kind: 'structure' });
+      setWorkbook(admitted, { kind: 'structure' });
       reservedNames.current.delete(validation.name);
       onCreated?.(sheet);
       return validation;
@@ -67,12 +66,10 @@ export function useSheetCreationOperations({
 
     if (autosaveEnabled) {
       const request = resolvedApiClient.createSheet ?? workbookApi.createSheet;
-      let dispatched = false;
       const run = async () => {
         const wait = beforeCreate?.();
         if (wait) await wait;
         const baseline = currentWorkbook();
-        dispatched = true;
         const receipt = await request({ name: validation.name, position, visualScale, zIndex });
         const sheet = await settleCreation(baseline, creatingFrame, receipt);
         if (!sheet) throw new Error('Unresolved sheet creation.');
@@ -82,13 +79,10 @@ export function useSheetCreationOperations({
         reservedNames.current.delete(validation.name);
         if (latestCreation.current === operationKey) onCreated?.(sheet);
       };
-      void run().catch((error: unknown) => {
-        const rejected = !dispatched || (error instanceof WorkbookApiError && error.status === 400 && ['sheet-name-required', 'sheet-name-duplicate', 'invalid-sheet-position', 'invalid-sheet-frame-size', 'invalid-sheet-visual-scale', 'invalid-sheet-z-index'].includes(error.code ?? ''));
-        if (rejected) {
-          creatingFramesRef.current = creatingFramesRef.current.filter((frame) => frame.operationKey !== operationKey);
-          setCreatingFrames((frames) => frames.filter((frame) => frame.operationKey !== operationKey));
-          reservedNames.current.delete(validation.name);
-        }
+      void run().catch(() => {
+        creatingFramesRef.current = creatingFramesRef.current.filter((frame) => frame.operationKey !== operationKey);
+        setCreatingFrames((frames) => frames.filter((frame) => frame.operationKey !== operationKey));
+        reservedNames.current.delete(validation.name);
         setFailures((previous) => new Set(previous).add(validation.name));
       });
     }
@@ -96,5 +90,5 @@ export function useSheetCreationOperations({
   }, [autosaveEnabled, beforeCreate, currentWorkbook, resolvedApiClient, settleCreation, setWorkbook]);
 
   const saveStatus: SaveStatus = failures.size > 0 ? 'failed' : creatingFrames.length > 0 ? 'saving' : 'saved';
-  return { createSheet, creatingFrames, hasPendingCreations: () => creatingFramesRef.current.length > 0, saveStatus };
+  return { createSheet, creatingFrames, hasPendingCreations: () => creatingFramesRef.current.length > 0, clearFailures: () => setFailures(new Set()), saveStatus };
 }

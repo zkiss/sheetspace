@@ -7,8 +7,8 @@ const failureMessages: Record<TransitionFailure['reason'], string> = {
   'pending-axis-creation': 'Wait for row or column creation to finish, then try again.',
   'pending-sheet-creation': 'Wait for sheet creation to finish, then try again.',
   'pending-model-transition': 'Finish any pending record edits or workbook changes, then try again.',
-  'blocked-persistence-prerequisite': 'Close this dialog and retry earlier failed saves first.',
-  'persistence-failed': 'The demo could not be confirmed. Your previous workbook is still shown. Retry failed saves from the command palette if available.',
+  'blocked-persistence-prerequisite': 'Close this dialog and reload the workbook first.',
+  'persistence-failed': 'The demo could not be confirmed. Your previous workbook is still shown. Reload workbook from the command palette if available.',
   'sorting-history-too-large': 'This workbook is too large to replace in one undoable step.',
 };
 

@@ -3,7 +3,6 @@ import { expect, it, vi } from 'vitest';
 import { autosaveClient, deferred } from '@test-support/apiClients';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { useWorkbookController } from './useWorkbookController';
-import { WorkbookApiError } from '@infrastructure/persistence/workbookApi';
 import { cellIdentityKey } from '@workbook/core/cellIdentity';
 
 it('queues immediate moves and history replay behind a pending order save', async () => {
@@ -61,30 +60,6 @@ it('queues immediate moves and history replay behind a pending order save', asyn
   expect(reloaded.result.current.workbook.documents.s!.columnNames).toEqual(sheet.columnNames);
 });
 
-it('retries a failed move before saving its optimistic successor', async () => {
-  const sheet = sheetDocument({ id: 's', name: 'Source', rowCount: 3, columnCount: 1 });
-  const [a, b, c] = sheet.content.rows;
-  let persisted = sheet;
-  let fail = true;
-  const loadSheet = vi.fn(async () => structuredClone(persisted));
-  const writeAxisOrder = vi.fn(async (_id: string, _axis: 'row' | 'column', order: readonly string[], revision: number) => {
-    if (fail) { fail = false; throw new Error('offline'); }
-    expect(revision).toBe(persisted.revision);
-    persisted = { ...persisted, revision: revision + 1, content: { ...persisted.content, rows: [...order] } };
-    return structuredClone(persisted);
-  });
-  const api = autosaveClient({ loadSheet, writeAxisOrder });
-  const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]), apiClient: api }));
-  act(() => result.current.commands.shiftAxis('s', 'row', [a!], 1));
-  await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
-  act(() => result.current.commands.shiftAxis('s', 'row', [a!], 1));
-  expect(result.current.workbook.documents.s!.content.rows).toEqual([b, c, a]);
-  act(() => result.current.commands.retryFailedSaves());
-  await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
-  expect(persisted.content.rows).toEqual([b, c, a]);
-  expect(persisted.revision).toBe(2);
-});
-
 it('retains model binding metadata when a bound sheet row order is saved and reloaded', async () => {
   const base = sheetDocument({ id: 's', name: 'Bound', rowCount: 2, columnCount: 2, cells: { A1: '9', B2: '=A1' } });
   const sheet = { ...base, modelId: 'model', modelColumnBindings: { amount: base.content.columns[0]! } };
@@ -107,64 +82,6 @@ it('retains model binding metadata when a bound sheet row order is saved and rel
   expect(loaded.modelColumnBindings).toEqual(sheet.modelColumnBindings);
   expect(loaded.content.cells).toEqual(sheet.content.cells);
   expect(loaded.content.rows).toEqual([...sheet.content.rows].reverse());
-});
-
-it('recovers a revision conflict without replacing the optimistic successor', async () => {
-  const sheet = sheetDocument({ id: 's', name: 'Source', rowCount: 3, columnCount: 1 });
-  const [a, b, c] = sheet.content.rows;
-  let persisted = sheet;
-  let conflict = true;
-  const loadSheet = vi.fn(async () => structuredClone(persisted));
-  const writeAxisOrder = vi.fn(async (_id: string, _axis: 'row' | 'column', order: readonly string[], revision: number) => {
-    if (conflict) {
-      conflict = false;
-      persisted = { ...persisted, revision: 1 };
-      throw new WorkbookApiError('conflict', 409, 'sheet-revision-conflict');
-    }
-    expect(revision).toBe(persisted.revision);
-    persisted = { ...persisted, revision: revision + 1, content: { ...persisted.content, rows: [...order] } };
-    return structuredClone(persisted);
-  });
-  const api = autosaveClient({ loadSheet, writeAxisOrder });
-  const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]), apiClient: api }));
-  act(() => {
-    result.current.commands.shiftAxis('s', 'row', [a!], 1);
-    result.current.commands.shiftAxis('s', 'row', [a!], 1);
-  });
-  await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
-  expect(persisted.content.rows).toEqual([b, c, a]);
-  expect(result.current.workbook.documents.s!.content.rows).toEqual([b, c, a]);
-  expect(result.current.workbook.documents.s!.revision).toBe(3);
-});
-
-it('replays undo and redo immediately after a failed order save and persists them on retry', async () => {
-  const sheet = sheetDocument({ id: 's', name: 'Source', rowCount: 2, columnCount: 1 });
-  const [a, b] = sheet.content.rows;
-  let persisted = sheet;
-  let fail = true;
-  const api = autosaveClient({
-    loadSheet: vi.fn(async () => structuredClone(persisted)),
-    writeAxisOrder: vi.fn(async (_id, _axis, order, revision) => {
-      if (fail) { fail = false; throw new Error('offline'); }
-      expect(revision).toBe(persisted.revision);
-      persisted = { ...persisted, revision: revision + 1, content: { ...persisted.content, rows: [...order] } };
-      return structuredClone(persisted);
-    }),
-  });
-  const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]), apiClient: api }));
-  act(() => result.current.commands.shiftAxis('s', 'row', [a!], 1));
-  await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
-  expect(result.current.canRetryFailedSaves).toBe(true);
-  act(() => result.current.commands.undo());
-  expect(result.current.workbook.documents.s!.content.rows).toEqual([a, b]);
-  expect(result.current.canRedo).toBe(true);
-  act(() => result.current.commands.redo());
-  expect(result.current.workbook.documents.s!.content.rows).toEqual([b, a]);
-  expect(result.current.canUndo).toBe(true);
-  act(() => result.current.commands.retryFailedSaves());
-  await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
-  expect(persisted.content.rows).toEqual([b, a]);
-  expect(persisted.revision).toBe(3);
 });
 
 it('reconciles an order revision without losing later cell, frame and order edits', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bindCustomFunctionsForSheet, deleteCustomFunction, removeCustomFunctionSheetBindings, setCustomFunction, validateCustomFunction } from './customFunctions';
+import { deleteCustomFunction, displayFunctionBody, setCustomFunction, validateCustomFunction } from './customFunctions';
 import type { CustomFunction, Workbook } from '@workbook/core/model';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 
@@ -17,8 +17,15 @@ describe('custom function declarations', () => {
     const sheet = sheetDocument({ id: 'first', name: 'First', rowCount: 1, columnCount: 1 });
     const result = setCustomFunction(workbookWithSheets([sheet]), { ...definition, body: 'broken' });
     if (!result.ok) throw new Error(result.error);
-    expect(result.workbook.functions![0]).toMatchObject({ body: 'broken', bodyBindings: {} });
-    expect(bindCustomFunctionsForSheet(result.workbook, sheet.id).functions![0].bodyBindings).toEqual({});
+    expect(result.workbook.functions![0]).toMatchObject({ body: 'broken' });
+  });
+
+  it('can display and repair an arbitrary string received from storage', () => {
+    const malformed = { ...definition, body: '=~{invalid}' };
+    const source = { ...workbook, functions: [malformed] };
+    expect(displayFunctionBody(malformed, source)).toBe(malformed.body);
+    const repaired = setCustomFunction(source, { ...definition, body: '=@a+1' }, definition.name);
+    expect(repaired.ok && repaired.workbook.functions![0].body).toBe('=@a+1');
   });
 
   it('rejects invalid or colliding names and parameter declarations', () => {
@@ -44,23 +51,15 @@ describe('custom function declarations', () => {
     expect(result.ok && deleteCustomFunction(result.workbook, 'NEXT').functions).toEqual([]);
   });
 
-  it('binds a newly admitted caller without changing earlier caller bindings', () => {
+  it('stores one body for all sheets, unchanged by adding a new caller', () => {
     const first = sheetDocument({ id: 'first', name: 'First', rowCount: 2, columnCount: 1 });
     const second = sheetDocument({ id: 'second', name: 'Second', rowCount: 2, columnCount: 1 });
-    const result = setCustomFunction(workbookWithSheets([first]), { name: 'f', parameters: [], body: '=@A[1]' });
+    const result = setCustomFunction(workbookWithSheets([first]), { name: 'f', parameters: [], body: '=@First!A[1]' });
     if (!result.ok) throw new Error(result.error);
-    const oldBinding = result.workbook.functions![0].bodyBindings![first.id];
+    const fn = result.workbook.functions![0];
     const withSecond = { ...result.workbook, documents: { ...result.workbook.documents, [second.id]: second } };
-    const bound = bindCustomFunctionsForSheet(withSecond, second.id);
-    expect(bound.functions![0].bodyBindings![first.id]).toBe(oldBinding);
-    expect(bound.functions![0].bodyBindings![second.id]).toContain(second.content.rows[0]);
-    const reordered = { ...bound, documents: { ...bound.documents, [second.id]: { ...second, content: { ...second.content, rows: [...second.content.rows].reverse() } } } };
-    expect(bindCustomFunctionsForSheet(reordered, second.id).functions![0].bodyBindings).toEqual(bound.functions![0].bodyBindings);
-    const removed = removeCustomFunctionSheetBindings(bound, [second.id]);
-    expect(removed.functions![0].bodyBindings).toEqual({ [first.id]: oldBinding });
-    expect(bindCustomFunctionsForSheet({ ...removed, documents: reordered.documents }, second.id).functions![0].bodyBindings![second.id]).toContain(second.content.rows[1]);
-    expect(withSecond.functions![0].bodyBindings![second.id]).toBeUndefined();
-    expect(bindCustomFunctionsForSheet(bound, 'missing')).toBe(bound);
-    expect(bindCustomFunctionsForSheet(workbook, 'missing')).toBe(workbook);
+    expect(fn.body).toContain(first.content.rows[0]);
+    expect(displayFunctionBody(fn, withSecond)).toBe('=@First!A[1]');
+    expect(Object.keys(fn).sort()).toEqual(['body', 'name', 'parameters']);
   });
 });

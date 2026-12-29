@@ -21,9 +21,6 @@ export function deletionFixture(sorting = false, prepared?: Workbook) {
   let revision = 0;
   let loseResponse = false;
   let loseReplayResponse = false;
-  const authorities = new Map<string, { sheetId: string; rowId: string; before: Workbook; after: Workbook }>();
-  const captures = new Map<string, { request: Parameters<WorkbookApi['deleteRecord']>[2]; deletionId: string; sheetId: string; rowId: string }>();
-  const replays = new Map<string, { sheetId: string; rowId: string; deletionId: string; request: Parameters<WorkbookApi['replayRecordDeletion']>[3] }>();
   const api = persistedWorkbookClient(initial);
   for (const method of Object.values(api)) method.mockImplementation(async () => { throw new Error('Unsupported deletion fixture operation'); });
   const adopt = (endpoint: Workbook) => {
@@ -35,9 +32,11 @@ export function deletionFixture(sorting = false, prepared?: Workbook) {
   };
   api.loadWorkbook.mockImplementation(async () => current);
   api.loadSheet.mockImplementation(async (id) => current.documents[id]!);
-  api.admitModelLifecycle.mockImplementation(async (operationId: string, before: Workbook, after: Workbook) => {
+  api.admitModelLifecycle.mockImplementation(async (before: Workbook, after: Workbook) => {
     expect(before).toEqual(current);
-    return { operationId, transitionId: 'dd36b1da-89af-4d7d-b81e-17a9c426f6e4', alreadyCommitted: false, workbook: adopt(structuredClone(after)) };
+    const workbook = adopt(structuredClone(after));
+    if (loseReplayResponse) { loseReplayResponse = false; throw new Error('response lost after mutation committed'); }
+    return { workbook };
   });
   api.writeCells.mockImplementation(async (expected: Parameters<WorkbookApi['writeCells']>[0], writes: Parameters<WorkbookApi['writeCells']>[1]) => {
     for (const { sheetId, revision: expectedRevision } of expected) expect(current.documents[sheetId]!.revision).toBe(expectedRevision);
@@ -53,43 +52,18 @@ export function deletionFixture(sorting = false, prepared?: Workbook) {
     return { sheets: expected.map(({ sheetId }) => ({ sheetId, revision: documents[sheetId]!.revision })) };
   });
   api.deleteRecord = vi.fn<WorkbookApi['deleteRecord']>(async (sheetId, rowId, request) => {
-    const captured = captures.get(request.operationId);
-    if (captured) {
-      expect({ sheetId, rowId, request }).toEqual({ sheetId: captured.sheetId, rowId: captured.rowId, request: captured.request });
-      return { operationId: request.operationId, rowId, deletionId: captured.deletionId, alreadyCommitted: true, workbook: current };
-    }
     expect(request.before).toEqual(current);
     const deleted = deleteRow(current, sheetId, rowId);
     if (!deleted.ok) throw new Error(deleted.reason);
-    const before = current;
     let after = deleted.value;
     for (const { sheetId: id, order } of request.rowOrders) {
       const document = after.documents[id]!;
       expect([...order].sort()).toEqual([...document.content.rows].sort());
       after = { ...after, documents: { ...after.documents, [id]: { ...document, content: { ...document.content, rows: [...order] } } } };
     }
-    const deletionId = request.operationId;
-    authorities.set(deletionId, { sheetId, rowId, before, after });
-    captures.set(request.operationId, { sheetId, rowId, request: structuredClone(request), deletionId });
     adopt(after);
     if (loseResponse) { loseResponse = false; throw new Error('response lost after deletion committed'); }
-    return { operationId: request.operationId, rowId, deletionId, alreadyCommitted: false, workbook: current };
-  });
-  api.replayRecordDeletion = vi.fn<WorkbookApi['replayRecordDeletion']>(async (sheetId, rowId, deletionId, request) => {
-    const receipt = replays.get(request.operationId);
-    if (receipt) {
-      expect({ sheetId, rowId, deletionId, request }).toEqual(receipt);
-      return { operationId: request.operationId, rowId, deletionId, alreadyCommitted: true, workbook: current };
-    }
-    const authority = authorities.get(deletionId);
-    if (!authority) throw new Error('unknown deletion authority');
-    expect({ sheetId, rowId }).toEqual({ sheetId: authority.sheetId, rowId: authority.rowId });
-    expect(request.before).toEqual(current);
-    expect(endpointContents(current)).toEqual(endpointContents(request.direction === 'undo' ? authority.after : authority.before));
-    adopt(request.direction === 'undo' ? authority.before : authority.after);
-    replays.set(request.operationId, structuredClone({ sheetId, rowId, deletionId, request }));
-    if (loseReplayResponse) { loseReplayResponse = false; throw new Error('response lost after replay committed'); }
-    return { operationId: request.operationId, rowId, deletionId, alreadyCommitted: false, workbook: current };
+    return { rowId, workbook: current };
   });
   return { api, initial, rowId: target.content.rows[0]!, loseNextResponse: () => { loseResponse = true; },
     loseNextReplayResponse: () => { loseReplayResponse = true; } };

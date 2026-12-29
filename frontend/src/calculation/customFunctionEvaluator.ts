@@ -52,7 +52,7 @@ export class CustomFunctionEvaluator {
     if (!definition || !this.workbook) return diagnosticError('#NAME!', `Unknown function ${name}.`);
     if (expression.arguments.length !== definition.parameters.length) return diagnosticError('#VALUE!', `${name} expected ${definition.parameters.length} arguments, got ${expression.arguments.length}.`);
     if (this.active.includes(name)) return diagnosticError('#CYCLE!', 'Recursive function call.');
-    const analysis = analyzeFunctionBody(definition, this.workbook, sheet.id);
+    const analysis = analyzeFunctionBody(definition, this.workbook);
     const parsed = analysis.bound?.result;
     if (!parsed || parsed.kind !== 'formula') return diagnosticError(parsed?.kind === 'error' ? parsed.error : analysis.diagnostics[0]?.code ?? '#PARSE!', 'Could not parse function body.');
     const outerEnvironment = this.environment;

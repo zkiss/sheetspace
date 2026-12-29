@@ -10,7 +10,7 @@ import { autosaveClient, deferred, persistedWorkbookClient } from '@test-support
 import { creationReceipt, sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { useWorkbookController } from './useWorkbookController';
 
-const receipt = (operationId: string, workbook: Workbook) => ({ operationId, transitionId: 'dd36b1da-89af-4d7d-b81e-17a9c426f6e4', alreadyCommitted: false, workbook });
+const receipt = (_before: unknown, workbook: Workbook) => ({ workbook });
 
 const model: DataModel = { id: 'model', name: 'Invoice', columns: [
   { id: 'input', name: 'Input', kind: 'manual', type: 'float' },
@@ -45,22 +45,6 @@ describe('model lifecycle controller wiring', () => {
     expect(result.current.workbook.dataModels?.model).toEqual(model);
   });
 
-  it('persists column renames and recovers on an exact retry of an ambiguous failure', async () => {
-    const workbook = workbookWithSheets([sheetDocument({ id: 'one', name: 'One' })]);
-    const column = workbook.documents.one!.content.columns[0]!;
-    const api = autosaveClient({ admitModelLifecycle: vi.fn().mockRejectedValueOnce(new Error('offline')).mockImplementation(async (id, _before, after) => receipt(id, after)) });
-    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
-    let first: ReturnType<typeof result.current.commands.renameColumn>;
-    act(() => { first = result.current.commands.renameColumn('one', column, ' Revenue '); });
-    await expect(first!.completion).resolves.toEqual({ ok: false, reason: 'persistence-failed' });
-    await waitFor(() => expect(result.current.workbook.documents.one!.columnNames).toBeUndefined());
-    act(() => result.current.commands.retryFailedSaves());
-    await waitFor(() => expect(result.current.workbook.documents.one!.columnNames).toEqual({ [column]: 'Revenue' }));
-    expect(api.admitModelLifecycle).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(api.admitModelLifecycle!).mock.calls[1]![0]).toEqual(vi.mocked(api.admitModelLifecycle!).mock.calls[0]![0]);
-    expect(vi.mocked(api.admitModelLifecycle!).mock.calls[1]![1]).toEqual(vi.mocked(api.admitModelLifecycle!).mock.calls[0]![1]);
-  });
-
   it('creates and persists an unbound model through the lifecycle boundary', async () => {
     const workbook = workbookWithSheets([sheetDocument({ id: 'one', name: 'One' })]);
     const api = persistedWorkbookClient(workbook);
@@ -77,57 +61,6 @@ describe('model lifecycle controller wiring', () => {
     await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
     expect(api.admitModelLifecycle).toHaveBeenCalledTimes(1);
     expect((await api.loadWorkbook()).dataModels).toEqual({ 'new-model': declaration });
-  });
-
-  it('rolls back rejected model declarations so retries and later declarations use the prior workbook', async () => {
-    const workbook = workbookWithSheets([sheetDocument({ id: 'one', name: 'One' })]);
-    const api = autosaveClient({
-      admitModelLifecycle: vi.fn()
-        .mockRejectedValueOnce(new Error('offline'))
-        .mockImplementation(async (id, _before, after) => receipt(id, after)),
-    });
-    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
-    const declaration: DataModel = { id: 'new-model', name: 'New model', columns: [
-      { id: 'manual', name: 'Manual', kind: 'manual', type: 'string' },
-    ] };
-    let submission: ReturnType<typeof result.current.commands.addDataModel>;
-    act(() => { submission = result.current.commands.addDataModel(declaration); });
-    expect(submission!.result.ok).toBe(true);
-    await expect(submission!.completion).resolves.toEqual({ ok: false, reason: 'persistence-failed' });
-    await waitFor(() => expect(result.current.canRetryFailedSaves).toBe(true));
-    expect(result.current.workbook.dataModels).toBeUndefined();
-    // Admission is held while the ambiguous operation is unresolved.
-    expect(result.current.commands.addDataModel(declaration).result).toEqual({ ok: false, reason: 'pending-model-transition' });
-    act(() => result.current.commands.retryFailedSaves());
-    await waitFor(() => expect(result.current.workbook.dataModels).toEqual({ 'new-model': declaration }));
-    expect(api.admitModelLifecycle).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(api.admitModelLifecycle!).mock.calls[1]![0]).toEqual(vi.mocked(api.admitModelLifecycle!).mock.calls[0]![0]);
-  });
-
-  it('keeps a failed ordinary save intact and lets a model draft retry after its prerequisite is repaired', async () => {
-    const workbook = workbookWithSheets([sheetDocument({ id: 'one', name: 'One' })]);
-    const api = autosaveClient({
-      writeCells: vi.fn().mockRejectedValueOnce(new WorkbookApiError('offline', 500, 'offline')).mockResolvedValue({ sheets: [{ sheetId: 'one', revision: 1 }] }),
-      admitModelLifecycle: vi.fn().mockImplementation(async (id, _before, after) => receipt(id, after)),
-    });
-    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
-    const declaration: DataModel = { id: 'new-model', name: 'New model', columns: [] };
-
-    act(() => { result.current.commands.updateCellContent('one', 'A1', '9'); });
-    await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
-    let blocked: ReturnType<typeof result.current.commands.addDataModel>;
-    act(() => { blocked = result.current.commands.addDataModel(declaration); });
-    expect(blocked!.result).toEqual({ ok: false, reason: 'blocked-persistence-prerequisite' });
-    await expect(blocked!.completion).resolves.toEqual({ ok: false, reason: 'blocked-persistence-prerequisite' });
-    expect(api.admitModelLifecycle).not.toHaveBeenCalled();
-    expect(cellRawContent(result.current.workbook.documents.one!, 'A1')).toBe('9');
-
-    act(() => { result.current.commands.retryFailedSaves(); });
-    await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
-    let retry: ReturnType<typeof result.current.commands.addDataModel>;
-    act(() => { retry = result.current.commands.addDataModel(declaration); });
-    await expect(retry!.completion).resolves.toMatchObject({ ok: true });
-    expect(api.admitModelLifecycle).toHaveBeenCalledOnce();
   });
 
   it('settles a queued model submission when its running ordinary predecessor fails', async () => {
@@ -153,32 +86,6 @@ describe('model lifecycle controller wiring', () => {
     expect(cellRawContent(result.current.workbook.documents.one!, 'A1')).toBe('9');
     expect(api.admitModelLifecycle).not.toHaveBeenCalled();
     expect(result.current.canRetryFailedSaves).toBe(true);
-  });
-
-  it('restores a rejected edit before a subsequent model operation', async () => {
-    const workbook = { ...workbookWithSheets([sheetDocument({ id: 'one', name: 'One' })]), dataModels: { model } };
-    const api = autosaveClient({
-      admitModelLifecycle: vi.fn()
-        .mockRejectedValueOnce(new Error('offline'))
-        .mockImplementation(async (id, _before, after) => receipt(id, after)),
-    });
-    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
-    const rejected = { ...model, name: 'Rejected name' };
-    let failed: ReturnType<typeof result.current.commands.replaceModelDeclaration>;
-    act(() => { failed = result.current.commands.replaceModelDeclaration(rejected); });
-    await expect(failed!.completion).resolves.toEqual({ ok: false, reason: 'persistence-failed' });
-    await waitFor(() => expect(result.current.workbook.dataModels).toEqual({ model }));
-    // Admission is held while the ambiguous operation is unresolved.
-    expect(result.current.commands.replaceModelDeclaration({ ...model, name: 'Blocked name' }).result).toEqual({ ok: false, reason: 'pending-model-transition' });
-    act(() => result.current.commands.retryFailedSaves());
-    await waitFor(() => expect(result.current.workbook.dataModels).toEqual({ model: rejected }));
-
-    const later = { ...model, name: 'Saved name' };
-    let replacement: ReturnType<typeof result.current.commands.replaceModelDeclaration>;
-    act(() => { replacement = result.current.commands.replaceModelDeclaration(later); });
-    await expect(replacement!.completion).resolves.toMatchObject({ ok: true });
-    expect(vi.mocked(api.admitModelLifecycle!).mock.calls[2]![1].dataModels).toEqual({ model: rejected });
-    expect(result.current.workbook.dataModels).toEqual({ model: later });
   });
 
   it('updates differently sized instances, external dependencies and history through one declaration boundary', async () => {
@@ -216,11 +123,12 @@ describe('model lifecycle controller wiring', () => {
     const atomicSave = deferred<Workbook>();
     const calls: string[] = [];
     const api = autosaveClient({
+      loadWorkbook: async () => { throw new Error('reload unavailable'); },
       writeCells: vi.fn().mockImplementationOnce(() => { calls.push('old'); return oldSave.promise; }).mockImplementation(async () => { calls.push('new'); return { sheets: [{ sheetId: 'one', revision: 4 }] }; }),
       updateSheetPosition: vi.fn().mockImplementation(async () => { calls.push('frame'); return { sheetId: 'one', revision: 2 }; }),
       admitModelLifecycle: vi.fn()
-        .mockImplementationOnce(async (id: string) => { calls.push('atomic'); return receipt(id, await atomicSave.promise); })
-        .mockImplementation(async (id: string, _before: Workbook, after: Workbook) => { calls.push('atomic'); return receipt(id, after); }),
+        .mockImplementationOnce(async (id: Workbook) => { calls.push('atomic'); return receipt(id, await atomicSave.promise); })
+        .mockImplementation(async (_before: Workbook, after: Workbook) => { calls.push('atomic'); return receipt(_before, after); }),
     });
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
     act(() => {
@@ -235,24 +143,14 @@ describe('model lifecycle controller wiring', () => {
     expect(cellRawContent(result.current.workbook.documents.one!, 'B1')).toBe('18');
     await act(async () => oldSave.resolve({ sheets: [{ sheetId: 'one', revision: 1 }] }));
     await waitFor(() => expect(calls).toEqual(['old', 'frame', 'atomic']));
-    const snapshot = vi.mocked(api.admitModelLifecycle!).mock.calls[0][2];
+    const snapshot = vi.mocked(api.admitModelLifecycle!).mock.calls[0][1];
     expect(snapshot.documents.one!.frame.position).toEqual({ x: 1, y: 2 });
     expect(cellRawContent(snapshot.documents.one!, 'A1')).toBe('9');
     await act(async () => atomicSave.reject(new Error('offline')));
-    await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
+    await waitFor(() => expect(result.current.workbook.documents.one!.modelId).toBe('model'));
     expect(calls).toEqual(['old', 'frame', 'atomic']);
     expect(cellRawContent(result.current.workbook.documents.one!, 'A1')).toBe('9');
-    // Admission holds the rolled-back binding until the exact operation settles.
-    expect(result.current.workbook.documents.one!.modelId).toBe('model');
-    act(() => result.current.commands.retryFailedSaves());
-    await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
-    expect(calls).toEqual(['old', 'frame', 'atomic', 'atomic']);
-    expect(cellRawContent(result.current.workbook.documents.one!, 'A1')).toBe('9');
-    expect(result.current.workbook.documents.one!.modelId).toBeUndefined();
-    // The committed unbind materializes the calculated value as a stored literal.
-    expect(result.current.formulaResults.one.B1).toBeUndefined();
-    expect(cellRawContent(result.current.workbook.documents.one!, 'B1')).toBe('18');
-    expect(result.current.workbook.documents.one!.frame.position).toEqual({ x: 1, y: 2 });
+    expect(api.admitModelLifecycle).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -271,7 +169,7 @@ describe('model lifecycle controller wiring', () => {
   ])('returns and surfaces the pending rejection for every ordinary mutation command: %s', async (_name, submit) => {
     const save = deferred<Workbook>();
     const workbook = bind(initialWorkbook(), 'one');
-    const api = autosaveClient({ admitModelLifecycle: async (id) => receipt(id, await save.promise) });
+    const api = { ...persistedWorkbookClient(workbook), admitModelLifecycle: vi.fn(async (id: Workbook) => receipt(id, await save.promise)) };
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
 
     act(() => {
@@ -311,9 +209,9 @@ describe('model lifecycle controller wiring', () => {
   ])('restores the pre-transition workbook after a definite rejection of $name before later lifecycle work', async ({ before: createBefore, submit }) => {
     const save = vi.fn()
       .mockRejectedValueOnce(new WorkbookApiError('conflict', 409, 'model-lifecycle-conflict'))
-      .mockImplementation(async (id: string, _before: Workbook, after: Workbook) => receipt(id, after));
-    const api = autosaveClient({ admitModelLifecycle: save });
+      .mockImplementation(async (_before: Workbook, after: Workbook) => receipt(_before, after));
     const workbook = createBefore();
+    const api = { ...persistedWorkbookClient(workbook), admitModelLifecycle: save };
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
 
     act(() => { submit(result.current.commands); });
@@ -325,7 +223,7 @@ describe('model lifecycle controller wiring', () => {
     const laterModel: DataModel = { id: 'later', name: 'Later', columns: [] };
     act(() => { later = result.current.commands.addDataModel(laterModel); });
     await expect(later!.completion).resolves.toMatchObject({ ok: true });
-    expect(save.mock.calls[1]?.[1]).toEqual(workbook);
+    expect(save.mock.calls[1]?.[0]).toEqual(workbook);
   });
 
   it('rejects generic row appends to empty bound sheets across reload and model changes', async () => {
@@ -390,8 +288,9 @@ describe('model lifecycle controller wiring', () => {
   it('rejects lifecycle changes while an axis failure remains unresolved', async () => {
     const appendRow = vi.fn().mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce({ sheetId: 'one', revision: 2, rowCount: 3, rowId: 'server-row' });
-    const api = autosaveClient({ appendRow, admitModelLifecycle: vi.fn() });
-    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: initialWorkbook(), apiClient: api }));
+    const workbook = initialWorkbook();
+    const api = { ...persistedWorkbookClient(workbook), appendRow, admitModelLifecycle: vi.fn() };
+    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
     act(() => result.current.commands.updateCellContent('one', 'A1', '8'));
     await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
     act(() => result.current.commands.appendRow('one'));
@@ -402,6 +301,11 @@ describe('model lifecycle controller wiring', () => {
     expect(api.admitModelLifecycle).not.toHaveBeenCalled();
     expect(result.current.workbook.documents.one!.modelId).toBeUndefined();
 
+    expect(appendRow).toHaveBeenCalledTimes(1);
+    act(() => result.current.commands.retryFailedSaves());
+    await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+    expect(appendRow).toHaveBeenCalledTimes(1);
+    expect(result.current.canUndo).toBe(false);
     act(() => result.current.commands.appendRow('one'));
     await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
     expect(appendRow).toHaveBeenCalledTimes(2);

@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { DataModel } from '@workbook/core/model';
-import type { LifecycleReceipt } from '@infrastructure/persistence/workbookApi';
+import type { LifecycleResult } from '@infrastructure/persistence/workbookApi';
 import { autosaveClient, deferred } from '@test-support/apiClients';
 import { DataModelDialog } from './DataModelDialog';
 import { App } from './App';
@@ -216,7 +216,7 @@ describe('DataModelDialog', () => {
   });
 
   it('closes the App modal after a deferred model submission succeeds', async () => {
-    const persisted = deferred<LifecycleReceipt>();
+    const persisted = deferred<LifecycleResult>();
     const apiClient = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(() => persisted.promise) });
     render(<App apiClient={apiClient} initialWorkbook={workbookWithSheets([smallSheetDocument({ id: 'sheet', name: 'Sheet' })])} />);
     const user = userEvent.setup();
@@ -228,8 +228,8 @@ describe('DataModelDialog', () => {
     await user.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(apiClient.admitModelLifecycle).toHaveBeenCalledOnce());
 
-    const [operationId, , workbook] = vi.mocked(apiClient.admitModelLifecycle!).mock.calls[0]!;
-    persisted.resolve({ operationId, transitionId: 'dd36b1da-89af-4d7d-b81e-17a9c426f6e4', alreadyCommitted: false, workbook });
+    const [, workbook] = vi.mocked(apiClient.admitModelLifecycle!).mock.calls[0]!;
+    persisted.resolve({ workbook });
 
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Data models' })).not.toBeInTheDocument());
   });
@@ -260,8 +260,8 @@ describe('DataModelDialog', () => {
     fireEvent.change(within(form).getByLabelText('Model name'), { target: { value: 'Retry me' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(within(form).getByRole('alert')).toHaveTextContent('Earlier workbook changes need to be retried'));
-    fireEvent.click(within(form).getByRole('button', { name: 'Retry earlier changes' }));
+    await waitFor(() => expect(within(form).getByRole('alert')).toHaveTextContent('Earlier workbook changes failed'));
+    fireEvent.click(within(form).getByRole('button', { name: 'Reload workbook' }));
     expect(retry).toHaveBeenCalledOnce();
     expect(within(form).getByLabelText('Model name')).toHaveValue('Retry me');
   });
@@ -279,8 +279,8 @@ describe('DataModelDialog', () => {
 
     await pending.resolve({ ok: false, reason: 'blocked-persistence-prerequisite' });
 
-    await waitFor(() => expect(within(form).getByRole('alert')).toHaveTextContent('Earlier workbook changes need to be retried'));
-    fireEvent.click(within(form).getByRole('button', { name: 'Retry earlier changes' }));
+    await waitFor(() => expect(within(form).getByRole('alert')).toHaveTextContent('Earlier workbook changes failed'));
+    fireEvent.click(within(form).getByRole('button', { name: 'Reload workbook' }));
     expect(retry).toHaveBeenCalledOnce();
     expect(within(form).getByLabelText('Model name')).toHaveValue('Queued retry');
   });
@@ -409,8 +409,8 @@ describe('DataModelDialog', () => {
   });
 
   it('restores a rejected edit when its retained draft is cancelled', async () => {
-    const apiClient = autosaveClient({ admitModelLifecycle: vi.fn().mockRejectedValue(new Error('offline')) });
     const workbook = { ...workbookWithSheets([smallSheetDocument({ id: 'sheet', name: 'Sheet' })]), dataModels: { invoice: savedModel } };
+    const apiClient = autosaveClient({ admitModelLifecycle: vi.fn().mockRejectedValue(new Error('offline')), loadWorkbook: vi.fn().mockResolvedValue(workbook) });
     render(<App apiClient={apiClient} initialWorkbook={workbook} />);
     fireEvent.click(screen.getByRole('button', { name: 'Data models' }));
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));

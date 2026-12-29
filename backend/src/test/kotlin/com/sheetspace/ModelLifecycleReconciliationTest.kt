@@ -75,16 +75,15 @@ class ModelLifecycleReconciliationTest {
     }
 
     @Test
-    fun `an already applied after snapshot returns current without advancing the manifest`() {
+    fun `a stale snapshot is rejected while a current no-op preserves revisions`() {
         val before = lifecycleWorkbook()
         val application = DefaultWorkbookApplication(InMemoryWorkbookStore(before))
         val after = lifecycleBoundWorkbook(before)
         val saved = application.saveModelLifecycle(before, after)
 
-        val replayed = application.saveModelLifecycle(before, after)
+        assertFailsWith<WorkbookApplicationException> { application.saveModelLifecycle(before, after) }
         val semanticReplay = application.saveModelLifecycle(saved, saved)
 
-        assertEquals(saved, replayed)
         assertEquals(saved, semanticReplay)
         assertEquals(saved.manifest.revision, application.loadManifest().revision)
     }
@@ -115,7 +114,7 @@ class ModelLifecycleReconciliationTest {
     }
 
     @Test
-    fun `a current sheet that after also creates is recognized as already applied`() {
+    fun `a current sheet that after also creates is a conflict`() {
         val before = lifecycleWorkbook()
         val created = SheetDocument(SheetId.generate(), name = "Created")
         val after = before.addSheet(created)

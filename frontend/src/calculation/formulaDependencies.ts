@@ -132,7 +132,7 @@ function formulaDependencies(
   currentSheet: CalculationSheet,
 ): Set<string> {
   const dependencies = new Set<string>();
-  for (const reference of functionReferences(expression, projection.functionSource, currentSheet.id)) {
+  for (const reference of functionReferences(expression, projection.functionSource)) {
     for (const dependency of referenceDependencies(reference, projection, currentSheet)) {
       dependencies.add(dependency);
     }

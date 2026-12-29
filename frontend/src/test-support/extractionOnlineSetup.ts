@@ -7,8 +7,6 @@ import type { Workbook } from '@workbook/core/model';
 import type { ExtractionRequest } from '@application/core/extractionPreparation';
 import { useWorkbookController } from '@application/react/useWorkbookController';
 
-const receipt = (operationId: string, workbook: Workbook) => ({ operationId, transitionId: 'dd36b1da-89af-4d7d-b81e-17a9c426f6e4', alreadyCommitted: false, workbook });
-
 export function setup(withNeighbor = false, sorted = false) {
   const sheet = sheetDocument({ id: 's', name: 'Source', rowCount: 1, columnCount: 1, cells: { A1: '42' } });
   sheet.frame.zIndex = 1;
@@ -21,20 +19,16 @@ export function setup(withNeighbor = false, sorted = false) {
     targetSheetId: '00000000-0000-0000-0000-000000000001', targetName: 'Target', targetRows: ['00000000-0000-0000-0000-000000000002'], targetColumns: ['00000000-0000-0000-0000-000000000003'],
     frame: { position: { x: 30, y: 40 }, size: { width: 300, height: 200 }, zIndex: 2 },
   };
+  const initial = workbookWithSheets(withNeighbor ? [sheet, neighbor] : [sheet]);
+  let durable = initial;
   const saves: Array<{ before: Workbook; after: Workbook; pending: ReturnType<typeof deferred<Workbook>> }> = [];
-  const save = vi.fn().mockImplementation((operationId: string, before: Workbook, after: Workbook) => {
+  const save = vi.fn().mockImplementation((before: Workbook, after: Workbook) => {
     const pending = deferred<Workbook>();
     saves.push({ before, after, pending });
-    return pending.promise.then((workbook) => receipt(operationId, workbook));
+    return pending.promise.then((workbook) => { durable = workbook; return { workbook }; });
   });
-  const replay = vi.fn().mockImplementation((operationId: string, _transitionId: string, direction: 'undo' | 'redo') => {
-    const first = saves[0]!;
-    const pending = deferred<Workbook>();
-    saves.push({ before: direction === 'undo' ? first.after : first.before, after: direction === 'undo' ? first.before : first.after, pending });
-    return pending.promise.then((workbook) => receipt(operationId, workbook));
-  });
-  const hook = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets(withNeighbor ? [sheet, neighbor] : [sheet]), apiClient: autosaveClient({ admitModelLifecycle: save, replayModelLifecycle: replay }) }));
-  return { ...hook, request, saves, save, replay };
+  const hook = renderHook(() => useWorkbookController({ initialWorkbook: initial, apiClient: autosaveClient({ admitModelLifecycle: save, loadWorkbook: async () => durable }) }));
+  return { ...hook, request, saves, save };
 }
 
 export async function settle(saves: ReturnType<typeof setup>['saves'], index: number, fail = false) {

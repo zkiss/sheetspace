@@ -35,7 +35,6 @@ class WorkbookApplicationException(
 interface WorkbookApplication {
     fun admitFunctionWrite(request: FunctionWriteRequest): FunctionMutationResponse
     fun admitFunctionDelete(request: FunctionDeleteRequest): FunctionMutationResponse
-    fun replayLifecycle(transitionId: String, request: LifecycleReplayRequest): ModelLifecycleResponse
     fun setFunction(before: WorkbookState, declaration: CustomFunction, previousName: String?): WorkbookState
     fun deleteFunction(before: WorkbookState, name: String): WorkbookState
     fun deleteRecord(sheetId: String, rowId: String, request: RecordDeletionRequest): RecordDeletionResult
@@ -67,8 +66,6 @@ interface WorkbookApplication {
 
     fun appendColumn(sheetId: String, expectedRevision: Long): ColumnAppendResult
 
-    fun replayDeletion(sheetId: String, rowId: String, deletionId: String, request: RecordReplayRequest): RecordDeletionReplayResult
-    fun replayRecord(sheetId: String, rowId: String, request: RecordReplayRequest): RecordReplayResult
     fun admitRecord(sheetId: String, expectedRevision: Long, rowId: String, values: Map<String, String>, before: WorkbookBundleResponse, rowOrders: List<RecordRowOrder> = emptyList()): RecordAdmissionResult
 
 }
@@ -79,11 +76,6 @@ class DefaultWorkbookApplication(
     private val functionMutations = FunctionMutations(store)
     override fun admitFunctionWrite(request: FunctionWriteRequest) = functionMutations.admitFunctionWrite(request)
     override fun admitFunctionDelete(request: FunctionDeleteRequest) = functionMutations.admitFunctionDelete(request)
-    override fun replayLifecycle(transitionId: String, request: LifecycleReplayRequest): ModelLifecycleResponse {
-        val prepared = prepareLifecycleReplay(transitionId, request)
-        val result = store.replayLifecycle(prepared)
-        return ModelLifecycleResponse(prepared.operationId, result.transitionId, result.alreadyCommitted, WorkbookReadTransportAdapter.bundle(result.workbook))
-    }
     override fun setFunction(before: WorkbookState, declaration: CustomFunction, previousName: String?) = functionMutations.setFunction(before, declaration, previousName)
     override fun deleteFunction(before: WorkbookState, name: String) = functionMutations.deleteFunction(before, name)
     override fun writeSorting(sheetId: String, expectedRevision: Long, sorting: List<SortCriterion>, order: List<String>): SheetDocument =
@@ -123,11 +115,13 @@ class DefaultWorkbookApplication(
             workbook.replaceSheet(sheet.copy(content = updated))
         }
     override fun saveModelLifecycle(request: ModelLifecycleRequest): ModelLifecycleResponse {
-        val prepared = prepareLifecycleAdmission(request.operationId, request.before, request.after)
-        val result = store.admitLifecycle(prepared) { current ->
-            reconcileModelLifecycle(current, prepared.before, prepared.after)
+        val (before, after) = try {
+            normalizeRecordGuard(request.before) to normalizeRecordGuard(request.after)
+        } catch (_: WorkbookApplicationException) {
+            throw WorkbookApplicationException(WorkbookApplicationError.INVALID_MODEL_LIFECYCLE)
         }
-        return ModelLifecycleResponse(prepared.operationId, result.transitionId, result.alreadyCommitted, WorkbookReadTransportAdapter.bundle(result.workbook))
+        val result = store.mutateLifecycle { current -> reconcileModelLifecycle(current, before, after) }
+        return ModelLifecycleResponse(WorkbookReadTransportAdapter.bundle(result))
     }
     override fun loadManifest(): WorkbookManifest = store.loadManifest()
 
@@ -160,8 +154,7 @@ class DefaultWorkbookApplication(
                 is SheetNameResult.Valid -> result.value
                 is SheetNameResult.Invalid -> throw WorkbookApplicationException(result.reason.applicationError)
             }
-            val added = workbook.addSheet(createdSheet)
-            if (added.functions.isEmpty()) added else added.copy(functions = FunctionAdmission.bindSheet(added, createdSheet.id))
+            workbook.addSheet(createdSheet)
         }
         return SheetCreationResult(createdSheet.id, updated)
     }
@@ -242,7 +235,7 @@ class DefaultWorkbookApplication(
             // Removing a sheet invalidates the derived instances that reference it, so the
             // dependent sheets are materialized in the same operation.
             val removed = workbook.removeSheet(id)
-            materializeDerivedContents(removed.copy(functions = removed.functions.map { it.copy(bodyBindings = it.bodyBindings - id.value) }))
+            materializeDerivedContents(removed)
         }
     }
 
@@ -286,20 +279,8 @@ class DefaultWorkbookApplication(
 
     override fun deleteRecord(sheetId: String, rowId: String, request: RecordDeletionRequest): RecordDeletionResult {
         val prepared = prepareRecordDeletion(sheetId, rowId, request)
-        val result = store.deleteRecord(prepared) { deleteRecord(it, prepared) }
-        return RecordDeletionResult(prepared.operationId, prepared.operationId, prepared.rowId.value, result.alreadyCommitted, WorkbookReadTransportAdapter.bundle(result.workbook))
-    }
-
-    override fun replayDeletion(sheetId: String, rowId: String, deletionId: String, request: RecordReplayRequest): RecordDeletionReplayResult {
-        val replay = prepareDeletionReplay(sheetId, rowId, deletionId, request)
-        val result = store.replayDeletion(replay)
-        return RecordDeletionReplayResult(replay.operationId, replay.deletionId, replay.rowId.value, result.alreadyCommitted, WorkbookReadTransportAdapter.bundle(result.workbook))
-    }
-
-    override fun replayRecord(sheetId: String, rowId: String, request: RecordReplayRequest): RecordReplayResult {
-        val replay = prepareRecordReplay(sheetId, rowId, request)
-        val result = store.replayRecord(replay)
-        return RecordReplayResult(replay.operationId, replay.rowId.value, result.alreadyCommitted, WorkbookReadTransportAdapter.bundle(result.workbook))
+        val result = store.mutateRecord { deleteRecord(it, prepared) }
+        return RecordDeletionResult(prepared.rowId.value, WorkbookReadTransportAdapter.bundle(result))
     }
 
     override fun admitRecord(sheetId: String, expectedRevision: Long, rowId: String, values: Map<String, String>, before: WorkbookBundleResponse, rowOrders: List<RecordRowOrder>): RecordAdmissionResult {
@@ -308,7 +289,7 @@ class DefaultWorkbookApplication(
         val id = SheetId(recordIdentity(sheetId))
         val row = RowId(recordIdentity(rowId))
         val prepared = prepareRecordAdmission(expectedRevision, values, before, rowOrders)
-        val updated = store.admitRecord(id, row, prepared.fingerprint) { workbook ->
+        val updated = store.mutateRecord { workbook ->
             val sheet = workbook.findSheet(id) ?: throw WorkbookApplicationException(WorkbookApplicationError.SHEET_NOT_FOUND, id.value)
             if (sheet.revision != expectedRevision) throw SheetRevisionConflict(id.value, expectedRevision, sheet.revision)
             guardRecordWorkbook(workbook, prepared.before)
@@ -330,7 +311,7 @@ class DefaultWorkbookApplication(
             val materialized = provisional.replaceSheet(materializeCalculatedRow(provisional, appended, row))
             RecordAdmissionStages(materialized, applyRecordOrders(materialized, prepared.orders))
         }
-        return RecordAdmissionResult(row, updated.alreadyCommitted, updated.workbook)
+        return RecordAdmissionResult(row, updated)
     }
 
     private fun updateExistingSheet(

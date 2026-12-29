@@ -5,7 +5,7 @@ import { encodeWorkbookBundle, workbookApi } from './workbookApi';
 afterEach(() => vi.unstubAllGlobals());
 
 describe('atomic record admission transport', () => {
-  it('sends complete guards and row orders and decodes the current workbook on receipt retry', async () => {
+  it('sends complete guards and row orders and decodes the current workbook', async () => {
     const first = sheetDocument({ id: 'first', name: 'First', rowCount: 1, columnCount: 1 });
     const second = sheetDocument({ id: 'second', name: 'Second', rowCount: 2, columnCount: 1 });
     const before = workbookWithSheets([first, second]);
@@ -13,12 +13,12 @@ describe('atomic record admission transport', () => {
       { sheetId: 'first', order: ['new', ...first.content.rows] },
       { sheetId: 'second', order: [...second.content.rows].reverse() },
     ] };
-    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ rowId: 'new', alreadyCommitted: true, workbook: encodeWorkbookBundle(before) }), { status: 200 }));
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ rowId: 'new', workbook: encodeWorkbookBundle(before) }), { status: 200 }));
     vi.stubGlobal('fetch', fetch);
 
     const result = await workbookApi.admitRecord('first', request);
 
-    expect(result).toEqual({ rowId: 'new', alreadyCommitted: true, workbook: { ...before, dataModels: {}, functions: [] } });
+    expect(result).toEqual({ rowId: 'new', workbook: { ...before, dataModels: {}, functions: [] } });
     expect(fetch).toHaveBeenCalledWith('/api/sheets/first/records', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'If-Match': '3' },
       body: JSON.stringify({ rowId: 'new', values: request.values, before: encodeWorkbookBundle(before), rowOrders: request.rowOrders }),

@@ -280,11 +280,11 @@ describe('useWorkbookController content mutations', () => {
     await waitFor(() => expect(apiClient.writeCells).toHaveBeenCalledTimes(2));
   });
 
-  it('keeps local committed cell edits visibly failed when conflict recovery finds a changed remote cell', async () => {
+  it('keeps failed local edits visible until explicit reload of authoritative state', async () => {
     const initialSheet = positionedSheet('sheet-inputs', 'Inputs', { x: 0, y: 0 });
     const staleServerSheet = documentWithCells(initialSheet, { A1: 'server value' }, 4);
     const apiClient = autosaveClient({
-      loadSheet: vi.fn().mockResolvedValue(staleServerSheet),
+      loadWorkbook: vi.fn().mockResolvedValue(workbookWithSheets([staleServerSheet])),
       writeCells: vi
         .fn()
         .mockRejectedValueOnce(new WorkbookApiError('sheet-revision-conflict', 409, 'sheet-revision-conflict')),
@@ -301,9 +301,13 @@ describe('useWorkbookController content mutations', () => {
     });
 
     await waitFor(() => expect(apiClient.writeCells).toHaveBeenCalledTimes(1));
-    expect(apiClient.loadSheet).toHaveBeenCalledWith('sheet-inputs');
+    expect(apiClient.loadWorkbook).not.toHaveBeenCalled();
     expect(cellRawContent(findSheetById(result.current.workbook, 'sheet-inputs')!, 'A1')).toEqual('Local value');
     await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
+    act(() => result.current.commands.retryFailedSaves());
+    await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+    expect(apiClient.writeCells).toHaveBeenCalledTimes(1);
+    expect(cellRawContent(findSheetById(result.current.workbook, 'sheet-inputs')!, 'A1')).toBe('server value');
   });
 
   it('renames sheets through autosave with the current revision token', () => {
@@ -419,13 +423,13 @@ describe('useWorkbookController content mutations', () => {
     });
   });
 
-  it('reloads and retries an axis append after a revision conflict', async () => {
+  it('does not retry a rejected axis append and allows a new append after explicit reload', async () => {
     const sheet = { ...positionedSheet('sheet-inputs', 'Inputs', { x: 10, y: 20 }), revision: 2 };
     const refreshed = { ...sheet, revision: 7 };
     const appendRow = vi.fn()
       .mockRejectedValueOnce(new WorkbookApiError('conflict', 409, 'sheet-revision-conflict'))
       .mockResolvedValueOnce({ sheetId: sheet.id, revision: 8, rowCount: 21, rowId: 'server-row' });
-    const apiClient = autosaveClient({ appendRow, loadSheet: vi.fn().mockResolvedValue(refreshed) });
+    const apiClient = autosaveClient({ appendRow, loadWorkbook: vi.fn().mockResolvedValue(workbookWithSheets([refreshed])) });
     const { result } = renderHook(() => useWorkbookController({
       apiClient,
       initialWorkbook: workbookWithSheets([sheet]),
@@ -433,7 +437,13 @@ describe('useWorkbookController content mutations', () => {
 
     act(() => result.current.commands.appendRow(sheet.id));
 
-    await waitFor(() => expect(apiClient.loadSheet).toHaveBeenCalledWith(sheet.id));
+    await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
+    expect(apiClient.loadWorkbook).not.toHaveBeenCalled();
+    expect(appendRow).toHaveBeenCalledTimes(1);
+    act(() => result.current.commands.retryFailedSaves());
+    await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+    expect(appendRow).toHaveBeenCalledTimes(1);
+    act(() => result.current.commands.appendRow(sheet.id));
     await waitFor(() => expect(appendRow).toHaveBeenLastCalledWith(sheet.id, { revision: 7 }));
     await waitFor(() => expect(result.current.creatingAxes[sheet.id]).toBeUndefined());
     expect(findSheetById(result.current.workbook, sheet.id)?.content.rows).toContain('server-row');

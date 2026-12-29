@@ -13,11 +13,9 @@ export type ContentTransaction = {
   affected: AffectedWorkbookEntities;
   bytes: number;
   snapshots?: { before: Workbook; after: Workbook };
-  transitionId?: string;
   order?: { sheetId: string; axis: 'row' | 'column'; before: readonly string[]; after: readonly string[] };
   formatting?: { sheetId: string; before: readonly AppearanceWrite[]; after: readonly AppearanceWrite[] };
-  record?: { sheetId: string; rowId: string; deletionId?: string };
-  localRecord?: LocalRecordDelta;
+  record?: LocalRecordDelta;
 };
 
 function extractionBytes(before: Workbook, after: Workbook) {
@@ -35,11 +33,9 @@ function cloneTransaction(transaction: ContentTransaction): ContentTransaction {
     },
     bytes: transaction.bytes,
     ...(transaction.snapshots && { snapshots: structuredClone(transaction.snapshots) }),
-    ...(transaction.transitionId && { transitionId: transaction.transitionId }),
     ...(transaction.order && { order: structuredClone(transaction.order) }),
     ...(transaction.formatting && { formatting: structuredClone(transaction.formatting) }),
-    ...(transaction.record && { record: { ...transaction.record } }),
-    ...(transaction.localRecord && { localRecord: structuredClone(transaction.localRecord) }),
+    ...(transaction.record && { record: structuredClone(transaction.record) }),
   };
 }
 
@@ -72,14 +68,13 @@ export class ContentHistory {
     this.trimUndo();
   }
   /** Prepare the exact bounded replay entry before dispatch; preparation leaves stacks unchanged. */
-  prepareExtraction(before: Workbook, after: Workbook, requireAuthority = false) {
+  prepareExtraction(before: Workbook, after: Workbook) {
     const transaction: ContentTransaction = {
       identity: this.nextIdentity++, kind: 'extraction', writes: [],
       affected: { sheetIds: [...new Set([...before.manifest.sheetIds, ...after.manifest.sheetIds])], cells: [] },
       bytes: 0, snapshots: structuredClone({ before, after }),
-      ...(requireAuthority && { transitionId: '00000000-0000-0000-0000-000000000000' }),
     };
-    // Account for the serialized byte count itself as well as reserved authority metadata.
+    // Account for the serialized byte count itself.
     const updateBytes = () => {
       let previous: number;
       do {
@@ -90,11 +85,9 @@ export class ContentHistory {
     updateBytes();
     if (transaction.bytes > EXTRACTION_HISTORY_MAX_BYTES) return undefined;
     let recorded = false;
-    return (transitionId?: string) => {
+    return () => {
       if (recorded) return;
-      if (requireAuthority ? !transitionId || new TextEncoder().encode(JSON.stringify(transitionId)).byteLength > 38 : !!transitionId) throw new Error('Invalid extraction transition identity');
       recorded = true;
-      if (transitionId) { transaction.transitionId = transitionId; updateBytes(); }
       this.clearRedo();
       this.pushUndo(transaction);
     };
@@ -105,22 +98,22 @@ export class ContentHistory {
     this.nextIdentity = identity;
     return !!prepared;
   }
-  recordExtraction(before: Workbook, after: Workbook, transitionId?: string) {
-    const prepared = this.prepareExtraction(before, after, !!transitionId);
+  recordExtraction(before: Workbook, after: Workbook) {
+    const prepared = this.prepareExtraction(before, after);
     if (!prepared) return { ok: false, reason: 'extraction-history-too-large' } as const;
-    prepared(transitionId);
+    prepared();
     return { ok: true } as const;
   }
-  canRecordSemantic(before: Workbook, after: Workbook, requireAuthority = false) {
-    return extractionBytes(before, after) + this.identityBytes() + (requireAuthority ? 38 : 0) <= EXTRACTION_HISTORY_MAX_BYTES;
+  canRecordSemantic(before: Workbook, after: Workbook) {
+    return extractionBytes(before, after) + this.identityBytes() <= EXTRACTION_HISTORY_MAX_BYTES;
   }
-  recordSemantic(before: Workbook, after: Workbook, transitionId?: string) {
-    const bytes = extractionBytes(before, after) + this.identityBytes() + (transitionId ? 38 : 0);
+  recordSemantic(before: Workbook, after: Workbook) {
+    const bytes = extractionBytes(before, after) + this.identityBytes();
     if (bytes > EXTRACTION_HISTORY_MAX_BYTES) return false;
     this.clearRedo();
     this.pushUndo(cloneTransaction({ identity: this.nextIdentity++, kind: 'semantic', writes: [],
       affected: { sheetIds: [...new Set([...before.manifest.sheetIds, ...after.manifest.sheetIds])], cells: [] },
-      bytes, snapshots: { before, after }, transitionId }));
+      bytes, snapshots: { before, after } }));
     return true;
   }
   recordOrder(order: NonNullable<ContentTransaction['order']>) {
@@ -136,11 +129,11 @@ export class ContentHistory {
     this.clearRedo();
     this.pushUndo(cloneTransaction({ identity: this.nextIdentity++, kind: 'formatting', formatting, writes: [], affected: { sheetIds: [formatting.sheetId], cells: [] }, bytes }));
   }
-  recordModelRecord(record: NonNullable<ContentTransaction['record']>, localRecord?: LocalRecordDelta) {
-    const bytes = new TextEncoder().encode(JSON.stringify({ record, localRecord })).byteLength + this.identityBytes();
+  recordModelRecord(record: LocalRecordDelta) {
+    const bytes = new TextEncoder().encode(JSON.stringify(record)).byteLength + this.identityBytes();
     if (bytes > CONTENT_HISTORY_MAX_BYTES) { this.clear(); return; }
     this.clearRedo();
-    this.pushUndo(cloneTransaction({ identity: this.nextIdentity++, kind: 'model-record', record, localRecord, writes: [], affected: { sheetIds: [record.sheetId], cells: [] }, bytes }));
+    this.pushUndo(cloneTransaction({ identity: this.nextIdentity++, kind: 'model-record', record, writes: [], affected: { sheetIds: [record.sheetId], cells: [] }, bytes }));
   }
   commitUndo() { const transaction = this.undoStack.pop(); if (!transaction) return; this.undoBytes -= transaction.bytes; this.pushRedo(transaction); }
   commitRedo() { const transaction = this.redoStack.pop(); if (!transaction) return; this.redoBytes -= transaction.bytes; this.pushUndo(transaction); }

@@ -6,7 +6,7 @@ import kotlin.test.assertFailsWith
 
 class AtomicAdmissionValidationTest {
     @Test
-    fun `invalid permutations targets and manual values leave every sheet and receipt unchanged and permit correction`() = withSqliteStore { store ->
+    fun `invalid permutations targets and manual values leave every sheet unchanged and permit correction`() = withSqliteStore { store ->
         val scenario = AtomicAdmissionScenario(store)
         val request = scenario.request
         val order = request.rowOrders.first()
@@ -29,10 +29,8 @@ class AtomicAdmissionValidationTest {
         invalid.forEach { candidate ->
             assertFailsWith<WorkbookApplicationException> { scenario.admit(candidate) }
             assertEquals(scenario.before, store.loadWorkbookBundle())
-            assertEquals(0, admissionReceipts(store))
         }
         assertEquals(1, scenario.admit().workbook.documents.getValue(scenario.target.id).revision)
-        assertEquals(1, admissionReceipts(store))
     }
 
     @Test
@@ -52,10 +50,8 @@ class AtomicAdmissionValidationTest {
         guards.forEach { guard ->
             assertFailsWith<WorkbookApplicationException> { scenario.admit(scenario.request.copy(before = guard)) }
             assertEquals(scenario.before, store.loadWorkbookBundle())
-            assertEquals(0, admissionReceipts(store))
         }
         scenario.admit()
-        assertEquals(1, admissionReceipts(store))
     }
 
     @Test
@@ -71,9 +67,7 @@ class AtomicAdmissionValidationTest {
         assertEquals(source.revision, conflict.expectedRevision)
         assertEquals(source.revision + 1, conflict.actualRevision)
         assertEquals(current, store.loadWorkbookBundle())
-        assertEquals(0, admissionReceipts(store))
         scenario.admit(scenario.request.copy(before = WorkbookReadTransportAdapter.bundle(current)))
-        assertEquals(1, admissionReceipts(store))
     }
 
     @Test
@@ -86,9 +80,7 @@ class AtomicAdmissionValidationTest {
         val conflict = assertFailsWith<WorkbookApplicationException> { scenario.admit() }
         assertEquals(WorkbookApplicationError.MODEL_LIFECYCLE_CONFLICT, conflict.error)
         assertEquals(current, store.loadWorkbookBundle())
-        assertEquals(0, admissionReceipts(store))
         scenario.admit(scenario.request.copy(before = WorkbookReadTransportAdapter.bundle(current)))
-        assertEquals(1, admissionReceipts(store))
     }
 
     @Test
@@ -103,6 +95,5 @@ class AtomicAdmissionValidationTest {
         val deleted = assertFailsWith<WorkbookApplicationException> { scenario.admit() }
         assertEquals(scenario.untouched.id.value, deleted.sheetId)
         assertEquals(current, store.loadWorkbookBundle())
-        assertEquals(0, admissionReceipts(store))
     }
 }

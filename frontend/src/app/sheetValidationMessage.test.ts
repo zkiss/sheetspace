@@ -9,8 +9,8 @@ describe('sheet validation feedback', () => {
     ['pending-model-transition', 'Wait for the data model change to finish.'],
     ['pending-axis-creation', 'Wait for row or column creation to finish.'],
     ['pending-sheet-creation', 'Wait for sheet creation to finish.'],
-    ['blocked-persistence-prerequisite', 'Retry failed saves before renaming the sheet.'],
-    ['persistence-failed', 'Saving failed. Retry or recover the failed saves before renaming the sheet.'],
+    ['blocked-persistence-prerequisite', 'Reload workbook before renaming the sheet.'],
+    ['persistence-failed', 'Saving failed. Reload the workbook before renaming the sheet.'],
     ['sorting-history-too-large', 'This rename would create sorting history that is too large to save.'],
   ] as const)('explains %s', (reason, message) => {
     expect(validationMessage(reason)).toBe(message);

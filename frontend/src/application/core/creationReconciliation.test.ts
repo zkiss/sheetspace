@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type { CustomFunction, SheetDocument, Workbook } from '@workbook/core/model';
-import { requireStoredFormula } from '@workbook/formula/storedFormula';
 import { reconcileSheetCreation } from './creationReconciliation';
 import { decodeWorkbookBundle, encodeWorkbookBundle } from '@infrastructure/persistence/workbookApi';
 
@@ -10,8 +9,8 @@ function sheet(id: string): SheetDocument {
 function book(ids: string[], functions: CustomFunction[] = []): Workbook {
   return { manifest: { version: 1, revision: 1, sheetIds: ids }, documents: Object.fromEntries(ids.map((id) => [id, sheet(id)])), functions };
 }
-function fn(bindings: Record<string, string>, body = '=BROKEN('): CustomFunction {
-  return { identity: 'f', name: 'custom', parameters: [], body, bodyBindings: Object.fromEntries(Object.entries(bindings).map(([id, value]) => [id, requireStoredFormula(value)])) };
+function fn(_bindings: Record<string, string>, body = '=BROKEN('): CustomFunction {
+  return { name: 'custom', parameters: [], body };
 }
 function settle(baseline: Workbook, current: Workbook, server: Workbook, sheetId = 'new', revisions: Record<string, number> = {}) {
   return reconcileSheetCreation({ baseline, current, receipt: { sheetId, workbook: server }, revisions });
@@ -59,7 +58,7 @@ describe('creation receipt reconciliation', () => {
     const server = book(['old', 'removed', 'new'], [fn({ old: '=old', removed: '=removed', new: '=new' })]);
     const result = settle(base, current, server);
     expect(result.ok && result.workbook.documents.old).toEqual(current.documents.old);
-    expect(result.ok && result.workbook.functions?.[0].bodyBindings).toEqual({ old: '=old', new: '=new' });
+    expect(result.ok && result.workbook.functions).toEqual(base.functions);
     expect(result.ok && result.workbook.manifest.sheetIds).toEqual(['old', 'new']);
   });
   it('merges reversed creation bindings without rolling back revisions', () => {
@@ -67,7 +66,7 @@ describe('creation receipt reconciliation', () => {
     const current = book(['old', 'second'], [fn({ old: '=old', second: '=second' })]);
     const server = book(['old', 'new'], [fn({ old: '=old', new: '=new' })]);
     const result = settle(base, current, server, 'new', { old: 8 });
-    expect(result.ok && result.workbook.functions?.[0].bodyBindings).toEqual({ old: '=old', second: '=second', new: '=new' });
+    expect(result.ok && result.workbook.functions).toEqual(base.functions);
     expect(result.ok && result.workbook.documents.old.revision).toBe(8);
   });
   it('does not overwrite locally deleted or changed definitions', () => {
@@ -76,12 +75,12 @@ describe('creation receipt reconciliation', () => {
     const deleted = book(['old']);
     expect(settle(base, deleted, server)).toMatchObject({ ok: true, workbook: { functions: [] } });
     const changed = book(['old'], [fn({ old: '=changed' }, '=NEW(')]);
-    expect(settle(base, changed, server)).toEqual({ ok: false, reason: 'recovery-required' });
+    expect(settle(base, changed, server)).toMatchObject({ ok: true, workbook: { functions: changed.functions } });
   });
   it('rejects overlapping content and binding changes without mutation', () => {
     const base = book(['old'], [fn({ old: '=old' })]);
-    const current = structuredClone(base), server = book(['old', 'new'], [fn({ old: '=server', new: '=new' })]);
-    current.functions = [fn({ old: '=local' })];
+    const current = structuredClone(base), server = book(['old', 'new'], [fn({}, '=SERVER(')]);
+    current.functions = [fn({}, '=LOCAL(')];
     const saved = structuredClone([base, current, server]);
     expect(settle(base, current, server)).toEqual({ ok: false, reason: 'conflict' });
     expect([base, current, server]).toEqual(saved);
@@ -96,22 +95,13 @@ describe('creation receipt reconciliation', () => {
     server.documents.old.name = 'server';
     expect(settle(base, base, server, 'new', { old: 5 })).toEqual({ ok: false, reason: 'stale' });
   });
-  it('requires recovery for changed structural context or missing authoritative bindings', () => {
-    const base = book(['old'], [fn({ old: '=old' })]);
-    const current = structuredClone(base);
-    current.documents.old.content.columns = ['other'];
-    const server = book(['old', 'new'], [fn({ old: '=old', new: '=new' })]);
-    expect(settle(base, current, server)).toEqual({ ok: false, reason: 'recovery-required' });
-    server.functions = [fn({ old: '=old' })];
-    expect(settle(base, base, server)).toEqual({ ok: false, reason: 'recovery-required' });
-  });
   it('retains locally added sheets and their existing bindings', () => {
     const base = book(['old'], [fn({ old: '=old' })]);
     const current = book(['old', 'local'], [fn({ old: '=old', local: '=local' })]);
     const server = book(['old', 'new'], [fn({ old: '=old', new: '=new' })]);
     const result = settle(base, current, server);
     expect(result.ok && result.workbook.manifest.sheetIds).toEqual(['old', 'local', 'new']);
-    expect(result.ok && result.workbook.functions?.[0].bodyBindings).toEqual({ old: '=old', local: '=local', new: '=new' });
+    expect(result.ok && result.workbook.functions).toEqual(base.functions);
   });
   it('rejects incompatible declarations, invalid merged identities and bad stored bindings', () => {
     const base = book(['old'], [fn({ old: '=old' })]);
@@ -121,9 +111,7 @@ describe('creation receipt reconciliation', () => {
     server.functions = [fn({ old: '=old', new: '=new' })];
     server.documents.new.name = 'old';
     expect(settle(base, base, server)).toEqual({ ok: false, reason: 'conflict' });
-    server.documents.new.name = 'new';
-    server.functions = [{ ...server.functions[0], bodyBindings: { old: '=old' as never, new: 'not a formula' as never } }];
-    expect(settle(base, base, server)).toEqual({ ok: false, reason: 'recovery-required' });
+
   });
   it('rejects known created identities and stale remote document revisions', () => {
     const base = book(['old']), server = book(['old', 'new']);
@@ -146,8 +134,8 @@ it('merges different legacy function names case-insensitively without keeping st
 
 it('rejects a duplicate merged function name even when all durable identities are distinct', () => {
   const base = book(['old']);
-  const current = book(['old'], [{ identity: 'local', name: 'Rate', parameters: [], body: '1' }]);
-  const server = book(['old', 'new'], [{ identity: 'server', name: 'RATE', parameters: [], body: '2' }]);
+  const current = book(['old'], [{ name: 'Rate', parameters: [], body: '1' }]);
+  const server = book(['old', 'new'], [{ name: 'RATE', parameters: [], body: '2' }]);
   expect(settle(base, current, server)).toEqual({ ok: false, reason: 'conflict' });
 });
 
@@ -156,22 +144,6 @@ it('does not admit a receipt that omits its new document from the manifest', () 
   const server = book(['old', 'new']);
   server.manifest.sheetIds = ['old'];
   expect(settle(base, base, server)).toEqual({ ok: false, reason: 'conflict' });
-});
-
-it('requires recovery when local declaration changes make authoritative function bindings unsafe', () => {
-  const base = book(['old'], [fn({ old: '=old' })]);
-  const server = book(['old', 'new'], [fn({ old: '=old', new: '=new' })]);
-  const current = { ...base, dataModels: { model: { id: 'model', name: 'Model', columns: [] } } };
-  expect(settle(base, current, server)).toEqual({ ok: false, reason: 'recovery-required' });
-});
-
-it('rejects a creation receipt with two declarations for the same function identity', () => {
-  const rate = { identity: 'stable-rate', name: 'Rate', parameters: [], body: '1' };
-  const baseline = book(['old'], [rate]);
-  const receipt = book(['old', 'new'], [rate, { ...rate, name: 'Changed Rate', body: '2' }]);
-
-  expect(settle(baseline, baseline, receipt)).toEqual({ ok: false, reason: 'conflict' });
-  expect(baseline.functions).toEqual([rate]);
 });
 
 it('leaves competing model edits untouched when a creation receipt cannot be merged', () => {

@@ -5,7 +5,6 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -64,7 +63,7 @@ class WorkbookModelWriteRoutesTest {
         )
         val wire = WorkbookReadTransportAdapter.bundle(before)
         for (declaration in invalid) {
-            val response = client.put("/api/workbook/model-lifecycle") { jsonBody(Json.encodeToString(ModelLifecycleRequest(UUID.randomUUID().toString(), wire, wire.copy(dataModels = listOf(declaration))))) }
+            val response = client.put("/api/workbook/model-lifecycle") { jsonBody(Json.encodeToString(ModelLifecycleRequest(wire, wire.copy(dataModels = listOf(declaration))))) }
             assertEquals(HttpStatusCode.BadRequest, response.status)
             assertEquals(before, application.loadWorkbookBundle())
         }

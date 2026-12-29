@@ -8,7 +8,7 @@ import { autosaveClient } from '@test-support/apiClients';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { useWorkbookController } from './useWorkbookController';
 
-const receipt = (operationId: string, workbook: Workbook) => ({ operationId, transitionId: 'dd36b1da-89af-4d7d-b81e-17a9c426f6e4', alreadyCommitted: false, workbook });
+const receipt = (_before: unknown, workbook: Workbook) => ({ workbook });
 
 function fixture() {
   const a = sheetDocument({ id: 'a', name: 'A', rowCount: 2, columnCount: 1, cells: { A1: '1', A2: '2' } });
@@ -19,7 +19,7 @@ function fixture() {
 
 it('settles a stable cell write and both active sheet orders in one exact history step', async () => {
   const { a, b, workbook } = fixture();
-  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (id: string, _before: Workbook, after: Workbook) => receipt(id, after)) });
+  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (_before: Workbook, after: Workbook) => receipt(_before, after)) });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
   act(() => expect(result.current.commands.writeCells([{ sheetId: 'a', rowId: a.content.rows[0]!, columnId: a.content.columns[0]!, raw: '5' }])).toEqual({ ok: true, changed: true }));
   await waitFor(() => expect(result.current.canUndo).toBe(true));
@@ -41,7 +41,7 @@ it('settles a stable cell write and both active sheet orders in one exact histor
 
 it('does not publish invalid or unchanged writes and rolls back a definite save failure', async () => {
   const { a, workbook } = fixture();
-  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockRejectedValue(new WorkbookApiError('rejected', 400)) });
+  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockRejectedValue(new WorkbookApiError('rejected', 400)), loadWorkbook: vi.fn().mockResolvedValue(workbook) });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
   act(() => {
     expect(result.current.commands.writeCells([{ sheetId: 'missing', rowId: 'x', columnId: 'y', raw: '1' }]).ok).toBe(false);
@@ -84,7 +84,7 @@ it('replays the recorded write permutation without re-sorting positional keys', 
     const id = cellIdentityKey(cellIdentityAt(document.content, cell!)!);
     workbook = { ...workbook, documents: { ...workbook.documents, s: { ...document, content: { ...document.content, cells: { ...document.content.cells, [id]: prepareUserFormula(formula!, workbook, 's') } } } } };
   }
-  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (id: string, _before: Workbook, after: Workbook) => receipt(id, after)) });
+  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (_before: Workbook, after: Workbook) => receipt(_before, after)) });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
   act(() => { result.current.commands.updateCellContent('s', 'A2', '0'); });
   await waitFor(() => expect(result.current.canUndo).toBe(true));
@@ -124,7 +124,7 @@ it('settles synchronous batched writes using the latest optimistic calculated ke
 
 it('routes sorted paste through one aggregate history and persistence transaction', async () => {
   const { a, workbook } = fixture();
-  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (id: string, _before: Workbook, after: Workbook) => receipt(id, after)) });
+  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (_before: Workbook, after: Workbook) => receipt(_before, after)) });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
   act(() => expect(result.current.commands.pasteCells('a', 'A1', { ok: true, value: { kind: 'external', grid: { rowCount: 1, columnCount: 1, rows: [['5']] } } })).toEqual({ ok: true, changed: true }));
   await waitFor(() => expect(result.current.canUndo).toBe(true));

@@ -2,7 +2,6 @@ package com.sheetspace
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
@@ -13,7 +12,6 @@ class AtomicRecordAdmissionTest {
         val result = scenario.admit()
         val target = result.workbook.documents.getValue(scenario.target.id)
         val other = result.workbook.documents.getValue(scenario.other.id)
-        assertFalse(result.alreadyCommitted)
         assertEquals(scenario.row, result.rowId)
         assertEquals(listOf(scenario.row) + scenario.target.tabularContent.rows, target.tabularContent.rows)
         assertEquals(scenario.other.tabularContent.rows.reversed(), other.tabularContent.rows)
@@ -30,7 +28,6 @@ class AtomicRecordAdmissionTest {
         assertEquals(derivedFormulaRaw(template, scenario.before, 2, "=@A[2]*2", target.id.value), instance)
         assertNotEquals(derivedFormulaRaw(template, result.workbook, 0, "=@A[2]*2", target.id.value), instance)
         assertEquals(result.workbook, store.loadWorkbookBundle())
-        assertEquals(1, admissionReceipts(store))
     }
 
     @Test

@@ -31,10 +31,10 @@ describe('structural deletion selection', () => {
     const workbook = workbookWithLegacyFormulaFixtures([bound ? { ...sheet, modelId: 'model', modelColumnBindings: { input: sheet.content.columns[0]! } } : sheet]);
     if (bound) workbook.dataModels = { model: { id: 'model', name: 'Model', columns: [{ id: 'input', name: 'Input', kind: 'manual', type: 'float' }] } };
     const api = persistedWorkbookClient(workbook);
-    api.deleteRecord.mockImplementation(async (sheetId: string, rowId: string, request: { operationId: string }) => {
+    api.deleteRecord.mockImplementation(async (sheetId: string, rowId: string) => {
       const deleted = deleteRow(workbook, sheetId, rowId);
       if (!deleted.ok) throw new Error(deleted.reason);
-      return { operationId: request.operationId, rowId, deletionId: request.operationId, alreadyCommitted: false, workbook: deleted.value };
+      return { rowId, workbook: deleted.value };
     });
     render(<App initialWorkbook={workbook} apiClient={api} />);
     await user.click(screen.getByRole('cell', { name: 'Sheet A1 empty cell' }));
@@ -190,7 +190,7 @@ describe('shared property deletion', () => {
     await deleteAxis(user, 'column');
     await user.click(screen.getByRole('button', { name: 'Delete property' }));
     await waitFor(() => expect(api.admitModelLifecycle).toHaveBeenCalledOnce());
-    const after = api.admitModelLifecycle.mock.calls[0]![2];
+    const after = api.admitModelLifecycle.mock.calls[0]![1];
     expect(after.dataModels!.model.columns.map((column: { id: string }) => column.id)).toEqual(['keep']);
     for (const id of ['first', 'second']) {
       const before = workbook.documents[id]!;

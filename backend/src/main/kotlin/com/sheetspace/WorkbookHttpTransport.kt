@@ -65,7 +65,7 @@ data class RowAppendResponse(
 data class RecordAdmissionRequest(val rowId: String, val values: Map<String, String>, val before: WorkbookBundleResponse, val rowOrders: List<RecordRowOrder> = emptyList())
 
 @Serializable
-data class RecordAdmissionResponse(val rowId: String, val alreadyCommitted: Boolean, val workbook: WorkbookBundleResponse)
+data class RecordAdmissionResponse(val rowId: String, val workbook: WorkbookBundleResponse)
 
 @Serializable
 data class ColumnAppendResponse(

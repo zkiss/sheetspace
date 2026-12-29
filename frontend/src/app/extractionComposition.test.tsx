@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { autosaveClient } from '@test-support/apiClients';
 import { testRect } from '@test-support/domGeometry';
 import { EXTRACTION_HANDOFF_DURATION } from './useExtractionHandoff';
-import { SURFACE_SIZE, SOURCE_SCROLL, SOURCE_ID, TARGET_ID, PEER_ID, shiftTargetCells,
+import { SURFACE_SIZE, SOURCE_SCROLL, SOURCE_ID, TARGET_ID, PEER_ID, shiftTargetCells, buildWorkbook,
   framesInZOrder, frameElement, cellElement, cellText, renderComposition, mountAndMeasure } from '@test-support/extractionCompositionFixture';
 
 afterEach(() => {
@@ -150,8 +150,10 @@ describe('live SheetFrame/SheetGrid extraction composition — publication and r
   it('clears the waiting presentation when the accepted completion rolls back', async () => {
     const save = vi.fn().mockRejectedValue(new Error('offline'));
     const onFeedback = vi.fn();
+    const initialWorkbook = buildWorkbook();
     const result = mountAndMeasure(renderComposition({
-      apiClient: autosaveClient({ admitModelLifecycle: save }),
+      initialWorkbook,
+      apiClient: autosaveClient({ admitModelLifecycle: save, loadWorkbook: vi.fn().mockResolvedValue(initialWorkbook) }),
       onFeedback,
     }));
     const { surface, api } = result;

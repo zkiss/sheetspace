@@ -2,7 +2,6 @@ package com.sheetspace
 
 import io.ktor.client.request.put
 import io.ktor.client.request.post
-import io.ktor.client.request.patch
 import io.ktor.client.request.header
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
@@ -91,8 +90,8 @@ class ModelLifecycleRoutesTest {
                     val retry = client.post("/api/sheets/${id.value}/records") {
                         header("If-Match", reloaded.revision)
                         jsonBody(Json.encodeToString(RecordAdmissionRequest(rowId, mapOf(LIFECYCLE_INPUT to "5"), guard)))
-                    }.decodeBody<RecordAdmissionResponse>()
-                    assertEquals(row.copy(alreadyCommitted = true), retry)
+                    }
+                    assertEquals(HttpStatusCode.Conflict, retry.status)
                     val formula = derivedFormulaRaw(empty.documents.getValue(id).modelFormulaBindings!!.getValue(LIFECYCLE_OUTPUT), store.loadWorkbookBundle(), index, "=@A[1]*2", id.value)
                     val saved = store.loadWorkbookBundle().documents.getValue(id)
                     assertEquals(index + 1, saved.tabularContent.rowCount)
@@ -124,8 +123,8 @@ class ModelLifecycleRoutesTest {
                     assertNotEquals(before.documents.values.first().revision, saved.documents.values.first().revision)
 
                     val retry = client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(before, bound)) }
-                    assertEquals(HttpStatusCode.OK, retry.status)
-                    assertEquals(saved, retry.decodeBody<ModelLifecycleResponse>().workbook.toLifecycleWorkbook())
+                    assertEquals(HttpStatusCode.Conflict, retry.status)
+                    assertEquals(saved, store.loadWorkbookBundle())
 
                     val renamed = saved.copy(
                         dataModels = saved.dataModels.mapValues { (_, model) -> model.copy(name = "Renamed") },
@@ -297,4 +296,4 @@ internal fun lifecycleTemplate(sheet: SheetDocument, column: ColumnId, formula: 
     return BoundModelFormula(formula.replace(reference, stored))
 }
 
-internal fun lifecycleBody(before: WorkbookState, after: WorkbookState): String = Json.encodeToString(ModelLifecycleRequest(java.util.UUID.nameUUIDFromBytes((before.toString() + after.toString()).toByteArray()).toString(), WorkbookReadTransportAdapter.bundle(before), WorkbookReadTransportAdapter.bundle(after)))
+internal fun lifecycleBody(before: WorkbookState, after: WorkbookState): String = Json.encodeToString(ModelLifecycleRequest(WorkbookReadTransportAdapter.bundle(before), WorkbookReadTransportAdapter.bundle(after)))

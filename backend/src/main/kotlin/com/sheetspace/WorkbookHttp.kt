@@ -204,23 +204,8 @@ private fun Route.recordRoutes(workbookApplication: WorkbookApplication) {
     post("/api/sheets/{sheetId}/records/{rowId}/deletions") {
         val sheetId = call.parameters["sheetId"] ?: return@post call.respondError(HttpStatusCode.BadRequest, "sheet-id-required")
         val rowId = call.parameters["rowId"] ?: return@post call.respondError(HttpStatusCode.BadRequest, "invalid-model-record")
-        val request = call.receiveRecordDeletionRequest() ?: return@post
+        val request = call.receiveRequest<RecordDeletionRequest>() ?: return@post
         call.respondApplicationResult { call.respond(workbookApplication.deleteRecord(sheetId, rowId, request)) }
-    }
-
-    post("/api/sheets/{sheetId}/records/{rowId}/deletions/{deletionId}/replay") {
-        val sheetId = call.parameters["sheetId"] ?: return@post call.respondError(HttpStatusCode.BadRequest, "sheet-id-required")
-        val rowId = call.parameters["rowId"] ?: return@post call.respondError(HttpStatusCode.BadRequest, "invalid-model-record")
-        val deletionId = call.parameters["deletionId"] ?: return@post call.respondError(HttpStatusCode.BadRequest, "invalid-model-record")
-        val request = call.receiveRecordReplayRequest() ?: return@post
-        call.respondApplicationResult { call.respond(workbookApplication.replayDeletion(sheetId, rowId, deletionId, request)) }
-    }
-
-    post("/api/sheets/{sheetId}/records/{rowId}/replay") {
-        val sheetId = call.parameters["sheetId"] ?: return@post call.respondError(HttpStatusCode.BadRequest, "sheet-id-required")
-        val rowId = call.parameters["rowId"] ?: return@post call.respondError(HttpStatusCode.BadRequest, "invalid-model-record")
-        val request = call.receiveRecordReplayRequest() ?: return@post
-        call.respondApplicationResult { call.respond(workbookApplication.replayRecord(sheetId, rowId, request)) }
     }
 
     post("/api/sheets/{sheetId}/records") {
@@ -229,7 +214,7 @@ private fun Route.recordRoutes(workbookApplication: WorkbookApplication) {
         val request = call.receiveRequest<RecordAdmissionRequest>() ?: return@post
         call.respondApplicationResult {
             val result = workbookApplication.admitRecord(sheetId, expectedRevision, request.rowId, request.values, request.before, request.rowOrders)
-            call.respond(RecordAdmissionResponse(result.rowId.value, result.alreadyCommitted, WorkbookReadTransportAdapter.bundle(result.workbook)))
+            call.respond(RecordAdmissionResponse(result.rowId.value, WorkbookReadTransportAdapter.bundle(result.workbook)))
         }
     }
 }

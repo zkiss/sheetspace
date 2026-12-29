@@ -2,23 +2,18 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from './App';
-import { autosaveClient, deferred } from '@test-support/apiClients';
+import { autosaveClient } from '@test-support/apiClients';
 import { openCellEditor } from '@test-support/appScreen';
 import { positionedSheet, workbookWithSheets } from '@test-support/workbookFactories';
-import type { SheetRevisionResponse } from '@infrastructure/persistence/workbookApi';
 
 describe('App autosave integration', () => {
-  it('retries a retained failed save from the toolbar without applying the edit twice', async () => {
+  it('reloads authoritative state from the toolbar without resending the failed edit', async () => {
     const user = userEvent.setup();
-    const retrySave = deferred<SheetRevisionResponse>();
     const inputs = positionedSheet('sheet-inputs', 'Inputs', { x: 120, y: 80 });
-    const writeCells = vi.fn()
-      .mockRejectedValueOnce(new Error('backend unavailable'))
-      .mockReturnValueOnce(retrySave.promise.then((response) => ({ sheets: [response] })));
+    const writeCells = vi.fn().mockRejectedValueOnce(new Error('backend unavailable'));
     const apiClient = autosaveClient({
       writeCells,
-      // Recovery must inspect the persisted state before a failed operation can be retried.
-      loadSheet: vi.fn().mockResolvedValue(inputs),
+      loadWorkbook: vi.fn().mockResolvedValue(workbookWithSheets([inputs])),
     });
 
     render(
@@ -31,18 +26,15 @@ describe('App autosave integration', () => {
     const a1 = screen.getByRole('cell', { name: 'Inputs A1 empty cell' });
     await user.type(await openCellEditor(user, a1), 'Local value');
     await user.keyboard('{Enter}');
-    const retryButton = await screen.findByRole('button', { name: 'Save failed. Retry changes.' });
+    const reloadButton = await screen.findByRole('button', { name: 'Save failed. Reload workbook.' });
 
-    expect(retryButton).toBeEnabled();
+    expect(reloadButton).toBeEnabled();
     expect(a1).toHaveTextContent('Local value');
-    await user.click(retryButton);
-    await waitFor(() => expect(writeCells).toHaveBeenCalledTimes(2));
-    expect(a1).toHaveTextContent('Local value');
-
-    retrySave.resolve({ sheetId: 'sheet-inputs', revision: 1 });
+    await user.click(reloadButton);
     await waitFor(() => expect(screen.getByRole('status', { name: 'All changes saved' })).toBeInTheDocument());
-    expect(writeCells).toHaveBeenCalledTimes(2);
-    expect(a1).toHaveTextContent('Local value');
+    expect(writeCells).toHaveBeenCalledTimes(1);
+    expect(apiClient.loadWorkbook).toHaveBeenCalledOnce();
+    expect(screen.getByRole('cell', { name: 'Inputs A1 empty cell' })).not.toHaveTextContent('Local value');
   });
 
 });

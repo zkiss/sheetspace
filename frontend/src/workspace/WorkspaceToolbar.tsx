@@ -79,9 +79,9 @@ export function WorkspaceToolbar({
         {errorCount > 0 && <button aria-label={`Toggle error list (${errorCount} ${errorCount === 1 ? 'error' : 'errors'})`} aria-pressed={errorsOpen} className="workbook-error-indicator" data-workspace-navigation disabled={errorsDisabled} onClick={onOpenErrors} title={titles.errorsList} type="button">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 23 21H1Z" fill="#f3c54b" stroke="#9a6b00" strokeLinejoin="round" /><path d="M12 8v6m0 3v.2" fill="none" stroke="#533900" strokeLinecap="round" strokeWidth="2" /></svg>
         </button>}
-        <span className="save-status-indicator" data-status-text={saveStatus === 'failed' && canRetryFailedSaves ? 'Save failed. Click to retry.' : saveStatusText(saveStatus)}>
+        <span className="save-status-indicator" data-status-text={saveStatus === 'failed' && canRetryFailedSaves ? 'Save failed. Click to reload.' : saveStatusText(saveStatus)}>
           {saveStatus === 'failed' && canRetryFailedSaves ? (
-            <button aria-label="Save failed. Retry changes." className="save-status-dot save-status-failed" onClick={onRetryFailedSaves} type="button" />
+            <button aria-label="Save failed. Reload workbook." className="save-status-dot save-status-failed" onClick={onRetryFailedSaves} type="button" />
           ) : <span aria-hidden="true" className={`save-status-dot save-status-${saveStatus}`} />}
           <span aria-label={saveStatusText(saveStatus)} className="save-status-announcement" role="status">{saveStatusText(saveStatus)}</span>
         </span>

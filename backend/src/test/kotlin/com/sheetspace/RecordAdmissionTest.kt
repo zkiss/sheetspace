@@ -5,7 +5,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import java.nio.file.Files
-import java.util.UUID
 
 class RecordAdmissionTest {
     private val modelId = "10000000-0000-0000-0000-000000000001"
@@ -19,16 +18,15 @@ class RecordAdmissionTest {
     }
 
     @Test
-    fun `admission persists a complete record and safely retries the same identity`() = withSqliteStore { store ->
+    fun `admission persists a complete record and rejects stale or duplicate requests`() = withSqliteStore { store ->
         store.saveWorkbook(workbook())
         val app = DefaultWorkbookApplication(store)
         val before = WorkbookReadTransportAdapter.bundle(store.loadWorkbookBundle())
         val row = RowId.generate().value
         val first = app.admitRecord(sheetId.value, 0, row, mapOf(propertyId to "42"), before)
-        val retry = app.admitRecord(sheetId.value, 0, row, mapOf(propertyId to "42"), before)
-        assertEquals(first.sheet, retry.sheet)
-        assertEquals("42", retry.sheet.tabularContent.cells["A1"])
-        assertFailsWith<WorkbookApplicationException> { app.admitRecord(sheetId.value, 0, row, mapOf(propertyId to "43"), before) }
+        assertFailsWith<SheetRevisionConflict> { app.admitRecord(sheetId.value, 0, row, mapOf(propertyId to "42"), before) }
+        assertEquals("42", first.sheet.tabularContent.cells["A1"])
+        assertFailsWith<SheetRevisionConflict> { app.admitRecord(sheetId.value, 0, row, mapOf(propertyId to "43"), before) }
         val second = app.admitRecord(sheetId.value, first.sheet.revision, RowId.generate().value, mapOf(propertyId to ""), WorkbookReadTransportAdapter.bundle(first.workbook))
         assertEquals(2, second.sheet.tabularContent.rowCount)
         assertEquals(second.sheet, store.loadSheet(sheetId))
@@ -56,7 +54,7 @@ class RecordAdmissionTest {
             assertEquals(listOf(secondRow, firstRow), second.sheet.tabularContent.rows)
 
             inspections = 0
-            val request = RecordDeletionRequest(UUID.randomUUID().toString(), WorkbookReadTransportAdapter.bundle(second.workbook))
+            val request = RecordDeletionRequest(WorkbookReadTransportAdapter.bundle(second.workbook))
             app.deleteRecord(sheetId.value, secondRow.value, request)
             assertEquals(1, inspections)
             assertEquals(listOf(firstRow), store.loadSheet(sheetId)!!.tabularContent.rows)
@@ -79,7 +77,7 @@ class RecordAdmissionTest {
     }
 
     @Test
-    fun `manual admission normalizes a new row identity and retries only the original command after reopening SQLite`() {
+    fun `manual admission normalizes a new row identity and preserves the record after reopening SQLite`() {
         val directory = Files.createTempDirectory("record-admission")
         val path = directory.resolve("workbook.db")
         val noncanonicalRow = "ABCDEFAB-CDEF-4ABC-8DEF-ABCDEFABCDEF"
@@ -100,16 +98,13 @@ class RecordAdmissionTest {
 
             SqliteWorkbookStore(path).use { store ->
                 val app = DefaultWorkbookApplication(store)
-                val retried = app.admitRecord(sheetId.value, 0, row.value, values, before)
-                assertEquals(committed.copy(alreadyCommitted = true), retried)
+                assertFailsWith<SheetRevisionConflict> { app.admitRecord(sheetId.value, 0, row.value, values, before) }
                 assertEquals(committed.workbook, store.loadWorkbookBundle())
-                assertEquals(1, admissionReceipts(store))
 
-                assertFailsWith<WorkbookApplicationException> {
+                assertFailsWith<SheetRevisionConflict> {
                     app.admitRecord(sheetId.value, committed.sheet.revision, noncanonicalRow, values, before)
                 }
                 assertEquals(committed.workbook, store.loadWorkbookBundle())
-                assertEquals(1, admissionReceipts(store))
             }
         } finally {
             directory.toFile().deleteRecursively()
@@ -176,7 +171,6 @@ class RecordAdmissionTest {
             val first = app.admitRecord(sheetId.value, 0, RowId.generate().value, mapOf(propertyId to value), WorkbookReadTransportAdapter.bundle(app.loadWorkbookBundle()))
             val emptyRow = RowId.generate().value
             val guard = WorkbookReadTransportAdapter.bundle(first.workbook)
-            app.admitRecord(sheetId.value, first.sheet.revision, emptyRow, mapOf(propertyId to ""), guard)
             app.admitRecord(sheetId.value, first.sheet.revision, emptyRow, mapOf(propertyId to ""), guard)
             if (type != ModelColumnType.STRING) assertFailsWith<WorkbookApplicationException> { app.admitRecord(sheetId.value, 2, RowId.generate().value, mapOf(propertyId to "bad"), WorkbookReadTransportAdapter.bundle(app.loadWorkbookBundle())) }
         }

@@ -1,5 +1,5 @@
 import { decodeSheetCreationReceipt, type SheetCreationReceipt, type SheetCreationWireReceipt } from './sheetCreationReceipt';
-import { validAuthoritativeFunctions, validLifecycleBundle } from '@application/core/lifecycleFunctionValidation';
+import { validLifecycleFunctions, validLifecycleBundle } from '@application/core/lifecycleFunctionValidation';
 import { functionTransport } from './workbookFunctionTransport';
 import { isValidCellAppearance, validFormatWrites } from '@workbook/core/numberFormat';
 import { validAxisSizeWrites } from '@workbook/core/axisSizePolicy';
@@ -11,7 +11,7 @@ import { modelBindingError } from '@workbook/core/modelBindingValidation';
 import type { SortCriterion } from '@workbook/core/model';
 import type { ModelFormulaBindings } from '@workbook/core/modelFormula';
 import type { RecordAdmissionRequest, RecordAdmissionResult } from '@application/core/recordAdmission';
-import type { RecordDeletionRequest, RecordDeletionResult, RecordReplayRequest, RecordReplayResult } from '@application/core/recordReplay';
+import type { RecordDeletionRequest, RecordDeletionResult } from '@application/core/recordReplay';
 
 type ApiErrorBody = {
   error?: string;
@@ -64,17 +64,12 @@ export type WorkbookBundleResponse = {
   functions: NonNullable<Workbook['functions']>;
 };
 
-export type LifecycleReceipt = { operationId: string; transitionId: string; alreadyCommitted: boolean; workbook: Workbook };
-type LifecycleWireReceipt = Omit<LifecycleReceipt, 'workbook'> & { workbook: WorkbookBundleResponse };
+export type LifecycleResult = { workbook: Workbook };
+type LifecycleWireResult = { workbook: WorkbookBundleResponse };
 
-function decodeLifecycleReceipt(result: LifecycleWireReceipt, operationId: string, transitionId?: string): LifecycleReceipt {
-  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  if (!result || typeof result.operationId !== 'string' || result.operationId.toLowerCase() !== operationId.toLowerCase()
-    || typeof result.transitionId !== 'string' || !uuid.test(result.transitionId)
-    || (transitionId !== undefined && result.transitionId.toLowerCase() !== transitionId.toLowerCase())
-    || typeof result.alreadyCommitted !== 'boolean' || !result.workbook) throw new Error('Invalid lifecycle receipt.');
-  if (!validLifecycleBundle(result.workbook)) throw new Error('Invalid lifecycle receipt.');
-  return { ...result, workbook: decodeWorkbookBundle(result.workbook) };
+function decodeLifecycleResult(result: LifecycleWireResult): LifecycleResult {
+  if (!result?.workbook || !validLifecycleBundle(result.workbook)) throw new Error('Invalid workbook mutation response.');
+  return { workbook: decodeWorkbookBundle(result.workbook) };
 }
 
 export type DataModelResponse = { id: string; name: string; columns: ModelColumnResponse[] };
@@ -185,33 +180,18 @@ function encodePathSegment(value: string): string {
 
 export const workbookApi = {
   ...functionTransport(requestJson, encodeWorkbookBundle, decodeWorkbookBundle),
-  admitModelLifecycle(operationId: string, before: Workbook, after: Workbook): Promise<LifecycleReceipt> {
-    return requestJson<LifecycleWireReceipt>('/api/workbook/model-lifecycle', {
-      method: 'PUT', body: JSON.stringify({ operationId, before: encodeWorkbookBundle(before), after: encodeWorkbookBundle(after) }),
-    }).then((result) => decodeLifecycleReceipt(result, operationId));
-  },
-  replayModelLifecycle(operationId: string, transitionId: string, direction: 'undo' | 'redo'): Promise<LifecycleReceipt> {
-    return requestJson<LifecycleWireReceipt>(`/api/workbook/model-lifecycle/${encodePathSegment(transitionId)}/replay`, {
-      method: 'POST', body: JSON.stringify({ operationId, direction }),
-    }).then((result) => decodeLifecycleReceipt(result, operationId, transitionId));
+  admitModelLifecycle(before: Workbook, after: Workbook): Promise<LifecycleResult> {
+    return requestJson<LifecycleWireResult>('/api/workbook/model-lifecycle', {
+      method: 'PUT', body: JSON.stringify({ before: encodeWorkbookBundle(before), after: encodeWorkbookBundle(after) }),
+    }).then(decodeLifecycleResult);
   },
   deleteRecord(sheetId: string, rowId: string, request: RecordDeletionRequest): Promise<RecordDeletionResult> {
     return requestJson<Omit<RecordDeletionResult, 'workbook'> & { workbook: WorkbookBundleResponse }>(`/api/sheets/${encodePathSegment(sheetId)}/records/${encodePathSegment(rowId)}/deletions`, {
       method: 'POST', body: JSON.stringify({ ...request, before: encodeWorkbookBundle(request.before) }),
     }).then((result) => ({ ...result, workbook: decodeWorkbookBundle(result.workbook) }));
   },
-  replayRecordDeletion(sheetId: string, rowId: string, deletionId: string, request: RecordReplayRequest): Promise<RecordDeletionResult> {
-    return requestJson<Omit<RecordDeletionResult, 'workbook'> & { workbook: WorkbookBundleResponse }>(`/api/sheets/${encodePathSegment(sheetId)}/records/${encodePathSegment(rowId)}/deletions/${encodePathSegment(deletionId)}/replay`, {
-      method: 'POST', body: JSON.stringify({ ...request, before: encodeWorkbookBundle(request.before) }),
-    }).then((result) => ({ ...result, workbook: decodeWorkbookBundle(result.workbook) }));
-  },
-  replayRecord(sheetId: string, rowId: string, request: RecordReplayRequest): Promise<RecordReplayResult> {
-    return requestJson<Omit<RecordReplayResult, 'workbook'> & { workbook: WorkbookBundleResponse }>(`/api/sheets/${encodePathSegment(sheetId)}/records/${encodePathSegment(rowId)}/replay`, {
-      method: 'POST', body: JSON.stringify({ ...request, before: encodeWorkbookBundle(request.before) }),
-    }).then((result) => ({ ...result, workbook: decodeWorkbookBundle(result.workbook) }));
-  },
   admitRecord(sheetId: string, request: RecordAdmissionRequest): Promise<RecordAdmissionResult> {
-    return requestJson<{ rowId: string; alreadyCommitted: boolean; workbook: WorkbookBundleResponse }>(`/api/sheets/${encodePathSegment(sheetId)}/records`, {
+    return requestJson<{ rowId: string; workbook: WorkbookBundleResponse }>(`/api/sheets/${encodePathSegment(sheetId)}/records`, {
       method: 'POST',
       body: JSON.stringify({ rowId: request.rowId, values: request.values, before: encodeWorkbookBundle(request.before), rowOrders: request.rowOrders }),
       headers: revisionHeaders({ revision: request.revision }),
@@ -226,11 +206,6 @@ export const workbookApi = {
     return requestJson<SheetDocumentResponse>(`/api/sheets/${encodePathSegment(sheetId)}/axis-order`, {
       method: 'PUT', body: JSON.stringify({ axis, order }), headers: revisionHeaders({ revision }),
     }).then(decodeSheetDocument);
-  },
-  saveModelLifecycle(before: Workbook, after: Workbook): Promise<Workbook> {
-    return requestJson<WorkbookBundleResponse>('/api/workbook/model-lifecycle', {
-      method: 'PUT', body: JSON.stringify({ before: encodeWorkbookBundle(before), after: encodeWorkbookBundle(after) }),
-    }).then(decodeWorkbookBundle);
   },
   writeAxisSizes(sheetId: string, writes: readonly AxisSizeWrite[], options: RevisionedMutationOptions = {}): Promise<SheetRevisionResponse> {
     return requestJson<SheetRevisionResponse>(`/api/sheets/${encodePathSegment(sheetId)}/presentation`, {
@@ -354,7 +329,7 @@ function revisionHeaders(options: RevisionedMutationOptions): HeadersInit {
 }
 
 export function decodeWorkbookBundle(bundle: WorkbookBundleResponse): Workbook {
-  if (!validAuthoritativeFunctions(bundle.functions, bundle.manifest.sheetIds)) invalidReadContract('invalid function declarations');
+  if (!validLifecycleFunctions(bundle.functions)) invalidReadContract('invalid function declarations');
   const documents = new Map<string, SheetDocumentResponse>();
   for (const document of bundle.documents) {
     if (documents.has(document.id)) invalidReadContract(`duplicate sheet document ${document.id}`);

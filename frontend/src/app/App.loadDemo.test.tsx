@@ -80,14 +80,14 @@ it('replaces all sheets in one save, undoes and redoes, then reloads a fresh cop
   openCommand('Redo');
   fireEvent.click(screen.getByRole('button', { name: /^Redo(?: |$)/ }));
   await waitFor(() => expect(demoSheet()).toBeInTheDocument());
-  expect(client.replayModelLifecycle).toHaveBeenCalledTimes(2);
+  expect(client.admitModelLifecycle).toHaveBeenCalledTimes(3);
   confirmLoad();
-  await waitFor(() => expect(client.admitModelLifecycle).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(client.admitModelLifecycle).toHaveBeenCalledTimes(4));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Load studio demo workbook?' })).not.toBeInTheDocument());
   const second: Workbook = await client.loadWorkbook();
   expect(second.manifest.sheetIds).toHaveLength(first.manifest.sheetIds.length);
-  expect(second.functions?.map(({ name, identity }) => ({ name, identity })))
-    .toEqual(first.functions?.map(({ name, identity }) => ({ name, identity })));
+  expect(second.functions?.map(({ name, body }) => ({ name, body })))
+    .toEqual(first.functions?.map(({ name, body }) => ({ name, body })));
   expect(second.manifest.sheetIds.some((id: string) => first.manifest.sheetIds.includes(id))).toBe(false);
 });
 
@@ -127,7 +127,7 @@ it('undoes and redoes formatting across demo replacement without losing saved ch
   expect(await weight('Project Profitability', 'A5')).toBeUndefined();
   history('Redo');
   await waitFor(async () => expect(await weight('Project Profitability', 'A5')).toBe('bold'));
-  expect(client.replayModelLifecycle).toHaveBeenCalledTimes(2);
+  expect(client.admitModelLifecycle).toHaveBeenCalledTimes(3);
 });
 
 it('reports a stale undo rather than dropping an untracked edit to the demo', async () => {
@@ -144,28 +144,7 @@ it('reports a stale undo rather than dropping an untracked edit to the demo', as
   fireEvent.click(screen.getByRole('button', { name: /^Undo(?: |$)/ }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Undo or redo would overwrite those changes');
   expect(screen.getByRole('article', { name: 'Sheet Renamed demo' })).toBeInTheDocument();
-  expect(client.replayModelLifecycle).not.toHaveBeenCalled();
-});
-
-it('retries a lost response with the original operation and records its undo once confirmed', async () => {
-  const { client } = setup();
-  const admit = client.admitModelLifecycle.getMockImplementation()!;
-  client.admitModelLifecycle.mockImplementationOnce(async (...args) => {
-    await admit(...args);
-    throw new Error('Connection lost after saving');
-  });
-  confirmLoad();
-  const dialog = screen.getByRole('dialog', { name: 'Load studio demo workbook?' });
-  expect(await within(dialog).findByRole('alert')).toHaveTextContent('could not be confirmed');
-  expect(originalSheet()).toBeInTheDocument();
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-  openCommand('Retry failed saves');
-  fireEvent.click(screen.getByRole('button', { name: 'Retry failed saves' }));
-  await waitFor(() => expect(demoSheet()).toBeInTheDocument());
-  expect(client.admitModelLifecycle.mock.calls[1]?.[0]).toBe(client.admitModelLifecycle.mock.calls[0]?.[0]);
-  openCommand('Undo');
-  fireEvent.click(screen.getByRole('button', { name: /^Undo(?: |$)/ }));
-  await waitFor(() => expect(originalSheet()).toBeInTheDocument());
+  expect(client.admitModelLifecycle).toHaveBeenCalledOnce();
 });
 
 it('offers the zero-input UK tax template separately and restores the studio demo on undo', async () => {

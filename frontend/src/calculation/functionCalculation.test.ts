@@ -4,9 +4,17 @@ import { calculationProjection } from '@workbook/read/calculationProjection';
 import { commitCellRawContent } from '@workbook/mutations/operations';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import type { CustomFunction, Workbook } from '@workbook/core/model';
-import { setCustomFunction } from './customFunctions';
+import { displayFunctionBody, setCustomFunction } from './customFunctions';
 
 const fn = (name: string, body: string): CustomFunction => ({ name, body, parameters: [] });
+function saveFunctions(workbook: Workbook, definitions: readonly CustomFunction[]): Workbook {
+  for (const definition of definitions) {
+    const result = setCustomFunction(workbook, definition);
+    if (!result.ok) throw new Error(result.error);
+    workbook = result.workbook;
+  }
+  return workbook;
+}
 const number = (value: number) => ({ kind: 'number', value });
 
 describe('function calculation dependencies', () => {
@@ -21,11 +29,11 @@ describe('function calculation dependencies', () => {
     expect(calculation.update(calculationProjection(workbook), { kind: 'structure' }).target.A1).toMatchObject({ kind: 'text', value: 'Total: 5' });
     workbook = commitCellRawContent(workbook, 'source', 'A2', '4');
     expect(calculation.update(calculationProjection(workbook), { kind: 'cells', cells: [{ sheetId: 'source', key: 'A2' }] }).target.A1).toMatchObject({ kind: 'text', value: 'Total: 6' });
-    expect(workbook.functions![0].body).toBe('=CONCAT("Total: ",ROUND(SUM(@Source!A[1]:A),0))');
+    expect(displayFunctionBody(workbook.functions![0], workbook)).toBe('=CONCAT("Total: ",ROUND(SUM(@Source!A[1]:A),0))');
   });
   it('retains committed body row identity after reordering', () => {
     const sheet = sheetDocument({ id: 'first', name: 'First', cells: { A1: '2', A2: '9', B1: '=value()' } });
-    const result = setCustomFunction(workbookWithSheets([sheet]), fn('value', '=@A[1]'));
+    const result = setCustomFunction(workbookWithSheets([sheet]), fn('value', '=@First!A[1]'));
     if (!result.ok) throw new Error(result.error);
     const calculation = new FormulaCalculation();
     expect(calculation.update(calculationProjection(result.workbook), { kind: 'structure' }).first.B1).toMatchObject(number(2));
@@ -38,7 +46,7 @@ describe('function calculation dependencies', () => {
     const sheet = sheetDocument({ id: 'first', name: 'First', cells: { A1: '2', A2: '9', B2: '=outer()', C2: '=@B[2]+1' } });
     let workbook = workbookWithSheets([sheet]);
     workbook = commitCellRawContent(workbook, 'first', 'C2', '=@B[2]+1');
-    for (const definition of [fn('inner', '=@A[1]'), fn('outer', '=inner()')]) {
+    for (const definition of [fn('inner', '=@First!A[1]'), fn('outer', '=inner()')]) {
       const result = setCustomFunction(workbook, definition);
       if (!result.ok) throw new Error(result.error);
       workbook = result.workbook;
@@ -56,7 +64,8 @@ describe('function calculation dependencies', () => {
     expect(calculation.update(calculationProjection(workbook), { kind: 'structure' }).first.B1).toMatchObject({ error: '#REF!' });
   });
   it('recalculates transitive body references and downstream callers after source edits', () => {
-    let workbook: Workbook = { ...workbookWithSheets([sheetDocument({ id: 'first', name: 'First', cells: { A1: '2', B1: '=outer()', C1: '=@B[1]+1' } }), sheetDocument({ id: 'second', name: 'Second', cells: { A1: '5' } })]), functions: [fn('outer', '=inner()'), fn('inner', '=@A[1]+@Second!A[1]')] };
+    let workbook = workbookWithSheets([sheetDocument({ id: 'first', name: 'First', cells: { A1: '2', B1: '=outer()', C1: '=@B[1]+1' } }), sheetDocument({ id: 'second', name: 'Second', cells: { A1: '5' } })]);
+    workbook = saveFunctions(workbook, [fn('outer', '=inner()'), fn('inner', '=@First!A[1]+@Second!A[1]')]);
     const calculation = new FormulaCalculation();
     expect(calculation.update(calculationProjection(workbook), { kind: 'structure' }).first.C1).toMatchObject(number(8));
     workbook = commitCellRawContent(workbook, 'second', 'A1', '9');
@@ -77,7 +86,7 @@ describe('function calculation dependencies', () => {
   });
 
   it('detects structural cycles inside bodies without blocking lazy recursion', () => {
-    const workbook = { ...workbookWithSheets([sheetDocument({ id: 'first', name: 'First', cells: { A1: '=cycle()', B1: '=safe()' } })]), functions: [fn('cycle', '=@A[1]'), fn('safe', '=IF(FALSE,safe(),7)')] };
+    const workbook = saveFunctions(workbookWithSheets([sheetDocument({ id: 'first', name: 'First', cells: { A1: '=cycle()', B1: '=safe()' } })]), [fn('cycle', '=@First!A[1]'), fn('safe', '=IF(FALSE,safe(),7)')]);
     const result = new FormulaCalculation().update(calculationProjection(workbook), { kind: 'structure' }).first;
     expect(result.A1).toMatchObject({ error: '#CYCLE!' });
     expect(result.B1).toMatchObject(number(7));
@@ -95,12 +104,12 @@ describe('function calculation dependencies', () => {
 
   it('recalculates order-sensitive ranges in nested bodies on row reorder', () => {
     const sheet = sheetDocument({ id: 'first', name: 'First', cells: { A1: '1', A2: '2', A3: '4', B1: '=outer()' } });
-    const workbook = { ...workbookWithSheets([sheet]), functions: [fn('outer', '=inner()'), fn('inner', '=SUM(@A[1]:A[2])')] };
+    const workbook = saveFunctions(workbookWithSheets([sheet]), [fn('outer', '=inner()'), fn('inner', '=SUM(@First!A[1]:A[2])')]);
     const calculation = new FormulaCalculation();
     expect(calculation.update(calculationProjection(workbook), { kind: 'structure' }).first.B1).toMatchObject(number(3));
-    const reordered = { ...sheet, content: { ...sheet.content, rows: [sheet.content.rows[2], sheet.content.rows[1], sheet.content.rows[0], ...sheet.content.rows.slice(3)] } };
+    const reordered = { ...sheet, content: { ...sheet.content, rows: [sheet.content.rows[0], sheet.content.rows[2], sheet.content.rows[1], ...sheet.content.rows.slice(3)] } };
     const next = { ...workbook, documents: { ...workbook.documents, first: reordered } };
-    expect(calculation.update(calculationProjection(next), { kind: 'structure' }).first.B3).toMatchObject(number(6));
+    expect(calculation.update(calculationProjection(next), { kind: 'structure' }).first.B1).toMatchObject(number(7));
   });
 });
 

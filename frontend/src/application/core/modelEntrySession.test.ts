@@ -28,12 +28,12 @@ describe('entry sessions', () => {
     expect(sessions.get('a', model).draft.fields.n?.raw).toBe('');
   });
 
-  it('blocks duplicate submissions and retries the identical snapshot after failure', async () => {
+  it('blocks concurrent submissions and allows a newly edited draft after failure', async () => {
     const sessions = new ModelEntrySessions();
     sessions.change('a', model, 'n', '12', workbook);
     let reject!: (error: Error) => void;
     const admit = vi.fn().mockImplementationOnce((submission) => { submission.revision = 4; return new Promise((_, fail) => { reject = fail; }); })
-      .mockResolvedValueOnce({ rowId: 'id', sheet });
+      .mockResolvedValueOnce({ rowId: 'other', sheet });
     const first = sessions.submit('a', model, workbook, () => 'id', admit);
     expect(sessions.get('a', model).pending).toBe(true);
     expect(await sessions.submit('a', model, workbook, () => 'other', admit)).toEqual({});
@@ -41,11 +41,12 @@ describe('entry sessions', () => {
     reject(new Error('offline'));
     await first;
     expect(sessions.get('a', model).failure).toBe('offline');
-    sessions.change('a', model, 'n', '99', workbook);
     expect(sessions.get('a', model).draft.fields.n?.raw).toBe('12');
-    expect(await sessions.submit('a', model, workbook, () => 'other', admit)).toEqual({ result: { rowId: 'id', sheet } });
+    sessions.change('a', model, 'n', '99', workbook);
+    expect(sessions.get('a', model).draft.fields.n?.raw).toBe('99');
+    expect(await sessions.submit('a', model, workbook, () => 'other', admit)).toEqual({ result: { rowId: 'other', sheet } });
     expect(admit.mock.calls[0]).toEqual([{ rowId: 'id', revision: 4, values: { n: '12' } }]);
-    expect(admit.mock.calls[1]).toEqual(admit.mock.calls[0]);
+    expect(admit.mock.calls[1]).toEqual([{ rowId: 'other', values: { n: '99' } }]);
     expect(sessions.get('a', model).draft.fields.n?.raw).toBe('');
   });
 

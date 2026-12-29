@@ -1,3 +1,4 @@
+import { equal } from './structuralEquality';
 import type { Workbook, SheetDocument } from '@workbook/core/model';
 import type { WorkbookPersistenceIntent } from './userActions';
 import type { ContentTransaction } from './contentHistory';
@@ -5,19 +6,8 @@ import { calculatedOwnedColumns } from '@workbook/core/calculatedOwnership';
 import { cellIdentityFromKey } from '@workbook/core/cellIdentity';
 
 export type ExtractionReplayResult =
-  | { ok: false; reason: 'invalid-extraction-history' | 'stale-extraction-history' | 'protected-model' | 'missing-extraction-authority' }
+  | { ok: false; reason: 'invalid-extraction-history' | 'stale-extraction-history' | 'protected-model' }
   | { ok: true; workbook: Workbook; persistence: WorkbookPersistenceIntent };
-
-export function equal(left: unknown, right: unknown): boolean {
-  if (left === right) return true;
-  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
-  if (Array.isArray(left) || Array.isArray(right)) {
-    return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((value, index) => equal(value, right[index]));
-  }
-  const a = left as Record<string, unknown>, b = right as Record<string, unknown>;
-  const keys = Object.keys(a).filter((key) => a[key] !== undefined);
-  return keys.length === Object.keys(b).filter((key) => b[key] !== undefined).length && keys.every((key) => equal(a[key], b[key]));
-}
 
 export function semanticSheet(sheet: SheetDocument): SheetDocument {
     const { columnNames, presentation, ...rest } = sheet;
@@ -68,9 +58,8 @@ function ordinaryChangesAreFormulaRewrites(a: SheetDocument, b: SheetDocument): 
 }
 
 /** Prepare a compare-and-swap replay; the caller commits history only after persistence succeeds. */
-export function prepareExtractionReplay(current: Workbook, transaction: ContentTransaction, direction: 'undo' | 'redo', requireAuthority = false): ExtractionReplayResult {
+export function prepareExtractionReplay(current: Workbook, transaction: ContentTransaction, direction: 'undo' | 'redo'): ExtractionReplayResult {
   if (transaction.kind !== 'extraction' || !transaction.snapshots) return { ok: false, reason: 'invalid-extraction-history' };
-  if (requireAuthority && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(transaction.transitionId ?? '')) return { ok: false, reason: 'missing-extraction-authority' };
   const { before, after } = transaction.snapshots;
   if (!equal(before.dataModels, after.dataModels)) return { ok: false, reason: 'protected-model' };
   for (const id of new Set([...Object.keys(before.documents), ...Object.keys(after.documents)])) {
@@ -91,5 +80,5 @@ export function prepareExtractionReplay(current: Workbook, transaction: ContentT
   const next = replayed.value as Workbook;
   next.manifest.revision = current.manifest.revision;
   for (const [id, sheet] of Object.entries(next.documents)) sheet.revision = current.documents[id]?.revision ?? 0;
-  return { ok: true, workbook: next, persistence: { kind: 'model-lifecycle', before: structuredClone(current), after: structuredClone(next), ...(transaction.transitionId && { replay: { transitionId: transaction.transitionId, direction } }) } };
+  return { ok: true, workbook: next, persistence: { kind: 'model-lifecycle', before: structuredClone(current), after: structuredClone(next) } };
 }

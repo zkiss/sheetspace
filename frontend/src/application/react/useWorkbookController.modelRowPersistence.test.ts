@@ -81,14 +81,15 @@ describe('calculated row persistence', () => {
     expect(rows).toHaveLength(2);
     expect(rows[1]).toBe(sheet.content.rows[0]);
     expect(api.admitRecord).toHaveBeenCalledTimes(1);
-    expect(record.mock.calls).toEqual([[{ sheetId: 'sheet', rowId: api.admitRecord.mock.calls[0]![1].rowId }]]);
+    expect(record.mock.calls).toEqual([[expect.objectContaining({ sheetId: 'sheet', rowId: api.admitRecord.mock.calls[0]![1].rowId })]]);
     expect(result.current.canUndo).toBe(true);
     act(() => result.current.commands.undo());
-    await waitFor(() => expect(result.current.recordReplay.error).toBeDefined());
-    expect(api.replayRecord).toHaveBeenCalledOnce();
-    expect(result.current.canUndo).toBe(true);
-    expect(result.current.canRedo).toBe(false);
-    expect(result.current.workbook.documents.sheet!.content.rows).toEqual(rows);
+    await waitFor(() => expect(result.current.canRedo).toBe(true));
+    expect(result.current.recordReplay.error).toBeUndefined();
+    expect(result.current.workbook.documents.sheet!.content.rows).toEqual(sheet.content.rows);
+    act(() => result.current.commands.redo());
+    await waitFor(() => expect(result.current.workbook.documents.sheet!.content.rows).toEqual(rows));
+    expect(api.admitModelLifecycle).toHaveBeenCalledTimes(2);
     expect(api.writeCells).not.toHaveBeenCalled();
     expect((await api.loadWorkbook()).documents.sheet!.content.rows).toEqual(rows);
     unmount();
@@ -125,30 +126,6 @@ describe('calculated row persistence', () => {
     }
     expect(api.admitRecord).not.toHaveBeenCalled();
   });
-  it('retries an ambiguous admission with the same identity and reconciles only on success', async () => {
-    const record = vi.spyOn(ContentHistory.prototype, 'recordModelRecord');
-    const workbook = boundWorkbook();
-    const api = persistedWorkbookClient(workbook);
-    api.admitRecord.mockRejectedValueOnce(new Error('connection lost'));
-    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
-    act(() => result.current.commands.changeEntryField('sheet', 'input', '5'));
-
-    await act(async () => { await result.current.commands.submitEntryDraft('sheet'); });
-    expect(result.current.workbook.documents.sheet!.content.rows).toHaveLength(1);
-    expect(result.current.entrySessions.sheet).toMatchObject({ retryRequired: true, failure: 'connection lost' });
-    expect(result.current.canUndo).toBe(false);
-    expect(record).not.toHaveBeenCalled();
-    act(() => result.current.commands.changeEntryField('sheet', 'input', '8'));
-    expect(result.current.entrySessions.sheet!.draft.fields.input!.raw).toBe('5');
-
-    await act(async () => { await result.current.commands.submitEntryDraft('sheet'); });
-    expect(api.admitRecord).toHaveBeenCalledTimes(2);
-    expect(api.admitRecord.mock.calls[1]).toEqual(api.admitRecord.mock.calls[0]);
-    expect(record.mock.calls).toEqual([[{ sheetId: 'sheet', rowId: api.admitRecord.mock.calls[0]![1].rowId }]]);
-    expect(result.current.canUndo).toBe(true);
-    expect(result.current.workbook.documents.sheet!.content.rows).toHaveLength(2);
-    expect(result.current.entrySessions.sheet!.draft.fields.input!.raw).toBe('');
-  });
   it('records one original identity when a duplicate submission arrives while admission is pending', async () => {
     const record = vi.spyOn(ContentHistory.prototype, 'recordModelRecord');
     const workbook = boundWorkbook(), api = persistedWorkbookClient(workbook);
@@ -164,7 +141,7 @@ describe('calculated row persistence', () => {
     expect(record).not.toHaveBeenCalled();
     await act(async () => { release(); await first; });
     expect(api.admitRecord).toHaveBeenCalledTimes(1);
-    expect(record.mock.calls).toEqual([[{ sheetId: 'sheet', rowId: api.admitRecord.mock.calls[0]![1].rowId }]]);
+    expect(record.mock.calls).toEqual([[expect.objectContaining({ sheetId: 'sheet', rowId: api.admitRecord.mock.calls[0]![1].rowId })]]);
   });
   it('retains a rejected draft for correction and submits it with a new identity', async () => {
     const record = vi.spyOn(ContentHistory.prototype, 'recordModelRecord');
@@ -176,7 +153,6 @@ describe('calculated row persistence', () => {
     await act(async () => { await result.current.commands.submitEntryDraft('sheet'); });
     expect(record).not.toHaveBeenCalled();
     expect(result.current.entrySessions.sheet).toMatchObject({ draft: { fields: { input: { raw: '5' } } }, failure: expect.stringContaining('Correct') });
-    expect(result.current.entrySessions.sheet!.retryRequired).toBeUndefined();
     act(() => result.current.commands.changeEntryField('sheet', 'input', '8'));
     await act(async () => { await result.current.commands.submitEntryDraft('sheet'); });
     expect(api.admitRecord.mock.calls[1]![1].rowId).not.toBe(api.admitRecord.mock.calls[0]![1].rowId);
@@ -188,7 +164,7 @@ describe('calculated row persistence', () => {
     const refreshed = { ...workbook, documents: { ...workbook.documents, sheet: { ...workbook.documents.sheet!, revision: 7 } } };
     api.loadWorkbook.mockResolvedValueOnce(workbook).mockResolvedValue(refreshed);
     api.admitRecord.mockRejectedValueOnce(new WorkbookApiError('conflict', 409, 'sheet-revision-conflict'))
-      .mockImplementationOnce(async (_sheetId, request) => ({ rowId: request.rowId, alreadyCommitted: false, workbook: { ...refreshed, documents: { ...refreshed.documents, sheet: { ...refreshed.documents.sheet!, revision: 8, content: { ...refreshed.documents.sheet!.content, rows: [...refreshed.documents.sheet!.content.rows, request.rowId] } } } } }));
+      .mockImplementationOnce(async (_sheetId, request) => ({ rowId: request.rowId, workbook: { ...refreshed, documents: { ...refreshed.documents, sheet: { ...refreshed.documents.sheet!, revision: 8, content: { ...refreshed.documents.sheet!.content, rows: [...refreshed.documents.sheet!.content.rows, request.rowId] } } } } }));
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
     act(() => result.current.commands.changeEntryField('sheet', 'input', '5'));
     await act(async () => { await result.current.commands.submitEntryDraft('sheet'); });
@@ -197,112 +173,6 @@ describe('calculated row persistence', () => {
     await act(async () => { await result.current.commands.submitEntryDraft('sheet'); });
     expect(api.admitRecord.mock.calls[1]![1].rowId).not.toBe(api.admitRecord.mock.calls[0]![1].rowId);
     expect(api.admitRecord.mock.calls[1]![1].revision).toBe(7);
-  });
-  it('keeps the original retry locked if conflict recovery cannot reload the sheet', async () => {
-    const workbook = boundWorkbook();
-    const api = persistedWorkbookClient(workbook);
-    api.loadWorkbook.mockResolvedValueOnce(workbook).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ ...workbook, documents: { ...workbook.documents, sheet: { ...workbook.documents.sheet!, revision: 7 } } });
-    api.admitRecord.mockRejectedValue(new WorkbookApiError('conflict', 409, 'sheet-revision-conflict'));
-    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
-    act(() => result.current.commands.changeEntryField('sheet', 'input', '5'));
-    await act(async () => { await result.current.commands.submitEntryDraft('sheet'); });
-    expect(result.current.entrySessions.sheet).toMatchObject({ retryRequired: true, failure: expect.stringContaining('could not be reloaded') });
-    act(() => result.current.commands.changeEntryField('sheet', 'input', '8'));
-    expect(result.current.entrySessions.sheet!.draft.fields.input!.raw).toBe('5');
-    await act(async () => { await result.current.commands.submitEntryDraft('sheet'); });
-    expect(api.admitRecord.mock.calls[1]).toEqual(api.admitRecord.mock.calls[0]);
-    expect(result.current.entrySessions.sheet!.retryRequired).toBeUndefined();
-  });
-  it('retains a target submission after missing-sheet recovery fails and retries the identical receipt', async () => {
-    const workbook = boundWorkbook();
-    const api = persistedWorkbookClient(workbook);
-    const removed = { ...workbook, manifest: { ...workbook.manifest, revision: workbook.manifest.revision + 1, sheetIds: [] }, documents: {} };
-    api.loadWorkbook.mockResolvedValueOnce(workbook).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(removed);
-    api.admitRecord.mockRejectedValueOnce(new WorkbookApiError('missing', 404, 'sheet-not-found', { sheetId: 'sheet' }))
-      .mockRejectedValueOnce(new WorkbookApiError('missing', 404, 'sheet-not-found', { sheetId: 'sheet' }));
-    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
-    act(() => result.current.commands.changeEntryField('sheet', 'input', '5'));
-    await act(async () => { await result.current.commands.submitEntryDraft('sheet'); });
-    expect(result.current.entrySessions.sheet).toMatchObject({ retryRequired: true, draft: { fields: { input: { raw: '5' } } } });
-    act(() => { result.current.commands.changeEntryField('sheet', 'input', '8'); });
-    expect(result.current.entrySessions.sheet!.draft.fields.input!.raw).toBe('5');
-    await act(async () => { await result.current.commands.submitEntryDraft('sheet'); });
-    expect(api.admitRecord.mock.calls[1]).toEqual(api.admitRecord.mock.calls[0]);
-    expect(result.current.workbook.documents.sheet).toBeUndefined();
-  });
-  it('confirms a frozen receipt after another admission refresh removes its target', async () => {
-    const record = vi.spyOn(ContentHistory.prototype, 'recordModelRecord');
-    const bound = boundWorkbook();
-    const second = { ...bound.documents.sheet!, id: 'second', name: 'Second' };
-    const workbook = { ...bound, manifest: { ...bound.manifest, sheetIds: ['sheet', 'second'] }, documents: { ...bound.documents, second } };
-    const removed = { ...workbook, manifest: { ...workbook.manifest, revision: workbook.manifest.revision + 1, sheetIds: ['second'] }, documents: { second } };
-    const api = persistedWorkbookClient(workbook);
-    api.loadWorkbook.mockResolvedValueOnce(workbook).mockResolvedValueOnce(workbook).mockResolvedValueOnce(removed);
-    api.admitRecord.mockRejectedValueOnce(new Error('connection lost'))
-      .mockRejectedValueOnce(new WorkbookApiError('missing', 404, 'sheet-not-found', { sheetId: 'sheet' }))
-      .mockImplementationOnce(async (_id, request) => ({ rowId: request.rowId, alreadyCommitted: true, workbook: removed }));
-    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
-    act(() => result.current.commands.changeEntryField('sheet', 'input', '5'));
-    await act(async () => { await result.current.commands.submitEntryDraft('sheet'); });
-    act(() => result.current.commands.changeEntryField('second', 'input', '7'));
-    await act(async () => { await result.current.commands.submitEntryDraft('second'); });
-    expect(record).not.toHaveBeenCalled();
-    expect(result.current.workbook.documents.sheet).toBeUndefined();
-    let confirmation!: Awaited<ReturnType<typeof result.current.commands.submitEntryDraft>>;
-    await act(async () => { confirmation = await result.current.commands.submitEntryDraft('sheet'); });
-    expect(api.admitRecord.mock.calls[2]).toEqual(api.admitRecord.mock.calls[0]);
-    expect(confirmation.result?.rowId).toBe(api.admitRecord.mock.calls[0]![1].rowId);
-    expect(record.mock.calls).toEqual([[{ sheetId: 'sheet', rowId: api.admitRecord.mock.calls[0]![1].rowId }]]);
-    act(() => result.current.commands.undo()); await waitFor(() => expect(result.current.recordReplay.error).toBeDefined());
-    expect(api.replayRecord).not.toHaveBeenCalled(); expect([result.current.canUndo, result.current.canRedo]).toEqual([true, false]);
-    expect(result.current.workbook.documents.sheet).toBeUndefined();
-  });
-  it('refreshes a deleted guarded dependency on retry and permits a corrected new submission', async () => {
-    const bound = boundWorkbook();
-    const other = sheetDocument({ id: 'other', name: 'Other', rowCount: 1, columnCount: 1 });
-    const workbook = { ...bound, manifest: { ...bound.manifest, sheetIds: [...bound.manifest.sheetIds, 'other'] }, documents: { ...bound.documents, other } };
-    const refreshed = { ...bound, manifest: { ...bound.manifest, revision: workbook.manifest.revision + 1 } };
-    const api = persistedWorkbookClient(workbook);
-    api.loadWorkbook.mockResolvedValueOnce(workbook).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(refreshed);
-    api.admitRecord.mockRejectedValueOnce(new Error('connection lost'))
-      .mockRejectedValueOnce(new WorkbookApiError('missing', 404, 'sheet-not-found', { sheetId: 'other' }))
-      .mockRejectedValueOnce(new WorkbookApiError('missing', 404, 'sheet-not-found', { sheetId: 'other' }))
-      .mockImplementationOnce(async (_id, request) => ({ rowId: request.rowId, alreadyCommitted: false, workbook: { ...refreshed, documents: { sheet: { ...refreshed.documents.sheet!, content: { ...refreshed.documents.sheet!.content, rows: [...refreshed.documents.sheet!.content.rows, request.rowId] } } } } }));
-    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
-    act(() => result.current.commands.changeEntryField('sheet', 'input', '5'));
-    await act(async () => { await result.current.commands.submitEntryDraft('sheet'); });
-    await act(async () => { await result.current.commands.submitEntryDraft('sheet'); });
-    expect(api.admitRecord.mock.calls[1]).toEqual(api.admitRecord.mock.calls[0]);
-    expect(result.current.entrySessions.sheet).toMatchObject({ retryRequired: true, draft: { fields: { input: { raw: '5' } } } });
-    expect(result.current.workbook.documents.other).toBeDefined();
-    await act(async () => { await result.current.commands.submitEntryDraft('sheet'); });
-    expect(api.admitRecord.mock.calls[2]).toEqual(api.admitRecord.mock.calls[0]);
-    expect(result.current.workbook.documents.other).toBeUndefined();
-    expect(result.current.entrySessions.sheet!.retryRequired).toBeUndefined();
-    act(() => result.current.commands.changeEntryField('sheet', 'input', '8'));
-    await act(async () => { await result.current.commands.submitEntryDraft('sheet'); });
-    expect(api.admitRecord.mock.calls[3]![1]).toMatchObject({ values: { input: '8' }, before: refreshed });
-    expect(api.admitRecord.mock.calls[3]![1].rowId).not.toBe(api.admitRecord.mock.calls[0]![1].rowId);
-  });
-  it('retries the captured formula after a cross-sheet dependency becomes invalid', async () => {
-    const bound = boundWorkbook();
-    const other = sheetDocument({ id: 'other', name: 'Other', rowCount: 1, columnCount: 1, cells: { A1: '5' } });
-    const workbook: Workbook = { ...bound, manifest: { ...bound.manifest, sheetIds: [...bound.manifest.sheetIds, other.id] }, documents: { ...bound.documents, other } };
-    const api = persistedWorkbookClient(workbook);
-    api.admitRecord.mockRejectedValueOnce(new Error('connection lost'));
-    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
-    act(() => result.current.commands.changeEntryField('sheet', 'input', '=@Other!A[1]'));
-    await act(async () => { await result.current.commands.submitEntryDraft('sheet'); });
-    expect(api.admitRecord).toHaveBeenCalledTimes(1);
-    expect(result.current.entrySessions.sheet).toMatchObject({ retryRequired: true, failure: 'connection lost' });
-
-    act(() => { expect(result.current.commands.updateCellContent('other', 'A1', 'text')).toMatchObject({ ok: true }); });
-    await act(async () => { await result.current.commands.submitEntryDraft('sheet'); });
-
-    expect(api.admitRecord).toHaveBeenCalledTimes(2);
-    expect(api.admitRecord.mock.calls[1]).toEqual(api.admitRecord.mock.calls[0]);
-    expect(result.current.workbook.documents.sheet!.content.rows).toHaveLength(2);
-    expect(result.current.entrySessions.sheet!.draft.fields.input!.raw).toBe('');
   });
   it('admits complete records locally without persistence and starts a fresh draft', async () => {
     const workbook = boundWorkbook();
@@ -350,7 +220,7 @@ describe('calculated row persistence', () => {
     expect(api.appendColumn).not.toHaveBeenCalled();
     expect(api.appendRow).not.toHaveBeenCalled();
     await act(async () => { reject(new Error('connection lost')); await submission; });
-    expect(result.current.entrySessions.sheet).toMatchObject({ retryRequired: true, failure: 'connection lost' });
+    expect(result.current.entrySessions.sheet).toMatchObject({ failure: 'connection lost' });
     act(() => { expect(result.current.commands.updateCellContent('other', 'A1', '9')).toMatchObject({ ok: true }); });
     expect(cellRawContent(result.current.workbook.documents.other!, 'A1')).toBe('9');
     act(() => result.current.commands.undo());
@@ -369,7 +239,7 @@ describe('calculated row persistence', () => {
     let submission!: Promise<unknown>;
     act(() => { submission = result.current.commands.submitEntryDraft('sheet'); });
     await waitFor(() => expect(api.admitRecord).toHaveBeenCalledTimes(1));
-    expect(result.current.entrySessions.sheet).toMatchObject({ pending: true, retryRequired: true });
+    expect(result.current.entrySessions.sheet).toMatchObject({ pending: true });
 
     await act(async () => { reject(new WorkbookApiError('missing', 404, 'sheet-not-found')); await submission; });
 
@@ -394,7 +264,7 @@ describe('calculated row persistence', () => {
     api.admitRecord.mockImplementationOnce(async (_sheetId, { rowId }) => {
       const saved = await api.loadWorkbook();
       const sheet = saved.documents.sheet!;
-      return { rowId, alreadyCommitted: false, workbook: { ...saved, documents: { ...saved.documents, sheet: { ...sheet, revision: sheet.revision + 1, content: { ...sheet.content, rows: [...sheet.content.rows, rowId] } } } } };
+      return { rowId, workbook: { ...saved, documents: { ...saved.documents, sheet: { ...sheet, revision: sheet.revision + 1, content: { ...sheet.content, rows: [...sheet.content.rows, rowId] } } } } };
     });
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
     act(() => { result.current.commands.updateCellContent('sheet', 'A1', '8'); });
@@ -498,26 +368,6 @@ describe('calculated row persistence', () => {
     expect(unbound.documents.sheet!.modelId).toBeUndefined();
     expect(unbound.documents.sheet!.modelFormulaBindings).toBeUndefined();
     expect(cellRawContent(unbound.documents.sheet!, 'B1')).toBe('3');
-  });
-
-  it('keeps an ordinary edit and its history when a save fails and retries it', async () => {
-    const workbook = boundWorkbook();
-    const api = persistedWorkbookClient(workbook);
-    const write = api.writeCells.getMockImplementation()!;
-    api.writeCells.mockRejectedValueOnce(new WorkbookApiError('invalid', 400, 'invalid-cell-patch')).mockImplementation(write);
-    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
-
-    act(() => { result.current.commands.updateCellContent('sheet', 'A1', '8'); });
-    await waitFor(() => expect(result.current.canRetryFailedSaves).toBe(true));
-
-    expect(result.current.canUndo).toBe(true);
-    expect((await api.loadWorkbook()).documents.sheet!.content.cells).toEqual(workbook.documents.sheet!.content.cells);
-
-    act(() => { result.current.commands.retryFailedSaves(); });
-    await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
-
-    expect(result.current.canUndo).toBe(true);
-    expect(await api.loadWorkbook()).toEqual(result.current.workbook);
   });
   it('rejects admission after a failed predecessor without losing the optimistic edit', async () => {
     const workbook = boundWorkbook();
