@@ -30,7 +30,7 @@ ENV JAVA_HOME=/opt/java/openjdk \
 
 RUN node --version && npm --version && java -version && javac -version
 
-# Sheetspace pins Playwright 1.65.2. Its default headless browser targets glibc;
+# Sheetspace pins Playwright 1.66.1. Its default headless browser targets glibc;
 # populate those registry entries with the Alpine-native tools instead.
 RUN set -eu; \
     case "$(apk --print-arch)" in \
@@ -38,7 +38,7 @@ RUN set -eu; \
         aarch64) browser_dir=chrome-headless-shell-linux-arm64 ;; \
         *) echo 'Sheetspace image supports amd64 and arm64' >&2; exit 1 ;; \
     esac; \
-    headless="$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-1255"; \
+    headless="$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-1260"; \
     ffmpeg="$PLAYWRIGHT_BROWSERS_PATH/ffmpeg-1013"; \
     mkdir -p "$headless/$browser_dir" "$ffmpeg"; \
     ln -s /usr/bin/chromium-headless-shell "$headless/$browser_dir/chrome-headless-shell"; \

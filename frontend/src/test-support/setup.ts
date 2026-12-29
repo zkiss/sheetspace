@@ -7,5 +7,6 @@ if (typeof window !== 'undefined') {
   const { cleanup } = await import('@testing-library/react/pure');
   await import('./domGeometry');
   await import('./domAnimations');
-  afterEach(cleanup);
+  const { resetPointerCapture } = await import('./domPointerCapture');
+  afterEach(() => { cleanup(); resetPointerCapture(); });
 }

@@ -45,3 +45,18 @@ it.each([new TypeError('offline'), new WorkbookApiError('conflict', 409, 'sheet-
   expect(writeSorting).toHaveBeenCalledOnce();
   expect(loadSheet).toHaveBeenCalledOnce();
 });
+
+it('updates an existing sort only when its previous criteria agree with the saved sheet', async () => {
+  const { sheet, entry, loadSheet, writeSorting, transport, applied } = setup();
+  const previous = [{ columnId: sheet.content.columns[0]!, direction: 'descending' as const }];
+  const next = { ...entry, intent: { ...entry.intent, before: { rows: sheet.content.rows, sorting: previous } } };
+  transport.recordRevision(sheet.id, sheet.revision);
+  loadSheet.mockResolvedValue({ ...sheet, sorting: [{ ...previous[0], direction: 'ascending' }] });
+  await expect(transport.execute(next)).rejects.toThrow('Sorting differs from the expected prior state');
+  expect(writeSorting).not.toHaveBeenCalled();
+
+  loadSheet.mockResolvedValue({ ...sheet, sorting: previous });
+  writeSorting.mockResolvedValue(applied);
+  await expect(transport.execute(next)).resolves.toEqual({ kind: 'saved', revisions: [{ sheetId: sheet.id, revision: applied.revision }] });
+  expect(writeSorting).toHaveBeenCalledExactlyOnceWith(sheet.id, entry.intent.after.sorting, entry.intent.after.rows, sheet.revision);
+});

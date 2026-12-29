@@ -114,3 +114,15 @@ describe('sorting persistence mapping', () => {
     }
   });
 });
+
+it('rejects a successful HTTP status without a valid persisted workbook', async () => {
+  const before = workbookWithSheets([sheetDocument({ id: 'sheet', name: 'Sheet' })]);
+  const bundle = encodeWorkbookBundle(before);
+  const invalidRevision = { ...bundle, manifest: { ...bundle.manifest, revision: -1 } };
+  const fetch = vi.fn().mockResolvedValueOnce(new Response('{}', { status: 200 }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ workbook: invalidRevision }), { status: 200 }));
+  vi.stubGlobal('fetch', fetch);
+
+  await expect(workbookApi.admitModelLifecycle(before, before)).rejects.toThrow('Invalid workbook mutation response');
+  await expect(workbookApi.admitModelLifecycle(before, before)).rejects.toThrow('Invalid workbook mutation response');
+});
