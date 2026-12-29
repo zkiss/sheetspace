@@ -38,7 +38,7 @@ class CalculatedTransitionAuthorityTest {
         assertEquals(saved, application.saveModelLifecycle(before, after))
         store.saveWorkbook(saved)
         assertEquals(saved, store.loadWorkbookBundle())
-        assertFalse(calculatedContentsAreDerived(saved))
+        assertFalse(calculatedTransitionIsValid(emptyWorkbookState(), saved))
         assertFalse(calculatedTransitionIsValid(before, freshlyInstantiated(after)))
     }
 

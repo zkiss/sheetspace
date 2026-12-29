@@ -12,15 +12,15 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-class PreparedModelFormulaTest {
+class BoundModelFormulaTest {
     @Test
     fun `single content model transport instantiates shared fixtures without interpreting expression text`() {
         val fixtures = Json.parseToJsonElement(requireNotNull(javaClass.getResource("/stored-model-instances.json")).readText()).jsonArray
         fixtures.forEach { element ->
             val fixture = element.jsonObject
-            val template = PreparedModelFormula(fixture.getValue("template").jsonPrimitive.content)
+            val template = BoundModelFormula(fixture.getValue("template").jsonPrimitive.content)
             val transport = Json.encodeToString(template)
-            val restored = Json.decodeFromString<PreparedModelFormula>(transport)
+            val restored = Json.decodeFromString<BoundModelFormula>(transport)
             val rows = fixture.getValue("rows").let { value ->
                 if (value is JsonNull) null else value.jsonArray.map { RowId(it.jsonPrimitive.content) }
             }
@@ -31,8 +31,8 @@ class PreparedModelFormulaTest {
             assertEquals(setOf("content"), Json.parseToJsonElement(transport).jsonObject.keys)
             assertEquals(template, restored)
             val declaration = fixture.getValue("declaration").jsonPrimitive.content
-            assertTrue(preparedModelTemplateIsValid(restored, declaration))
-            assertEquals(fixture.getValue("expected").jsonPrimitive.content, derivedPreparedFormulaRaw(restored, workbook, fixture.getValue("rowIndex").jsonPrimitive.int, declaration, "sheet"))
+            assertTrue(boundModelTemplateIsValid(restored, declaration))
+            assertEquals(fixture.getValue("expected").jsonPrimitive.content, derivedFormulaRaw(restored, workbook, fixture.getValue("rowIndex").jsonPrimitive.int, declaration, "sheet"))
         }
     }
 
@@ -40,8 +40,8 @@ class PreparedModelFormulaTest {
     fun `declaration association rejects malformed encoding and changed expression`() {
         val content = "=" + StoredFormulaCodec.escape("@Missing!A[1]") + "+???"
 
-        assertTrue(preparedModelTemplateIsValid(PreparedModelFormula(content), "=@Missing!A[1]+???"))
-        assertFalse(preparedModelTemplateIsValid(PreparedModelFormula(content), "=@Missing!A[1]+3"))
-        assertFalse(preparedModelTemplateIsValid(PreparedModelFormula("=~{xyz}"), "=1"))
+        assertTrue(boundModelTemplateIsValid(BoundModelFormula(content), "=@Missing!A[1]+???"))
+        assertFalse(boundModelTemplateIsValid(BoundModelFormula(content), "=@Missing!A[1]+3"))
+        assertFalse(boundModelTemplateIsValid(BoundModelFormula("=~{xyz}"), "=1"))
     }
 }

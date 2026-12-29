@@ -1,6 +1,5 @@
 package com.sheetspace
 
-import io.ktor.client.HttpClient
 import io.ktor.client.request.put
 import io.ktor.client.request.post
 import io.ktor.client.request.patch
@@ -200,71 +199,7 @@ class ModelLifecycleRoutesTest {
     }
 
     @Test
-    fun `template-free model binding rejects calculated models while lifecycle binding and unbinding remain atomic`() {
-        SqliteWorkbookStore.inMemory().use { store ->
-            val before = lifecycleWorkbook()
-            val bound = lifecycleBoundWorkbook(before)
-            val sheet = before.sheetsInOrder.first()
-            store.saveWorkbook(before)
-            testApplication {
-                application { module(DefaultWorkbookApplication(store)) }
-
-                assertRejectedModelBinding(client, store, before, sheet, """{"modelId":"$LIFECYCLE_MODEL"}""")
-
-                assertRejectedModelBinding(client, store, before, sheet, """{"modelId":"$LIFECYCLE_MODEL","modelColumnBindings":{"$LIFECYCLE_INPUT":"${sheet.tabularContent.columns[2].value}","$LIFECYCLE_OUTPUT":"${sheet.tabularContent.columns[1].value}"}}""")
-
-                assertRejectedModelBinding(client, store, before, sheet, """{"modelId":"$LIFECYCLE_MODEL","modelColumnBindings":{"$LIFECYCLE_INPUT":"${sheet.tabularContent.columns[2].value}"}}""")
-
-                assertEquals(HttpStatusCode.OK, client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(before, bound)) }.status)
-                val saved = store.loadWorkbookBundle()
-                val savedSheet = saved.documents.getValue(sheet.id)
-                val idempotent = client.put("/api/sheets/${sheet.id.value}/model") {
-                    jsonBody("""{"modelId":"$LIFECYCLE_MODEL","modelColumnBindings":{"$LIFECYCLE_INPUT":"${savedSheet.tabularContent.columns[0].value}","$LIFECYCLE_OUTPUT":"${savedSheet.tabularContent.columns[1].value}"}}""")
-                }
-                assertEquals(HttpStatusCode.OK, idempotent.status)
-                assertEquals(saved, store.loadWorkbookBundle())
-
-                assertRejectedModelBinding(client, store, saved, sheet, """{"modelId":"$LIFECYCLE_MODEL","modelColumnBindings":{"$LIFECYCLE_INPUT":"${savedSheet.tabularContent.columns[1].value}","$LIFECYCLE_OUTPUT":"${savedSheet.tabularContent.columns[0].value}"}}""")
-
-                assertRejectedModelBinding(client, store, saved, sheet, """{"modelId":"$LIFECYCLE_MODEL","modelColumnBindings":{"$LIFECYCLE_INPUT":"${savedSheet.tabularContent.columns[1].value}"}}""")
-
-                assertRejectedModelBinding(client, store, saved, sheet, """{"modelId":"$LIFECYCLE_MODEL","modelColumnBindings":{}}""")
-
-                assertEquals(HttpStatusCode.OK, client.put("/api/sheets/${sheet.id.value}/model") { jsonBody("""{"modelId":null}""") }.status)
-                val unbound = store.loadWorkbookBundle().documents.getValue(sheet.id)
-                assertEquals(null, unbound.modelId)
-                assertEquals(null, unbound.modelFormulaBindings)
-                assertEquals(savedSheet.tabularContent, unbound.tabularContent)
-                assertEquals(savedSheet.presentation, unbound.presentation)
-
-                val zeroRow = lifecycleWorkbook().let { workbook ->
-                    val zeroSheet = workbook.sheetsInOrder.first().let { current ->
-                        current.copy(content = TabularContent(emptyList(), current.tabularContent.columns, emptyMap()))
-                    }
-                    workbook.replaceSheet(zeroSheet)
-                }
-                store.saveWorkbook(zeroRow)
-                val zeroRowSheet = zeroRow.sheetsInOrder.first()
-                assertRejectedModelBinding(client, store, zeroRow, zeroRowSheet, """{"modelId":"$LIFECYCLE_MODEL"}""")
-            }
-        }
-    }
-
-    private suspend fun assertRejectedModelBinding(
-        client: HttpClient,
-        store: SqliteWorkbookStore,
-        expected: WorkbookState,
-        sheet: SheetDocument,
-        body: String,
-    ) {
-        val response = client.put("/api/sheets/${sheet.id.value}/model") { jsonBody(body) }
-        assertEquals(HttpStatusCode.BadRequest, response.status)
-        assertEquals(ErrorResponse("invalid-model-lifecycle"), response.decodeBody())
-        assertEquals(expected, store.loadWorkbookBundle())
-    }
-
-    @Test
-    fun `template-free declaration edits reject calculated formula changes while lifecycle reconciles SQLite sheets`() {
+    fun `formula declaration changes require coherent stored templates for every bound sheet`() {
         SqliteWorkbookStore.inMemory().use { store ->
             val before = lifecycleBoundWorkbook(lifecycleWorkbook())
             val original = before.dataModels.getValue(LIFECYCLE_MODEL)
@@ -274,9 +209,8 @@ class ModelLifecycleRoutesTest {
             testApplication {
                 application { module(DefaultWorkbookApplication(store)) }
 
-                val rejected = client.put("/api/data-models/$LIFECYCLE_MODEL") {
-                    jsonBody("""{"name":"Invoice","columns":[{"id":"$LIFECYCLE_INPUT","name":"Input","kind":"manual","type":"float"},{"id":"$LIFECYCLE_OUTPUT","name":"Output","kind":"calculated","type":"float","formula":"=@A[1]*3"}]}""")
-                }
+                val incomplete = before.copy(dataModels = before.dataModels + (changedModel.id to changedModel))
+                val rejected = client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(before, incomplete)) }
                 assertEquals(HttpStatusCode.BadRequest, rejected.status)
                 assertEquals(ErrorResponse("invalid-model-lifecycle"), rejected.decodeBody())
                 assertEquals(before, store.loadWorkbookBundle())

@@ -80,7 +80,7 @@ class AtomicAdmissionValidationTest {
     fun `model declaration changes without sheet revision still invalidate the complete read set`() = withSqliteStore { store ->
         val scenario = AtomicAdmissionScenario(store)
         val model = scenario.before.dataModels.getValue(LIFECYCLE_MODEL)
-        scenario.app.saveDataModel(model.copy(name = "Changed model"))
+        scenario.app.changeModelDeclaration(model.copy(name = "Changed model"))
         val current = store.loadWorkbookBundle()
         assertEquals(scenario.target.revision, current.documents.getValue(scenario.target.id).revision)
         val conflict = assertFailsWith<WorkbookApplicationException> { scenario.admit() }

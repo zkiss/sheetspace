@@ -22,7 +22,8 @@ function validSelection(order: readonly string[], ids: readonly string[]): boole
 export function applyAxisPermutation(workbook: Workbook, sheetId: string, axis: ReorderAxis, permutation: readonly string[]): ReorderResult {
   const order = axisOrder(workbook, sheetId, axis);
   if (!Array.isArray(order)) return order as ReorderResult;
-  if (permutation.length !== order.length || new Set(order).size !== order.length || new Set(permutation).size !== permutation.length || permutation.some((id) => !order.includes(id))) {
+  const available = new Set(order);
+  if (permutation.length !== order.length || available.size !== order.length || new Set(permutation).size !== permutation.length || permutation.some((id) => !available.has(id))) {
     return { status: 'rejected', workbook, reason: 'invalid-permutation' };
   }
   if (order.every((id, index) => id === permutation[index])) return { status: 'unchanged', workbook };

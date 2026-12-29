@@ -4,97 +4,74 @@ import io.ktor.client.request.put
 import io.ktor.http.HttpStatusCode
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class WorkbookModelColumnBindingRoutesTest {
     private val modelId = "30000000-0000-0000-0000-000000000001"
     private val revenueId = "31000000-0000-0000-0000-000000000001"
     private val costId = "31000000-0000-0000-0000-000000000002"
     private val unknownId = "31000000-0000-0000-0000-000000000003"
-
-    @Test
-    fun `explicit association requests round trip stable property and column identities`() = testWorkbookApplication { application ->
-        val sheet = client.createSheet()
-        application.saveDataModel(model())
-        val columnId = sheet.content.columns[1]
-
-        val response = client.put("/api/sheets/${sheet.id}/model") {
-            jsonBody("""{"modelId":"$modelId","modelColumnBindings":{"$revenueId":"$columnId"}}""")
-        }
-
-        assertEquals(HttpStatusCode.OK, response.status)
-        assertEquals(mapOf(revenueId to columnId), response.decodeBody<SheetDocumentResponse>().modelColumnBindings)
-        assertEquals(mapOf(revenueId to ColumnId(columnId)), application.loadSheet(sheet.id).modelColumnBindings)
-        val unbound = client.put("/api/sheets/${sheet.id}/model") { jsonBody("""{"modelId":null}""") }
-        assertEquals(emptyMap(), unbound.decodeBody<SheetDocumentResponse>().modelColumnBindings)
-    }
-
-    @Test
-    fun `invalid association requests leave all stored metadata unchanged`() = testWorkbookApplication { application ->
-        val sheet = client.createSheet()
-        application.saveDataModel(model())
-        val columnId = sheet.content.columns[0]
-        client.put("/api/sheets/${sheet.id}/model") { jsonBody("""{"modelId":"$modelId"}""") }
-        val before = application.loadWorkbookBundle()
-        val requests = listOf(
-            """{"modelId":"$modelId","modelColumnBindings":{"$unknownId":"$columnId"}}""",
-            """{"modelId":"$modelId","modelColumnBindings":{"$revenueId":"$unknownId"}}""",
-            """{"modelId":"$modelId","modelColumnBindings":{"$revenueId":"$columnId","$costId":"$columnId"}}""",
-            """{"modelId":null,"modelColumnBindings":{"$revenueId":"$columnId"}}""",
-        )
-
-        requests.forEach { request ->
-            val response = client.put("/api/sheets/${sheet.id}/model") { jsonBody(request) }
-
-            assertEquals(HttpStatusCode.BadRequest, response.status)
-            assertEquals(ErrorResponse("invalid-data-model"), response.decodeBody())
-            assertEquals(before, application.loadWorkbookBundle())
-        }
-    }
-
-    @Test
-    fun `attachment rejects named bound identities and collisions without changing stored workbook`() = testWorkbookApplication { application ->
-        val sheet = client.createSheet()
-        application.saveDataModel(model())
-        val beforeNaming = application.loadWorkbookBundle()
-        val document = beforeNaming.documents.getValue(SheetId(sheet.id))
-        val named = document.copy(columnNames = mapOf(sheet.content.columns[0] to "Revenue"))
-        application.saveModelLifecycle(beforeNaming, beforeNaming.replaceSheet(named))
-        val before = application.loadWorkbookBundle()
-
-        listOf(sheet.content.columns[0], sheet.content.columns[1]).forEach { column ->
-            val response = client.put("/api/sheets/${sheet.id}/model") {
-                jsonBody("""{"modelId":"$modelId","modelColumnBindings":{"$revenueId":"$column"}}""")
-            }
-            assertEquals(HttpStatusCode.BadRequest, response.status)
-            assertEquals(before, application.loadWorkbookBundle())
-        }
-        val accepted = client.put("/api/sheets/${sheet.id}/model") {
-            jsonBody("""{"modelId":"$modelId","modelColumnBindings":{"$costId":"${sheet.content.columns[1]}"}}""")
-        }
-        assertEquals(HttpStatusCode.OK, accepted.status)
-    }
-
-    @Test
-    fun `model declaration collision on a bound sheet is rejected atomically`() = testWorkbookApplication { application ->
-        val sheet = client.createSheet()
-        application.saveDataModel(model())
-        client.put("/api/sheets/${sheet.id}/model") {
-            jsonBody("""{"modelId":"$modelId","modelColumnBindings":{"$revenueId":"${sheet.content.columns[0]}"}}""")
-        }
-        val beforeNaming = application.loadWorkbookBundle()
-        val document = beforeNaming.documents.getValue(SheetId(sheet.id))
-        application.saveModelLifecycle(beforeNaming, beforeNaming.replaceSheet(document.copy(columnNames = mapOf(sheet.content.columns[1] to "Local"))))
-        val before = application.loadWorkbookBundle()
-
-        val response = client.put("/api/data-models/$modelId") {
-            jsonBody("""{"name":"Budget","columns":[{"id":"$revenueId","name":"Local","kind":"manual","type":"float"},{"id":"$costId","name":"Cost","kind":"manual","type":"float"}]}""")
-        }
-        assertEquals(HttpStatusCode.BadRequest, response.status)
-        assertEquals(before, application.loadWorkbookBundle())
-    }
-
-    private fun model() = DataModel(modelId, "Budget", listOf(
+    private val model = DataModel(modelId, "Budget", listOf(
         ManualModelColumn(revenueId, "Revenue", ModelColumnType.FLOAT),
         ManualModelColumn(costId, "Cost", ModelColumnType.FLOAT),
     ))
+
+    @Test
+    fun `lifecycle requests round trip stable associations and remove bindings on unbind`() = testWorkbookApplication { application ->
+        val sheet = client.createSheet()
+        val before = application.loadWorkbookBundle()
+        val columnId = ColumnId(sheet.content.columns[1])
+        val document = application.loadSheet(sheet.id)
+        val bound = before.copy(dataModels = mapOf(modelId to model)).replaceSheet(document.copy(modelId = modelId, modelColumnBindings = mapOf(revenueId to columnId)))
+        val response = client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(before, bound)) }
+        assertEquals(HttpStatusCode.OK, response.status)
+        val saved = response.decodeBody<ModelLifecycleResponse>().workbook.toLifecycleWorkbook()
+        assertEquals(mapOf(revenueId to columnId), saved.documents.getValue(document.id).modelColumnBindings)
+        val unbound = saved.replaceSheet(saved.documents.getValue(document.id).copy(modelId = null, modelColumnBindings = emptyMap()))
+        assertEquals(HttpStatusCode.OK, client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(saved, unbound)) }.status)
+        assertEquals(emptyMap(), application.loadSheet(sheet.id).modelColumnBindings)
+        assertTrue(client.put("/api/sheets/${sheet.id}/model") { jsonBody("""{"modelId":"$modelId"}""") }.status.value in 400..499)
+    }
+
+    @Test
+    fun `invalid lifecycle association requests leave workbook unchanged`() = testWorkbookApplication { application ->
+        val sheet = client.createSheet()
+        val before = application.changeModelDeclaration(model)
+        val document = application.loadSheet(sheet.id)
+        val column = document.tabularContent.columns.first()
+        val invalid = listOf(
+            document.copy(modelId = modelId, modelColumnBindings = mapOf(unknownId to column)),
+            document.copy(modelId = modelId, modelColumnBindings = mapOf(revenueId to ColumnId(unknownId))),
+            document.copy(modelId = modelId, modelColumnBindings = mapOf(revenueId to column, costId to column)),
+            document.copy(modelId = null, modelColumnBindings = mapOf(revenueId to column)),
+            document.copy(modelId = unknownId),
+        )
+        for (candidate in invalid) {
+            val response = client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(before, before.replaceSheet(candidate))) }
+            assertEquals(HttpStatusCode.BadRequest, response.status)
+            assertEquals(before, application.loadWorkbookBundle())
+        }
+    }
+
+    @Test
+    fun `binding and declaration changes reject ordinary column name collisions atomically`() = testWorkbookApplication { application ->
+        val sheet = client.createSheet()
+        val initial = application.changeModelDeclaration(model)
+        val document = application.loadSheet(sheet.id)
+        val first = document.tabularContent.columns[0]
+        val second = document.tabularContent.columns[1]
+        val before = application.saveModelLifecycle(initial, initial.replaceSheet(document.copy(columnNames = mapOf(first.value to "Revenue"))))
+        val named = before.documents.getValue(document.id)
+        for (column in listOf(first, second)) {
+            val invalid = named.copy(modelId = modelId, modelColumnBindings = mapOf(revenueId to column))
+            assertEquals(HttpStatusCode.BadRequest, client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(before, before.replaceSheet(invalid))) }.status)
+            assertEquals(before, application.loadWorkbookBundle())
+        }
+        val accepted = named.copy(modelId = modelId, modelColumnBindings = mapOf(costId to second))
+        val saved = application.saveModelLifecycle(before, before.replaceSheet(accepted))
+        val changed = model.copy(columns = model.columns.map { if (it.id == costId) ManualModelColumn(costId, "Revenue", it.type) else ManualModelColumn(it.id, "Other", it.type) })
+        val invalid = saved.copy(dataModels = mapOf(modelId to changed))
+        assertEquals(HttpStatusCode.BadRequest, client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(saved, invalid)) }.status)
+        assertEquals(saved, application.loadWorkbookBundle())
+    }
 }

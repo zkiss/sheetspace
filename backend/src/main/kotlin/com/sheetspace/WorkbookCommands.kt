@@ -35,6 +35,3 @@ data class CellPatchCommand(
     val expectedRevisions: List<ExpectedSheetRevision>,
     val cells: List<SheetCellWrite>,
 )
-
-data class UpdateSheetModelCommand(val modelId: String?, val modelColumnBindings: Map<String, ColumnId>? = null)
-

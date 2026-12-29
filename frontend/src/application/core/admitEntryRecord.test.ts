@@ -91,7 +91,7 @@ describe('atomic admission', () => {
       coordinator.recordRevision('second', 3);
       return { rowId: 'new', alreadyCommitted: false, workbook: saved };
     });
-    await expect(admitEntryRecord(options)).rejects.toThrow('older');
+    await expect(admitEntryRecord(options)).rejects.toThrow('Could not load the latest workbook.');
     expect(options.currentWorkbook()).toEqual(before);
     expect(coordinator.revision('second')).toBe(3);
   });
@@ -102,7 +102,7 @@ describe('atomic admission', () => {
     await expect(admitEntryRecord(options)).rejects.toThrow('no longer available');
     before.manifest.revision = 2;
     options.reconcile(before);
-    await expect(admitEntryRecord(options)).rejects.toThrow('older');
+    await expect(admitEntryRecord(options)).rejects.toThrow('Could not load the latest workbook.');
     expect(options.admit).not.toHaveBeenCalled();
   });
 

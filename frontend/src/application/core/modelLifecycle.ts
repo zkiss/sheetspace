@@ -6,108 +6,81 @@ import { cellIdentityFromKey, cellIdentityKey } from '@workbook/core/cellIdentit
 import type { DataModel, SheetDocument, Workbook } from '@workbook/core/model';
 import type { ModelFormulaBindings } from '@workbook/core/modelFormula';
 import { bindModelFormula, bindModelFormulas, instantiateModelFormulas, refreshDerivedInstances } from '@workbook/formula/modelTemplate';
-import { hasModelNameCollision, validateDataModel } from '@workbook/mutations/dataModel';
-import { projectRenamedModelFormulas, type ModelFormulaEditPlan } from '@workbook/formula/renamedModelFormulas';
+import { hasModelNameCollision, validateDataModel, type ModelMutationResult } from '@workbook/mutations/dataModel';
+import { projectRenamedModelFormulas } from '@workbook/formula/renamedModelFormulas';
 import { calculationProjection } from '@workbook/read/calculationProjection';
 
 /** Must allocate globally fresh identities, including identities removed by earlier edits. */
 export type CreateModelColumnId = () => string;
 
-/** Shared structure and lifecycle orchestration; transport-specific behavior is injected. */
-export interface LifecycleAdapter<S, B> {
-  workbook(state: S): Workbook;
-  source(state: S): S;
-  bindings(state: S, sheetId: string): Readonly<Record<string, B>>;
-  prepare(workbook: Workbook, sheetId: string, formula: string): B;
-  prepareAll(workbook: Workbook, sheetId: string): Readonly<Record<string, B>>;
-  calculate(workbook: Workbook): FormulaEvaluationSnapshot;
-  rename(state: S, workbook: Workbook, plans: ModelFormulaEditPlan): S;
-  finish(state: S, workbook: Workbook, changes: Readonly<Record<string, Readonly<Record<string, B>> | undefined>>): S;
+export function bindSheetToModel(workbook: Workbook, sheetId: string, modelId: string, createColumnId: CreateModelColumnId): ModelMutationResult {
+  const sheet = workbook.documents[sheetId];
+  if (!sheet) return { ok: false, reason: 'unknown-sheet' };
+  const model = workbook.dataModels?.[modelId];
+  if (!model) return { ok: false, reason: 'unknown-model' };
+  const invalid = validateDataModel(model);
+  if (invalid && !invalid.ok) return invalid;
+  if (sheet.modelId === modelId) return { ok: true, value: workbook };
+  const excludedColumns = new Set(sheet.content.columns.slice(model.columns.length));
+  if (Object.entries(sheet.content.cells).some(([key, value]) => value !== '' && excludedColumns.has(cellIdentityFromKey(key)!.columnId))) {
+    return { ok: false, reason: 'data-outside-model' };
+  }
+  if (hasModelNameCollision(sheet, model, Object.fromEntries(model.columns.map((property, index) => [property.id, sheet.content.columns[index]])))) return { ok: false, reason: 'invalid-model' };
+  const materialized = sheet.modelId ? freezeCalculatedColumns(workbook, sheet, calculate(workbook)) : sheet;
+  const columns = model.columns.map((_, index) => materialized.content.columns[index] ?? createColumnId());
+  const structured = withSheet(workbook, reshapeSheet(materialized, model, columns, !sheet.modelId));
+  return { ok: true, value: finishLifecycle(workbook, structured, { [sheetId]: bindModelFormulas(structured, sheetId) }) };
 }
 
-type LifecycleResult<S> = { ok: true; value: S } | { ok: false; reason: 'unknown-sheet' | 'unknown-model' | 'duplicate-model' | 'invalid-model' | 'data-outside-model' };
+export function unbindSheetFromModel(workbook: Workbook, sheetId: string): ModelMutationResult {
+  const sheet = workbook.documents[sheetId];
+  if (!sheet) return { ok: false, reason: 'unknown-sheet' };
+  if (!sheet.modelId) return { ok: true, value: workbook };
+  const unbound = { ...freezeCalculatedColumns(workbook, sheet, calculate(workbook)) };
+  delete unbound.modelId;
+  delete unbound.modelColumnBindings;
+  delete unbound.modelFormulaBindings;
+  return { ok: true, value: finishLifecycle(workbook, withSheet(workbook, unbound), { [sheetId]: undefined }) };
+}
 
-export function lifecycleOperations<S, B>(adapter: LifecycleAdapter<S, B>) {
-  return {
-    bind(state: S, sheetId: string, modelId: string, createColumnId: CreateModelColumnId): LifecycleResult<S> {
-      const workbook = adapter.workbook(state);
-      const sheet = workbook.documents[sheetId];
-      if (!sheet) return { ok: false, reason: 'unknown-sheet' };
-      const model = workbook.dataModels?.[modelId];
-      if (!model) return { ok: false, reason: 'unknown-model' };
-      const invalid = validateDataModel(model);
-      if (invalid && !invalid.ok) return invalid;
-      if (sheet.modelId === modelId) return { ok: true, value: state };
-      const excludedColumns = new Set(sheet.content.columns.slice(model.columns.length));
-      if (Object.entries(sheet.content.cells).some(([key, value]) => value !== '' && excludedColumns.has(cellIdentityFromKey(key)!.columnId))) {
-        return { ok: false, reason: 'data-outside-model' };
-      }
-      if (hasModelNameCollision(sheet, model, Object.fromEntries(model.columns.map((property, index) => [property.id, sheet.content.columns[index]])))) return { ok: false, reason: 'invalid-model' };
-      const sourceState = adapter.source(state);
-      const source = adapter.workbook(sourceState);
-      const materialized = sheet.modelId ? freezeCalculatedColumns(source, source.documents[sheetId]!, adapter.calculate(source)) : source.documents[sheetId]!;
-      const columns = model.columns.map((_, index) => materialized.content.columns[index] ?? createColumnId());
-      const structured = withSheet(source, reshapeSheet(materialized, model, columns, !sheet.modelId));
-      return { ok: true, value: adapter.finish(sourceState, structured, { [sheetId]: adapter.prepareAll(structured, sheetId) }) };
-    },
-    unbind(state: S, sheetId: string): LifecycleResult<S> {
-      const sheet = adapter.workbook(state).documents[sheetId];
-      if (!sheet) return { ok: false, reason: 'unknown-sheet' };
-      if (!sheet.modelId) return { ok: true, value: state };
-      const sourceState = adapter.source(state);
-      const source = adapter.workbook(sourceState);
-      const unbound = { ...freezeCalculatedColumns(source, source.documents[sheetId]!, adapter.calculate(source)) };
-      delete unbound.modelId;
-      delete unbound.modelColumnBindings;
-      delete unbound.modelFormulaBindings;
-      return { ok: true, value: adapter.finish(sourceState, withSheet(source, unbound), { [sheetId]: undefined }) };
-    },
-    replace(state: S, model: DataModel, createColumnId: CreateModelColumnId): LifecycleResult<S> {
-      const workbook = adapter.workbook(state);
-      const previous = workbook.dataModels?.[model.id];
-      if (!previous) return { ok: false, reason: 'unknown-model' };
-      const invalid = validateDataModel(model);
-      if (invalid && !invalid.ok) return invalid;
-      const affectedSheets = Object.values(workbook.documents).filter((sheet) => sheet.modelId === model.id);
-      if (affectedSheets.some((sheet) => hasModelNameCollision(sheet, model, sheet.modelColumnBindings ?? {}))) return { ok: false, reason: 'invalid-model' };
-      if (JSON.stringify(previous) === JSON.stringify(model)) return { ok: true, value: state };
-      if (namesOnly(previous, model)) {
-        let plans: ModelFormulaEditPlan = {};
-        const projected = projectRenamedModelFormulas(workbook, { ...workbook, dataModels: { ...workbook.dataModels, [model.id]: model } }, (value) => { plans = value; }, (id) => adapter.bindings(state, id) as ModelFormulaBindings);
-        return { ok: true, value: adapter.rename(state, projected, plans) };
-      }
-      if (affectedSheets.some((sheet) => model.columns.some((property) => {
-        const bound = sheet.modelColumnBindings?.[property.id];
-        return (!bound || !sheet.content.columns.includes(bound)) && Object.entries(sheet.columnNames ?? {}).some(
-          ([columnId, name]) => sheet.content.columns.includes(columnId) && name === property.name,
-        );
-      }))) return { ok: false, reason: 'invalid-model' };
-      const sourceState = adapter.source(state);
-      const source = adapter.workbook(sourceState);
-      const affected = Object.values(source.documents).filter((sheet) => sheet.modelId === model.id);
-      const snapshot = adapter.calculate(source);
-      const oldBindings = new Map(affected.map((sheet) => [sheet.id, adapter.bindings(sourceState, sheet.id)]));
-      let next: Workbook = { ...source, dataModels: { ...source.dataModels, [model.id]: model } };
-      for (const sheet of affected) {
-        const frozen = freezeCalculatedColumns(source, sheet, snapshot, new Set(model.columns.filter((property) => property.kind === 'manual').map((property) => property.id)));
-        const columns = model.columns.map((property) => {
-          const retained = sheet.modelColumnBindings?.[property.id];
-          return retained && sheet.content.columns.includes(retained) ? retained : createColumnId();
-        });
-        next = withSheet(next, reshapeSheet(frozen, model, columns));
-      }
-      const changes: Record<string, Readonly<Record<string, B>>> = {};
-      for (const sheet of affected) {
-        changes[sheet.id] = Object.fromEntries(model.columns.flatMap((property) => {
-          if (property.kind !== 'calculated') return [];
-          const old = oldBindings.get(sheet.id)![property.id];
-          const oldProperty = previous.columns.find((candidate) => candidate.id === property.id);
-          return [[property.id, old && oldProperty?.kind === 'calculated' && oldProperty.formula === property.formula ? old : adapter.prepare(next, sheet.id, property.formula)]];
-        }));
-      }
-      return { ok: true, value: adapter.finish(sourceState, next, changes) };
-    },
-  };
+export function replaceModelDeclaration(workbook: Workbook, model: DataModel, createColumnId: CreateModelColumnId): ModelMutationResult {
+  const previous = workbook.dataModels?.[model.id];
+  if (!previous) return { ok: false, reason: 'unknown-model' };
+  const invalid = validateDataModel(model);
+  if (invalid && !invalid.ok) return invalid;
+  const affectedSheets = Object.values(workbook.documents).filter((sheet) => sheet.modelId === model.id);
+  if (affectedSheets.some((sheet) => hasModelNameCollision(sheet, model, sheet.modelColumnBindings ?? {}))) return { ok: false, reason: 'invalid-model' };
+  if (JSON.stringify(previous) === JSON.stringify(model)) return { ok: true, value: workbook };
+  if (namesOnly(previous, model)) {
+    return { ok: true, value: projectRenamedModelFormulas(workbook, { ...workbook, dataModels: { ...workbook.dataModels, [model.id]: model } }, (id) => storedBindings(workbook, id)) };
+  }
+  if (affectedSheets.some((sheet) => model.columns.some((property) => {
+    const bound = sheet.modelColumnBindings?.[property.id];
+    return (!bound || !sheet.content.columns.includes(bound)) && Object.entries(sheet.columnNames ?? {}).some(
+      ([columnId, name]) => sheet.content.columns.includes(columnId) && name === property.name,
+    );
+  }))) return { ok: false, reason: 'invalid-model' };
+  const snapshot = calculate(workbook);
+  const oldBindings = new Map(affectedSheets.map((sheet) => [sheet.id, storedBindings(workbook, sheet.id)]));
+  let next: Workbook = { ...workbook, dataModels: { ...workbook.dataModels, [model.id]: model } };
+  for (const sheet of affectedSheets) {
+    const frozen = freezeCalculatedColumns(workbook, sheet, snapshot, new Set(model.columns.filter((property) => property.kind === 'manual').map((property) => property.id)));
+    const columns = model.columns.map((property) => {
+      const retained = sheet.modelColumnBindings?.[property.id];
+      return retained && sheet.content.columns.includes(retained) ? retained : createColumnId();
+    });
+    next = withSheet(next, reshapeSheet(frozen, model, columns));
+  }
+  const changes: Record<string, ModelFormulaBindings> = {};
+  for (const sheet of affectedSheets) {
+    changes[sheet.id] = Object.fromEntries(model.columns.flatMap((property) => {
+      if (property.kind !== 'calculated') return [];
+      const old = oldBindings.get(sheet.id)![property.id];
+      const oldProperty = previous.columns.find((candidate) => candidate.id === property.id);
+      return [[property.id, old && oldProperty?.kind === 'calculated' && oldProperty.formula === property.formula ? old : bindModelFormula(property.formula, next, sheet.id)]];
+    }));
+  }
+  return { ok: true, value: finishLifecycle(workbook, next, changes) };
 }
 
 function namesOnly(previous: DataModel, next: DataModel): boolean {
@@ -117,26 +90,17 @@ function namesOnly(previous: DataModel, next: DataModel): boolean {
   });
 }
 
-const storedLifecycle = lifecycleOperations<Workbook, ModelFormulaBindings[string]>({
-  workbook: (workbook) => workbook,
-  source: (workbook) => workbook,
-  bindings: (workbook, sheetId) => workbook.documents[sheetId]!.modelFormulaBindings ?? bindModelFormulas(workbook, sheetId),
-  prepare: (workbook, sheetId, formula) => bindModelFormula(formula, workbook, sheetId),
-  prepareAll: bindModelFormulas,
-  calculate,
-  rename: (_state, workbook) => workbook,
-  finish: (source, structured, changes) => {
-    let next = structured;
-    for (const [sheetId, bindings] of Object.entries(changes)) {
-      if (bindings) next = refreshModelSheet(next, sheetId, bindings, source.documents[sheetId]);
-    }
-    return refreshDerivedInstances(next);
-  },
-});
+function storedBindings(workbook: Workbook, sheetId: string): ModelFormulaBindings {
+  return workbook.documents[sheetId]!.modelFormulaBindings ?? bindModelFormulas(workbook, sheetId);
+}
 
-export const bindSheetToModel = storedLifecycle.bind;
-export const unbindSheetFromModel = storedLifecycle.unbind;
-export const replaceModelDeclaration = storedLifecycle.replace;
+function finishLifecycle(source: Workbook, structured: Workbook, changes: Readonly<Record<string, ModelFormulaBindings | undefined>>): Workbook {
+  let next = structured;
+  for (const [sheetId, bindings] of Object.entries(changes)) {
+    if (bindings) next = refreshModelSheet(next, sheetId, bindings, source.documents[sheetId]);
+  }
+  return refreshDerivedInstances(next);
+}
 
 function refreshModelSheet(workbook: Workbook, sheetId: string, bindings: ModelFormulaBindings, previous = workbook.documents[sheetId]): Workbook {
   return withSheet(workbook, { ...instantiateModelFormulas(workbook, sheetId, bindings, previous), modelFormulaBindings: bindings });

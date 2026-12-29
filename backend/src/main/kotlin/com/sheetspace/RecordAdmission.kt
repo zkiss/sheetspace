@@ -98,6 +98,7 @@ internal fun applyRecordOrders(workbook: WorkbookState, orders: List<RecordRowOr
     val id = SheetId(order.sheetId)
     val sheet = updated.findSheet(id) ?: throw WorkbookApplicationException(WorkbookApplicationError.SHEET_NOT_FOUND, id.value)
     val rows = order.order.map(::RowId)
+    if (rows == sheet.tabularContent.rows) return@fold updated
     if (rows.size != sheet.tabularContent.rows.size || rows.toSet() != sheet.tabularContent.rows.toSet()) throw invalidRecord()
     updated.replaceSheet(sheet.copy(content = TabularContent(rows, sheet.tabularContent.columns, sheet.tabularContent.cellContents)))
 }

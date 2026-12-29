@@ -1,5 +1,4 @@
 import { expect, it } from 'vitest';
-import { replaceDataModel, setSheetModelId } from '@workbook/mutations/dataModel';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { commitCellRawContent } from '@workbook/mutations/operations';
 import { applyAxisPermutation } from '@workbook/mutations/reorderAxis';
@@ -112,21 +111,20 @@ it.each(['start', 'end'] as const)('does not rebind the %s of a stored positiona
     { id: 'revenue', name: 'Revenue', kind: 'manual' as const, type: 'float' as const },
     { id: 'cost', name: 'Cost', kind: 'manual' as const, type: 'float' as const },
   ] };
-  const withModel = { ...workbookWithSheets([source, output]), dataModels: { m: model } };
-  const bound = setSheetModelId(withModel, source.id, model.id);
-  if (!bound.ok) throw new Error(bound.reason);
-  const original = writeFormula(bound.value, 'A1', '=SUM(@Source!Revenue[#1]:Cost[#2])');
+  const sourceWithModel = { ...source, modelId: model.id, modelColumnBindings: { revenue: source.content.columns[0], cost: source.content.columns[1] } };
+  const withModel = { ...workbookWithSheets([sourceWithModel, output]), dataModels: { m: model } };
+  const original = writeFormula(withModel, 'A1', '=SUM(@Source!Revenue[#1]:Cost[#2])');
   const calculation = new FormulaCalculation();
   const evaluate = (book: Workbook) => calculation.updateStored(calculationProjection(book), book, { kind: 'structure' }).o.A1;
   expect(evaluate(original)).toMatchObject({ value: 10 });
 
-  const replacement = replaceDataModel(original, { ...model, columns: model.columns.map((property, index) =>
-    index === (endpoint === 'start' ? 0 : 1) ? { ...property, id: 'replacement' } : property) });
-  if (!replacement.ok) throw new Error(replacement.reason);
-  const rebound = setSheetModelId(replacement.value, source.id, model.id);
-  if (!rebound.ok) throw new Error(rebound.reason);
-  expect(rebound.value.documents.s.content.columns).toEqual(source.content.columns);
-  expect(rebound.value.documents.s.content.cells).toEqual(source.content.cells);
-  expect(evaluate(rebound.value)).toMatchObject({ display: '#REF!' });
+  const replacedModel = { ...model, columns: model.columns.map((property, index) =>
+    index === (endpoint === 'start' ? 0 : 1) ? { ...property, id: 'replacement' } : property) };
+  const rebound = { ...original, dataModels: { m: replacedModel }, documents: { ...original.documents, s: { ...sourceWithModel,
+    modelColumnBindings: Object.fromEntries(replacedModel.columns.map((property, index) => [property.id, source.content.columns[index]])),
+  } } };
+  expect(rebound.documents.s.content.columns).toEqual(source.content.columns);
+  expect(rebound.documents.s.content.cells).toEqual(source.content.cells);
+  expect(evaluate(rebound)).toMatchObject({ display: '#REF!' });
   expect(evaluate(original)).toMatchObject({ value: 10 });
 });

@@ -2,74 +2,40 @@ package com.sheetspace
 
 /** Persisted instances, not current positions, authorize surviving calculated cells. */
 internal fun calculatedTransitionIsValid(current: WorkbookState, updated: WorkbookState): Boolean =
-    calculatedTransitionIsValid(current, updated, StoredCalculatedTemplates)
-
-internal interface CalculatedTemplates<T> {
-    fun templates(sheet: SheetDocument): Map<String, T>?
-    fun valid(template: T, declaration: String): Boolean
-    fun derive(template: T, workbook: WorkbookState, rowIndex: Int, declaration: String, sheetId: String): String
-    fun content(template: T): String
-}
-
-internal object StoredCalculatedTemplates : CalculatedTemplates<BoundModelFormula> {
-    override fun content(template: BoundModelFormula) = template.content
-    override fun templates(sheet: SheetDocument) = sheet.modelFormulaBindings
-    override fun valid(template: BoundModelFormula, declaration: String) = preparedModelTemplateIsValid(template, declaration)
-    override fun derive(template: BoundModelFormula, workbook: WorkbookState, rowIndex: Int, declaration: String, sheetId: String) = derivedFormulaRaw(template, workbook, rowIndex, declaration, sheetId)
-}
-
-internal fun rejectCalculatedOverrides(current: WorkbookState, updated: WorkbookState) =
-    rejectCalculatedOverrides(current, updated, StoredCalculatedTemplates)
-
-internal fun <T> calculatedTransitionIsValid(current: WorkbookState, updated: WorkbookState, rules: CalculatedTemplates<T>): Boolean =
-    calculatedTemplatesAreValid(updated, rules) && calculatedOwnershipIsPreserved(current, updated) && updated.documents.values.all { sheet ->
+    calculatedTemplatesAreValid(updated) && calculatedOwnershipIsPreserved(current, updated) && updated.documents.values.all { sheet ->
         val model = sheet.modelId?.let(updated.dataModels::get) ?: return@all true
-        model.columns.filterIsInstance<CalculatedModelColumn>().all propertyCheck@ { property ->
+        val calculated = model.columns.filterIsInstance<CalculatedModelColumn>()
+        if (calculated.isEmpty()) return@all true
+        val previousRows = current.documents[sheet.id]?.tabularContent?.rows?.toSet().orEmpty()
+        calculated.all propertyCheck@ { property ->
             val column = sheet.modelColumnBindings[property.id] ?: return@propertyCheck true
-            val template = rules.templates(sheet).orEmpty().getValue(property.id)
-            val previous = continuingCalculatedSheet(current, updated, sheet, property, column, template, rules)
+            val template = sheet.modelFormulaBindings.orEmpty().getValue(property.id)
+            val previous = continuingCalculatedSheet(current, updated, sheet, property, column, template)
             val oldProperty = current.dataModels[sheet.modelId]?.columns?.find { it.id == property.id } as? CalculatedModelColumn
-            if (previous != null && oldProperty?.formula == property.formula && rules.templates(previous).orEmpty()[property.id] != template) return@propertyCheck false
+            if (previous != null && oldProperty?.formula == property.formula && previous.modelFormulaBindings.orEmpty()[property.id] != template) return@propertyCheck false
             sheet.tabularContent.rows.withIndex().all { (rowIndex, row) ->
                 val coordinate = CellCoordinate(row, column)
-                val expected = if (previous != null && row in previous.tabularContent.rows) {
+                val expected = if (previous != null && row in previousRows) {
                     previous.tabularContent.cellContents[coordinate]
                 } else {
-                    rules.derive(template, updated, rowIndex, property.formula, sheet.id.value)
+                    derivedFormulaRaw(template, updated, rowIndex, property.formula, sheet.id.value)
                 }
                 expected != null && sheet.tabularContent.cellContents[coordinate] == expected
             }
         }
     }
 
-internal fun <T> calculatedTemplatesAreValid(workbook: WorkbookState, rules: CalculatedTemplates<T>): Boolean =
+internal fun calculatedTemplatesAreValid(workbook: WorkbookState): Boolean =
     workbook.documents.values.all { sheet ->
         val model = sheet.modelId?.let(workbook.dataModels::get) ?: return@all true
         val calculated = model.columns.filterIsInstance<CalculatedModelColumn>().filter { it.id in sheet.modelColumnBindings }
-        val templates = rules.templates(sheet) ?: return@all calculated.isEmpty()
+        val templates = sheet.modelFormulaBindings ?: return@all calculated.isEmpty()
         templates.keys == calculated.map(ModelColumn::id).toSet() &&
-            calculated.all { rules.valid(templates.getValue(it.id), it.formula) }
+            calculated.all { boundModelTemplateIsValid(templates.getValue(it.id), it.formula) }
     }
 
-internal fun preparedCalculatedTemplates(templates: (SheetDocument) -> Map<String, PreparedModelFormula>?) =
-    object : CalculatedTemplates<PreparedModelFormula> {
-        override fun content(template: PreparedModelFormula) = template.content
-        override fun templates(sheet: SheetDocument) = templates(sheet)
-        override fun valid(template: PreparedModelFormula, declaration: String) = preparedModelTemplateIsValid(template, declaration)
-        override fun derive(template: PreparedModelFormula, workbook: WorkbookState, rowIndex: Int, declaration: String, sheetId: String) =
-            derivedPreparedFormulaRaw(template, workbook, rowIndex, declaration, sheetId)
-    }
-
-internal fun <T> retainDeclaredCalculatedTemplates(
-    model: DataModel,
-    templates: Map<String, T>?,
-    matches: (T, String) -> Boolean,
-): Map<String, T>? = templates?.filter { (propertyId, template) ->
-    model.columns.any { it.id == propertyId && it is CalculatedModelColumn && matches(template, it.formula) }
-}
-
-internal fun <T> rejectCalculatedOverrides(current: WorkbookState, updated: WorkbookState, rules: CalculatedTemplates<T>) {
-    if (!calculatedTransitionIsValid(current, updated, rules)) {
+internal fun rejectCalculatedOverrides(current: WorkbookState, updated: WorkbookState) {
+    if (!calculatedTransitionIsValid(current, updated)) {
         throw WorkbookApplicationException(WorkbookApplicationError.CALCULATED_CELL_WRITE)
     }
 }
@@ -87,14 +53,13 @@ private fun calculatedOwnershipIsPreserved(current: WorkbookState, updated: Work
         }
     }
 
-private fun <T> continuingCalculatedSheet(
+private fun continuingCalculatedSheet(
     current: WorkbookState,
     updated: WorkbookState,
     sheet: SheetDocument,
     property: CalculatedModelColumn,
     column: ColumnId,
-    template: T,
-    rules: CalculatedTemplates<T>,
+    template: BoundModelFormula,
 ): SheetDocument? {
     val previous = current.documents[sheet.id] ?: return null
     if (previous.modelId != sheet.modelId || previous.modelColumnBindings[property.id] != column) return null
@@ -102,12 +67,12 @@ private fun <T> continuingCalculatedSheet(
     val declaration = model.columns.find { it.id == property.id }
     if (declaration !is CalculatedModelColumn) return null
     if (declaration.formula == property.formula) return previous
-    val oldTemplate = rules.templates(previous).orEmpty()[property.id] ?: return null
-    if (!rules.valid(oldTemplate, declaration.formula)) return null
-    val content = rules.content(oldTemplate)
+    val oldTemplate = previous.modelFormulaBindings.orEmpty()[property.id] ?: return null
+    if (!boundModelTemplateIsValid(oldTemplate, declaration.formula)) return null
+    val content = oldTemplate.content
     val edits = renameOnlyEdits(current, updated, sheet, model, declaration.formula, content) ?: return null
     val projected = applyFormulaNameEdits(declaration.formula, edits) == property.formula &&
-        projectOpaqueModelTemplate(content, declaration.formula, edits) == rules.content(template)
+        projectOpaqueModelTemplate(content, declaration.formula, edits) == template.content
     return if (projected) previous else null
 }
 

@@ -18,8 +18,6 @@ enum class WorkbookApplicationError {
     INVALID_CELL_PATCH,
     CALCULATED_CELL_WRITE,
     INVALID_SHEET_PRESENTATION,
-    INVALID_DATA_MODEL,
-    UNKNOWN_DATA_MODEL,
     INVALID_MODEL_LIFECYCLE,
     MODEL_LIFECYCLE_CONFLICT,
     BOUND_SHEET_STRUCTURE,
@@ -73,9 +71,6 @@ interface WorkbookApplication {
     fun replayRecord(sheetId: String, rowId: String, request: RecordReplayRequest): RecordReplayResult
     fun admitRecord(sheetId: String, expectedRevision: Long, rowId: String, values: Map<String, String>, before: WorkbookBundleResponse, rowOrders: List<RecordRowOrder> = emptyList()): RecordAdmissionResult
 
-    fun saveDataModel(model: DataModel): DataModel
-
-    fun updateSheetModel(sheetId: String, command: UpdateSheetModelCommand): SheetDocument
 }
 
 class DefaultWorkbookApplication(
@@ -130,11 +125,7 @@ class DefaultWorkbookApplication(
     override fun saveModelLifecycle(request: ModelLifecycleRequest): ModelLifecycleResponse {
         val prepared = prepareLifecycleAdmission(request.operationId, request.before, request.after)
         val result = store.admitLifecycle(prepared) { current ->
-            val reconciled = reconcileModelLifecycle(current, prepared.before, prepared.after)
-            if (!calculatedTransitionIsValid(current, reconciled)) {
-                throw WorkbookApplicationException(WorkbookApplicationError.CALCULATED_CELL_WRITE)
-            }
-            reconciled
+            reconcileModelLifecycle(current, prepared.before, prepared.after)
         }
         return ModelLifecycleResponse(prepared.operationId, result.transitionId, result.alreadyCommitted, WorkbookReadTransportAdapter.bundle(result.workbook))
     }
@@ -342,67 +333,6 @@ class DefaultWorkbookApplication(
         return RecordAdmissionResult(row, updated.alreadyCommitted, updated.workbook)
     }
 
-    override fun saveDataModel(model: DataModel): DataModel {
-        if (!isValidDataModel(model)) throw WorkbookApplicationException(WorkbookApplicationError.INVALID_DATA_MODEL)
-        return store.updateWorkbook { workbook ->
-            val previous = workbook.dataModels[model.id]
-            if (
-                previous != null &&
-                workbook.documents.values.any { it.modelId == model.id } &&
-                previous.calculatedFormulasByProperty() != model.calculatedFormulasByProperty()
-            ) {
-                throw WorkbookApplicationException(WorkbookApplicationError.INVALID_MODEL_LIFECYCLE)
-            }
-            val propertyIds = model.columns.map(ModelColumn::id).toSet()
-            val updated = workbook.copy(
-                dataModels = workbook.dataModels + (model.id to model),
-                documents = workbook.documents.mapValues { (_, sheet) ->
-                    if (sheet.modelId != model.id) sheet else sheet.copy(
-                        modelColumnBindings = sheet.modelColumnBindings.filterKeys(propertyIds::contains),
-                        modelFormulaBindings = retainDeclaredCalculatedTemplates(model, sheet.modelFormulaBindings) { template, declaration ->
-                            preparedModelTemplateIsValid(template, declaration)
-                        },
-                    )
-                },
-            )
-            if (updated.documents.values.any { !validColumnNames(it, updated.dataModels) }) {
-                throw WorkbookApplicationException(WorkbookApplicationError.INVALID_DATA_MODEL)
-            }
-            updated
-        }.dataModels.getValue(model.id)
-    }
-
-    override fun updateSheetModel(sheetId: String, command: UpdateSheetModelCommand): SheetDocument {
-        val id = SheetId(sheetId)
-        return store.updateWorkbook { workbook ->
-            val sheet = workbook.findSheet(id)
-                ?: throw WorkbookApplicationException(WorkbookApplicationError.SHEET_NOT_FOUND)
-            if (command.modelId != null && command.modelId !in workbook.dataModels) {
-                throw WorkbookApplicationException(WorkbookApplicationError.UNKNOWN_DATA_MODEL)
-            }
-            val bindings = command.modelColumnBindings ?: command.modelId?.let { modelId ->
-                workbook.dataModels.getValue(modelId).columns.zip(sheet.tabularContent.columns)
-                    .associate { (property, column) -> property.id to column }
-            }.orEmpty()
-            if (sheet.modelId == command.modelId && sheet.modelColumnBindings == bindings) return@updateWorkbook workbook
-            val updated = sheet.copy(modelId = command.modelId, modelColumnBindings = bindings)
-            if (!validModelColumnBindings(updated, workbook.dataModels)) {
-                throw WorkbookApplicationException(WorkbookApplicationError.INVALID_DATA_MODEL)
-            }
-            if (!validColumnNames(updated, workbook.dataModels)) {
-                throw WorkbookApplicationException(WorkbookApplicationError.INVALID_DATA_MODEL)
-            }
-            val model = command.modelId?.let(workbook.dataModels::get)
-            if (model?.columns?.any { it is CalculatedModelColumn } == true) {
-                throw WorkbookApplicationException(WorkbookApplicationError.INVALID_MODEL_LIFECYCLE)
-            }
-            val withoutFormulaBindings = updated.copy(modelFormulaBindings = null)
-            // Detaching a sheet invalidates the derived instances that reference it, so the
-            // dependent sheets are materialized in the same operation.
-            materializeDerivedContents(workbook.replaceSheet(withoutFormulaBindings))
-        }.documents.getValue(id)
-    }
-
     private fun updateExistingSheet(
         sheetId: String,
         expectedRevision: Long,
@@ -440,9 +370,6 @@ private fun validateCellPatch(command: CellPatchCommand) {
         throw WorkbookApplicationException(WorkbookApplicationError.INVALID_CELL_PATCH)
     }
 }
-
-private fun DataModel.calculatedFormulasByProperty(): Map<String, String> =
-    columns.filterIsInstance<CalculatedModelColumn>().associate { it.id to it.formula }
 
 internal fun isValidDataModel(model: DataModel): Boolean {
     if (model.id.toUuidBytesOrNull() == null || model.name.isBlank()) return false

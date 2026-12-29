@@ -31,6 +31,7 @@ class InMemoryWorkbookStore(
             StoredLifecycleAdmission(workbook, receipt.second, true)
         } else {
             val updated = transform(workbook)
+            rejectCalculatedOverrides(workbook, updated)
             if ((updated.documents.keys - workbook.documents.keys).any { it in retiredLifecycleSheets }) {
                 throw WorkbookApplicationException(WorkbookApplicationError.INVALID_MODEL_LIFECYCLE)
             }
@@ -201,3 +202,8 @@ fun WorkbookApplication.saveModelLifecycle(before: WorkbookState, after: Workboo
         java.util.UUID.nameUUIDFromBytes((before.toString() + after.toString()).toByteArray()).toString(),
         WorkbookReadTransportAdapter.bundle(before), WorkbookReadTransportAdapter.bundle(after),
     )).workbook.toLifecycleWorkbook()
+
+internal fun WorkbookApplication.changeModelDeclaration(model: DataModel): WorkbookState {
+    val before = loadWorkbookBundle()
+    return saveModelLifecycle(before, before.copy(dataModels = before.dataModels + (model.id to model)))
+}

@@ -16,26 +16,13 @@ internal fun calculatedModelColumns(sheet: SheetDocument, models: Map<String, Da
         .mapNotNull { property -> sheet.modelColumnBindings[property.id] }.toSet()
 }
 
-internal fun calculatedTemplatesAreValid(workbook: WorkbookState): Boolean =
-    calculatedTemplatesAreValid(workbook, StoredCalculatedTemplates)
-
-/** Fresh-instantiation check only; historical contents require persisted transition authority. */
-internal fun calculatedContentsAreDerived(workbook: WorkbookState): Boolean =
-    calculatedTemplatesAreValid(workbook) && workbook.documents.values.all { sheet ->
-        val model = sheet.modelId?.let(workbook.dataModels::get) ?: return@all true
-        val calculated = model.columns.filterIsInstance<CalculatedModelColumn>().filter { it.id in sheet.modelColumnBindings }
-        val templates = sheet.modelFormulaBindings ?: return@all true
-        calculated.all { property ->
-            val column = sheet.modelColumnBindings.getValue(property.id)
-            val template = templates.getValue(property.id)
-            sheet.tabularContent.rows.withIndex().all { (rowIndex, row) ->
-                sheet.tabularContent.cellContents[CellCoordinate(row, column)] == derivedFormulaRaw(template, workbook, rowIndex, property.formula, sheet.id.value)
-            }
-        }
-    }
-
-internal fun calculatedOverridesWereIntroduced(current: WorkbookState, updated: WorkbookState): Boolean =
-    !calculatedTransitionIsValid(current, updated)
+internal fun boundModelTemplateIsValid(template: BoundModelFormula, declaration: String): Boolean = try {
+    modelFormulaRecipes(template.content, declaration) != null
+} catch (_: IllegalArgumentException) {
+    false
+}
 
 internal fun derivedFormulaRaw(template: BoundModelFormula, workbook: WorkbookState, rowIndex: Int, declaration: String, sheetId: String): String =
-    derivedPreparedFormulaRaw(template, workbook, rowIndex, declaration, sheetId)
+    instantiateStoredModelFormula(template.content, declaration, sheetId, rowIndex) { target ->
+        workbook.findSheet(SheetId(target))?.tabularContent?.rows?.map { it.value }
+    }

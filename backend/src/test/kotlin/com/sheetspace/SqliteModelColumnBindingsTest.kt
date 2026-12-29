@@ -51,10 +51,12 @@ class SqliteModelColumnBindingsTest {
         SqliteWorkbookStore.inMemory().use { store ->
             store.saveWorkbook(workbook)
             val application = DefaultWorkbookApplication(store)
-            application.saveDataModel(model.copy(columns = listOf(
+            val replacement = model.copy(columns = listOf(
                 ManualModelColumn(freshId, "Revenue", ModelColumnType.FLOAT),
                 CalculatedModelColumn(costId, "Costs", ModelColumnType.FLOAT, "=1"),
-            )))
+            ))
+            val after = workbook.copy(dataModels = mapOf(modelId to replacement)).replaceSheet(boundSheet.copy(modelColumnBindings = boundSheet.modelColumnBindings - revenueId))
+            application.saveModelLifecycle(workbook, after)
 
             val reloaded = store.loadSheet(sheet.id)!!
             assertEquals(mapOf(costId to sheet.tabularContent.columns[1]), reloaded.modelColumnBindings)

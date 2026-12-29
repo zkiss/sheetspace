@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { inspectFormula } from '@reference-navigation/formulaInspection';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { addDataModel, setSheetModelId, type ModelMutationResult } from '@workbook/mutations/dataModel';
 import { analyzeFormulaSyntax, formulaRawToCanonical, workbookFormulaReferenceResolver } from './reference';
 import { collectFormulaReferences, parseFormulaSyntax, type FormulaReference } from './syntax';
 
@@ -12,20 +11,13 @@ function stableTargets(references: FormulaReference[]) {
   });
 }
 
-function successful(result: ModelMutationResult) {
-  expect(result.ok).toBe(true);
-  if (!result.ok) throw new Error(result.reason);
-  return result.value;
-}
-
 function boundWorkbook() {
-  const workbook = workbookWithSheets([sheetDocument({ id: 'sheet', name: 'Budget' })]);
-  return successful(setSheetModelId(successful(addDataModel(workbook, {
-    id: 'model', name: 'Model', columns: [
-      { id: 'revenue', name: 'Revenue', kind: 'manual', type: 'float' },
-      { id: 'cost', name: 'Cost', kind: 'manual', type: 'float' },
-    ],
-  })), 'sheet', 'model'));
+  const sheet = sheetDocument({ id: 'sheet', name: 'Budget' });
+  const model = { id: 'model', name: 'Model', columns: [
+    { id: 'revenue', name: 'Revenue', kind: 'manual' as const, type: 'float' as const },
+    { id: 'cost', name: 'Cost', kind: 'manual' as const, type: 'float' as const },
+  ] };
+  return { ...workbookWithSheets([{ ...sheet, modelId: model.id, modelColumnBindings: { revenue: sheet.content.columns[0], cost: sheet.content.columns[1] } }]), dataModels: { model } };
 }
 
 describe('resolver-backed named draft analysis', () => {

@@ -105,10 +105,7 @@ class SqliteWorkbookStore internal constructor(
             history.receipt(request.operationId, request.fingerprint) ?: run {
                 val current = reader.loadWorkbookBundle()
                 val stages = transform(current)
-                validateModelMetadata(stages.appended)
-                validateModelMetadata(stages.ordered)
-                calculatedAdmission(current, stages.appended)
-                calculatedAdmission(stages.appended, stages.ordered)
+                validateRecordStages(current, stages)
                 SqliteWorkbookWriter(conn, reader).persistChanges(current, stages.ordered)
                 val persisted = reader.loadWorkbookBundle()
                 history.captureDeletion(request, current, persisted)
@@ -140,16 +137,24 @@ class SqliteWorkbookStore internal constructor(
                 } else {
                     val current = reader.loadWorkbookBundle()
                     val stages = transform(current)
-                    validateModelMetadata(stages.appended)
-                    validateModelMetadata(stages.ordered)
-                    calculatedAdmission(current, stages.appended)
-                    calculatedAdmission(stages.appended, stages.ordered)
+                    validateRecordStages(current, stages)
                     SqliteWorkbookWriter(conn, reader).persistChanges(current, stages.ordered)
                     SqliteRecordHistory(conn, reader).capture(sheetId, rowId, fingerprint, current, stages.ordered)
                     StoredRecordAdmission(reader.loadWorkbookBundle(), false)
                 }
             }
         }
+
+    private fun validateRecordStages(current: WorkbookState, stages: RecordAdmissionStages) {
+        validateModelMetadata(stages.appended)
+        if (stages.appended !== stages.ordered) {
+            validateModelMetadata(stages.ordered)
+        }
+        calculatedAdmission(current, stages.appended)
+        if (stages.appended !== stages.ordered) {
+            calculatedAdmission(stages.appended, stages.ordered)
+        }
+    }
 
     override fun loadManifest(): WorkbookManifest = database.transaction { conn ->
         reader(conn).loadManifest()

@@ -4,9 +4,10 @@ Follow these rules for all coding and testing work in Sheetspace. Repository wor
 
 ## Design and organization
 
-- Use the simplest design that meets current requirements. Add complexity for concrete benefits such as better testability, clearer responsibilities, or measured performance needs. Avoid premature optimization, overengineering, and abstractions for hypothetical future needs.
+- Use the simplest design that meets current requirements. Prefer idiomatic language and framework patterns over custom mechanisms. Add complexity only to solve a concrete problem.
 - Prefer tools’ defaults and conventions when they meet requirements. Configure only what needs to differ, using the simplest, shortest clear form that expresses the intended behavior.
-- Apply DRY and SOLID to concrete responsibilities: centralize repeated knowledge and behavior, keep interfaces focused, and separate application logic from infrastructure. These principles should simplify the design, not add unnecessary layers.
+- Apply DRY and SOLID to clarify responsibilities. Give each behavior and piece of state one owner within its boundary. Route equivalent entry points through that owner.
+- Persist only state the product needs to retain. Keep temporary interaction state local.
 - Prefer composition over inheritance: assemble behavior from focused collaborators.
 - Organize classes into cohesive packages by responsibility or feature. Keep package boundaries clear and implementation details private where practical.
 - Keep production and test files small, cohesive, and focused on one responsibility.
@@ -19,7 +20,6 @@ Follow these rules for all coding and testing work in Sheetspace. Repository wor
 - Use familiar terminology and interaction patterns from comparable applications. Treat the user's informal wording as intent, not necessarily final interface copy.
 - Keep labels concise and useful. Expose implementation details only when they help users understand or operate the interface.
 - Follow established application patterns where they work. Correct local presentation problems rather than reproducing them mechanically.
-- Equivalent user actions share one implementation of availability, targeting, validation, execution, and outcome feedback across keyboard, palette, toolbar, and context menus. UI entry points adapt to that behaviour rather than reproducing its rules; differences reflect intentional interaction or context.
 - Preserve accessibility and usability across relevant content lengths, viewport sizes, and interaction states.
 - Keep frequent UI interactions responsive, especially typing, selection, navigation, dragging, and scrolling. Keep state updates local and component inputs and subscriptions narrowly scoped. Preserve stable identities for unchanged inputs and derived results to avoid unnecessary rerenders, layout reads, and recomputation.
 - Keep performance optimizations focused and proportionate; avoid blanket memoization. Preserve correctness, focus, selection, and accessibility.
@@ -32,7 +32,8 @@ Follow these rules for all coding and testing work in Sheetspace. Repository wor
 
 ## Dependency boundaries and libraries
 
-- Encapsulate external operations and hard-to-test infrastructure in dedicated adapters behind simple, focused interfaces. Application logic should depend on those interfaces.
+- Each layer enforces its own rules using its usual language and conventions. Separate boundaries may check the same rule independently. Do not add a runtime or cross-layer dependency just to share code.
+- Separate application logic from infrastructure. Put external operations and hard-to-test infrastructure in adapters behind simple, focused interfaces. Have application logic depend on those interfaces.
 - Inject dependencies so tests can replace adapters with mocks or in-memory substitutes without changing application logic.
 - Use libraries when their intended purpose is to implement the capability needed. Do not import a broad or unrelated library solely for an incidental side feature.
 

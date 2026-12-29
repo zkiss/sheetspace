@@ -1,7 +1,7 @@
 import { bindCustomFunctionsForSheet, removeCustomFunctionSheetBindings } from '@calculation/customFunctions';
 import { applyAxisSizeWrites } from '@workbook/core/axisSizePolicy';
 import { cellIdentityKey } from '@workbook/core/cellIdentity';
-import type { AxisSizeWrite, DataModel } from '@workbook/core/model';
+import type { AxisSizeWrite } from '@workbook/core/model';
 import { applyFormatWrites } from '@workbook/core/numberFormat';
 import type { FormatWrite } from '@workbook/core/model';
 import { vi } from 'vitest';
@@ -51,8 +51,6 @@ export function autosaveClient(overrides: Partial<WorkbookApi> = {}) {
     })),
     appendRow: vi.fn().mockImplementation(async (sheetId: string) => ({ sheetId, revision: 0, rowCount: 0, rowId: 'row-appended' })),
     appendColumn: vi.fn().mockImplementation(async (sheetId: string) => ({ sheetId, revision: 0, columnCount: 0, columnId: 'column-appended' })),
-    saveDataModel: vi.fn(),
-    setSheetModel: vi.fn(),
     writeSorting: vi.fn(),
     writeAxisOrder: vi.fn(),
     saveModelLifecycle: vi.fn(),
@@ -208,13 +206,6 @@ export function persistedWorkbookClient(initialWorkbook: Workbook = workbookWith
         columnId,
       };
     }),
-    saveDataModel: vi.fn().mockImplementation(async (model: DataModel) => {
-      persistedWorkbook = {
-        ...persistedWorkbook,
-        dataModels: { ...persistedWorkbook.dataModels, [model.id]: model },
-      };
-      return model;
-    }),
     admitModelLifecycle: vi.fn().mockImplementation(async (operationId: string, before: Workbook, after: Workbook) => {
       const existing = receipts.get(operationId);
       if (existing) return { operationId, transitionId: existing, alreadyCommitted: true, workbook: structuredClone(persistedWorkbook) };
@@ -237,14 +228,6 @@ export function persistedWorkbookClient(initialWorkbook: Workbook = workbookWith
       persistedWorkbook = reconcileMockLifecycleFunctions(persistedWorkbook, replay.value as Workbook);
       receipts.set(operationId, transitionId);
       return { operationId, transitionId, alreadyCommitted: false, workbook: structuredClone(persistedWorkbook) };
-    }),
-    setSheetModel: vi.fn().mockImplementation(async (sheetId: string, modelId?: string) => {
-      updateSheet(sheetId, (sheet) => {
-        const { modelId: previousModelId, ...withoutModel } = sheet;
-        void previousModelId;
-        return modelId === undefined ? withoutModel : { ...sheet, modelId };
-      });
-      return findSheetById(persistedWorkbook, sheetId)!;
     }),
     setFunction: vi.fn(),
     deleteFunction: vi.fn(),

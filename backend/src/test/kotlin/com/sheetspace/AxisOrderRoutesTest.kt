@@ -34,8 +34,9 @@ class AxisOrderRoutesTest {
     fun `model bound columns are rejected while rows are reorderable`() = testWorkbookApplication { app ->
         val sheet = client.createSheet()
         val modelId = "30000000-0000-0000-0000-000000000001"
-        app.saveDataModel(DataModel(modelId, "Model", emptyList()))
-        app.updateSheetModel(sheet.id, UpdateSheetModelCommand(modelId))
+        val unbound = app.loadWorkbookBundle()
+        val model = DataModel(modelId, "Model", emptyList())
+        app.saveModelLifecycle(unbound, unbound.copy(dataModels = mapOf(modelId to model)).replaceSheet(app.loadSheet(sheet.id).copy(modelId = modelId)))
         val bound = app.loadSheet(sheet.id)
         val before = app.loadWorkbookBundle()
         val columns = bound.tabularContent.columns.map(ColumnId::value)

@@ -7,17 +7,8 @@ import kotlinx.serialization.json.jsonObject
 
 /** Compare complete semantic snapshots so stale structural writes cannot erase concurrent edits. */
 internal fun reconcileModelLifecycle(current: WorkbookState, before: WorkbookState, after: WorkbookState): WorkbookState {
-    return reconcileModelLifecycle(current, before, after, ::validateLifecycleWorkbook)
-}
-
-internal fun reconcileModelLifecycle(
-    current: WorkbookState,
-    before: WorkbookState,
-    after: WorkbookState,
-    validate: (WorkbookState) -> Unit,
-): WorkbookState {
-    validate(before)
-    validate(after)
+    validateLifecycleWorkbook(before)
+    validateLifecycleWorkbook(after)
     if (!sameWorkbookContent(current, before)) {
         throw WorkbookApplicationException(WorkbookApplicationError.MODEL_LIFECYCLE_CONFLICT)
     }
@@ -57,24 +48,9 @@ internal fun sameWorkbookContent(left: WorkbookState, right: WorkbookState): Boo
     left.copy(manifest = left.manifest.copy(revision = 0), documents = left.documents.mapValues { (_, sheet) -> sheet.copy(revision = 0) }) ==
         right.copy(manifest = right.manifest.copy(revision = 0), documents = right.documents.mapValues { (_, sheet) -> sheet.copy(revision = 0) })
 
-internal fun <T> reconcileCalculatedLifecycle(
-    current: WorkbookState,
-    before: WorkbookState,
-    after: WorkbookState,
-    rules: CalculatedTemplates<T>,
-): WorkbookState {
-    val reconciled = reconcileModelLifecycle(current, before, after) { validateLifecycleWorkbook(it, rules) }
-    rejectCalculatedOverrides(current, reconciled, rules)
-    return reconciled
-}
-
 internal fun validateLifecycleWorkbook(workbook: WorkbookState) {
-    validateLifecycleWorkbook(workbook, StoredCalculatedTemplates)
-}
-
-internal fun <T> validateLifecycleWorkbook(workbook: WorkbookState, rules: CalculatedTemplates<T>) {
     validateLifecycleStructure(workbook)
-    requireLifecycle(calculatedTemplatesAreValid(workbook, rules))
+    requireLifecycle(calculatedTemplatesAreValid(workbook))
 }
 
 private fun validateLifecycleStructure(workbook: WorkbookState) {

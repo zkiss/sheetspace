@@ -31,17 +31,17 @@ class ModelLifecycleTest {
     }
 
     @Test
-    fun `template-free declaration writes reject calculated formula changes while lifecycle reconciles every bound sheet`() {
+    fun `declaration changes require matching calculated instances and reconcile every bound sheet`() {
         val bound = lifecycleBoundWorkbook(lifecycleWorkbook())
         val application = DefaultWorkbookApplication(InMemoryWorkbookStore(bound))
         val original = bound.dataModels.getValue(LIFECYCLE_MODEL)
-        application.saveDataModel(original.copy(name = "Renamed"))
+        application.changeModelDeclaration(original.copy(name = "Renamed"))
         assertEquals(bound.sheetsInOrder.map { it.modelFormulaBindings }, application.loadWorkbookBundle().sheetsInOrder.map { it.modelFormulaBindings })
         val formulaChanged = original.copy(columns = listOf(original.columns[0], (original.columns[1] as CalculatedModelColumn).copy(formula = "=@A[1]*3")))
 
         assertEquals(
             WorkbookApplicationError.INVALID_MODEL_LIFECYCLE,
-            assertFailsWith<WorkbookApplicationException> { application.saveDataModel(formulaChanged) }.error,
+            assertFailsWith<WorkbookApplicationException> { application.changeModelDeclaration(formulaChanged) }.error,
         )
         assertEquals(bound.copy(dataModels = bound.dataModels + (original.id to original.copy(name = "Renamed"))), application.loadWorkbookBundle())
 
@@ -221,12 +221,12 @@ class ModelLifecycleTest {
         val missingTemplates = bound.replaceSheet(sheet.copy(modelFormulaBindings = null))
         val incompleteTemplates = bound.replaceSheet(sheet.copy(modelFormulaBindings = emptyMap()))
 
-        assertEquals(true, calculatedContentsAreDerived(bound))
-        assertEquals(false, calculatedContentsAreDerived(missingOutput))
-        assertEquals(false, calculatedContentsAreDerived(staleTemplate))
-        assertEquals(false, calculatedContentsAreDerived(missingTemplates))
-        assertEquals(false, calculatedContentsAreDerived(incompleteTemplates))
-        assertEquals(true, calculatedContentsAreDerived(lifecycleWorkbook()))
+        assertEquals(true, calculatedTransitionIsValid(emptyWorkbookState(), bound))
+        assertEquals(false, calculatedTransitionIsValid(emptyWorkbookState(), missingOutput))
+        assertEquals(false, calculatedTransitionIsValid(emptyWorkbookState(), staleTemplate))
+        assertEquals(false, calculatedTransitionIsValid(emptyWorkbookState(), missingTemplates))
+        assertEquals(false, calculatedTransitionIsValid(emptyWorkbookState(), incompleteTemplates))
+        assertEquals(true, calculatedTransitionIsValid(emptyWorkbookState(), lifecycleWorkbook()))
     }
 
     @Test
@@ -238,11 +238,11 @@ class ModelLifecycleTest {
         val output = sheet.modelColumnBindings.getValue(LIFECYCLE_OUTPUT)
         val instance = derivedFormulaRaw(template, bound, 1, declaration, sheet.id.value)
         assertEquals("=@${sheet.modelColumnBindings.getValue(LIFECYCLE_INPUT).value}[${sheet.tabularContent.rows[1].value}]*2", instance)
-        assertEquals(true, calculatedContentsAreDerived(bound))
+        assertEquals(true, calculatedTransitionIsValid(emptyWorkbookState(), bound))
         val stale = bound.replaceSheet(sheet.updateTabularContent { content ->
             content.updateCell(content.addressOf(CellCoordinate(sheet.tabularContent.rows[1], output))!!, "=stale")
         })
-        assertEquals(false, calculatedContentsAreDerived(stale))
+        assertEquals(false, calculatedTransitionIsValid(emptyWorkbookState(), stale))
         val anchored = lifecycleTemplate(sheet, sheet.modelColumnBindings.getValue(LIFECYCLE_INPUT), "=@A[$1]*2", anchored = true)
         assertEquals(anchored.content, derivedFormulaRaw(anchored, bound, 1, "=@A[$1]*2", sheet.id.value))
     }
@@ -276,60 +276,14 @@ class ModelLifecycleTest {
     }
 
     @Test
-    fun `template-free declaration edits remain available before a calculated model is bound`() {
+    fun `declaration edits without bound sheets do not require calculated instances`() {
         val before = lifecycleWorkbook()
         val application = DefaultWorkbookApplication(InMemoryWorkbookStore(before))
         val original = before.dataModels.getValue(LIFECYCLE_MODEL)
         val changed = original.copy(columns = listOf(original.columns[0], (original.columns[1] as CalculatedModelColumn).copy(formula = "=@A[1]*3")))
-
-        assertEquals(changed, application.saveDataModel(changed))
-        assertEquals(
-            WorkbookApplicationError.SHEET_NOT_FOUND,
-            assertFailsWith<WorkbookApplicationException> {
-                application.updateSheetModel("40000000-0000-0000-0000-000000000099", UpdateSheetModelCommand(LIFECYCLE_MODEL))
-            }.error,
-        )
-    }
-
-    @Test
-    fun `template-free model binding rejects calculated custom partial and emptied mappings without mutation`() {
-        val before = lifecycleWorkbook()
-        val application = DefaultWorkbookApplication(InMemoryWorkbookStore(before))
-        val sheet = before.sheetsInOrder.first()
-        val customBindings = mapOf(
-            LIFECYCLE_INPUT to sheet.tabularContent.columns[2],
-            LIFECYCLE_OUTPUT to sheet.tabularContent.columns[1],
-        )
-        val partialBindings = mapOf(LIFECYCLE_INPUT to sheet.tabularContent.columns[2])
-        val emptiedBindings = emptyMap<String, ColumnId>()
-
-        listOf(customBindings, partialBindings, emptiedBindings).forEach { bindings ->
-            assertEquals(
-                WorkbookApplicationError.INVALID_MODEL_LIFECYCLE,
-                assertFailsWith<WorkbookApplicationException> {
-                    application.updateSheetModel(sheet.id.value, UpdateSheetModelCommand(LIFECYCLE_MODEL, bindings))
-                }.error,
-            )
-            assertEquals(before, application.loadWorkbookBundle())
-        }
-
-        val bound = application.saveModelLifecycle(before, lifecycleBoundWorkbook(before))
-        val boundSheet = bound.documents.getValue(sheet.id)
-        val changedBindings = mapOf(
-            LIFECYCLE_INPUT to boundSheet.tabularContent.columns[1],
-            LIFECYCLE_OUTPUT to boundSheet.tabularContent.columns[0],
-        )
-        val clearedCalculatedBinding = mapOf(LIFECYCLE_INPUT to boundSheet.tabularContent.columns[1])
-
-        listOf(changedBindings, clearedCalculatedBinding, emptiedBindings).forEach { bindings ->
-            assertEquals(
-                WorkbookApplicationError.INVALID_MODEL_LIFECYCLE,
-                assertFailsWith<WorkbookApplicationException> {
-                    application.updateSheetModel(sheet.id.value, UpdateSheetModelCommand(LIFECYCLE_MODEL, bindings))
-                }.error,
-            )
-            assertEquals(bound, application.loadWorkbookBundle())
-        }
+        val saved = application.changeModelDeclaration(changed)
+        assertEquals(changed, saved.dataModels.getValue(LIFECYCLE_MODEL))
+        assertEquals(before.documents, saved.documents)
     }
 
     @Test

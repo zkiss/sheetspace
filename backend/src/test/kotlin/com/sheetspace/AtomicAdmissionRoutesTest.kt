@@ -54,7 +54,7 @@ class AtomicAdmissionRoutesTest {
             assertEquals(ErrorResponse("sheet-revision-conflict", other.id.value, other.revision, other.revision + 1), stale.decodeBody())
             val guard = WorkbookReadTransportAdapter.bundle(store.loadWorkbookBundle())
             val model = scenario.app.loadWorkbookBundle().dataModels.getValue(LIFECYCLE_MODEL)
-            scenario.app.saveDataModel(model.copy(name = "Changed"))
+            scenario.app.changeModelDeclaration(model.copy(name = "Changed"))
             val conflict = submit(scenario.request.copy(before = guard))
             assertEquals(HttpStatusCode.Conflict, conflict.status)
             assertEquals(ErrorResponse("model-lifecycle-conflict", scope = "workbook"), conflict.decodeBody())

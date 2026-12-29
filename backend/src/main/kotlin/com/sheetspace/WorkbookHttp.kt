@@ -36,7 +36,7 @@ fun Application.configureHttp(workbookApplication: WorkbookApplication) {
         functionRoutes(workbookApplication)
         lifecycleRoutes(workbookApplication)
 
-        sheetModelRoutes(workbookApplication)
+        sheetReadRoutes(workbookApplication)
         sheetUpdateRoutes(workbookApplication)
         sheetOrderRoutes(workbookApplication)
         sheetDeleteAndCellWriteRoutes(workbookApplication)
@@ -63,7 +63,7 @@ private fun Route.workbookReadRoutes(workbookApplication: WorkbookApplication) {
     }
 }
 
-private fun Route.sheetModelRoutes(workbookApplication: WorkbookApplication) {
+private fun Route.sheetReadRoutes(workbookApplication: WorkbookApplication) {
     get("/api/sheets/{sheetId}") {
         val sheetId = call.parameters["sheetId"] ?: return@get call.respondError(
             HttpStatusCode.BadRequest,
@@ -76,30 +76,7 @@ private fun Route.sheetModelRoutes(workbookApplication: WorkbookApplication) {
         }
     }
 
-    put("/api/data-models/{modelId}") {
-        val modelId = call.parameters["modelId"] ?: return@put call.respondError(HttpStatusCode.BadRequest, "model-id-required")
-        val request = call.receiveRequest<DataModelWriteRequest>() ?: return@put
-        call.respondApplicationResult {
-            val model = request.toDataModel(modelId)
-                ?: throw WorkbookApplicationException(WorkbookApplicationError.INVALID_DATA_MODEL)
-            call.respond(WorkbookReadTransportAdapter.dataModel(model = workbookApplication.saveDataModel(model)))
-        }
-    }
 
-    put("/api/sheets/{sheetId}/model") {
-        val sheetId = call.parameters["sheetId"] ?: return@put call.respondError(HttpStatusCode.BadRequest, "sheet-id-required")
-        val request = call.receiveRequest<SheetModelWriteRequest>() ?: return@put
-        call.respondApplicationResult {
-            call.respond(
-                WorkbookReadTransportAdapter.sheetDocument(
-                    workbookApplication.updateSheetModel(sheetId, UpdateSheetModelCommand(
-                        request.modelId,
-                        request.modelColumnBindings?.mapValues { (_, columnId) -> ColumnId(columnId) },
-                    )),
-                ),
-            )
-        }
-    }
 }
 
 private fun Route.sheetUpdateRoutes(workbookApplication: WorkbookApplication) {
@@ -345,8 +322,6 @@ private suspend fun ApplicationCall.respondApplicationError(error: WorkbookAppli
         WorkbookApplicationError.DUPLICATE_SHEET_Z_ORDER_UPDATE ->
             HttpStatusCode.BadRequest to "duplicate-sheet-z-order-update"
         WorkbookApplicationError.INVALID_SHEET_PRESENTATION -> HttpStatusCode.BadRequest to "invalid-sheet-presentation"
-        WorkbookApplicationError.INVALID_DATA_MODEL -> HttpStatusCode.BadRequest to "invalid-data-model"
-        WorkbookApplicationError.UNKNOWN_DATA_MODEL -> HttpStatusCode.BadRequest to "unknown-data-model"
         WorkbookApplicationError.INVALID_MODEL_LIFECYCLE -> HttpStatusCode.BadRequest to "invalid-model-lifecycle"
         WorkbookApplicationError.CALCULATED_CELL_WRITE -> HttpStatusCode.BadRequest to "calculated-cell-write"
         WorkbookApplicationError.MODEL_LIFECYCLE_CONFLICT -> HttpStatusCode.Conflict to "model-lifecycle-conflict"
@@ -362,18 +337,6 @@ private suspend fun ApplicationCall.respondApplicationError(error: WorkbookAppli
         WorkbookApplicationError.INVALID_FUNCTION -> HttpStatusCode.BadRequest to "invalid-function"
     }
     respondError(status, code)
-}
-
-internal fun DataModelWriteRequest.toDataModel(id: String): DataModel? {
-    val convertedColumns = columns.map { column ->
-        val type = ModelColumnType.entries.firstOrNull { it.name.lowercase() == column.type } ?: return null
-        when (column.kind) {
-            "manual" -> if (column.formula == null) ManualModelColumn(column.id, column.name, type) else return null
-            "calculated" -> column.formula?.let { CalculatedModelColumn(column.id, column.name, type, it) } ?: return null
-            else -> return null
-        }
-    }
-    return DataModel(id, name, convertedColumns)
 }
 
 internal suspend fun ApplicationCall.respondError(status: HttpStatusCode, error: String) {

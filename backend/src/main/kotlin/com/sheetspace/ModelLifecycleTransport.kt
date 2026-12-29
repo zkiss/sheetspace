@@ -29,7 +29,7 @@ internal fun WorkbookBundleResponse.toLifecycleWorkbook(): WorkbookState = try {
             sheet.id to sheet
         },
         dataModels = dataModels.associate { model ->
-            val converted = DataModelWriteRequest(model.name, model.columns.map { ModelColumnWriteRequest(it.id, it.name, it.kind, it.type, it.formula) }).toDataModel(model.id)
+            val converted = model.toDataModel()
             requireNotNull(converted)
             model.id to converted
         },
@@ -37,4 +37,16 @@ internal fun WorkbookBundleResponse.toLifecycleWorkbook(): WorkbookState = try {
     )
 } catch (invalid: IllegalArgumentException) {
     throw WorkbookApplicationException(WorkbookApplicationError.INVALID_MODEL_LIFECYCLE)
+}
+
+internal fun DataModelResponse.toDataModel(): DataModel? {
+    val convertedColumns = columns.map { column ->
+        val type = ModelColumnType.entries.firstOrNull { it.name.lowercase() == column.type } ?: return null
+        when (column.kind) {
+            "manual" -> if (column.formula == null) ManualModelColumn(column.id, column.name, type) else return null
+            "calculated" -> column.formula?.let { CalculatedModelColumn(column.id, column.name, type, it) } ?: return null
+            else -> return null
+        }
+    }
+    return DataModel(id, name, convertedColumns)
 }

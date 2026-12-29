@@ -345,20 +345,6 @@ export const workbookApi = {
     });
   },
 
-  saveDataModel(model: DataModel): Promise<DataModel> {
-    const request = { name: model.name, columns: model.columns };
-    return requestJson<DataModelResponse>(`/api/data-models/${encodePathSegment(model.id)}`, {
-      method: 'PUT',
-      body: JSON.stringify(request),
-    }).then(decodeDataModel);
-  },
-
-  setSheetModel(sheetId: string, modelId?: string, modelColumnBindings?: Readonly<Record<string, string>>): Promise<SheetDocument> {
-    return requestJson<SheetDocumentResponse>(`/api/sheets/${encodePathSegment(sheetId)}/model`, {
-      method: 'PUT',
-      body: JSON.stringify({ modelId: modelId ?? null, ...(modelColumnBindings === undefined ? {} : { modelColumnBindings }) }),
-    }).then(decodeSheetDocument);
-  },
 };
 
 export type WorkbookApi = typeof workbookApi;

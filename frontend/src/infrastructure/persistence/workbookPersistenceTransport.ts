@@ -78,69 +78,60 @@ export class WorkbookPersistenceTransport implements PersistenceTransport {
       sheet.content.rows.length === state.rows.length && sheet.content.rows.every((id, index) => id === state.rows[index])
       && (sheet.sorting ?? []).length === state.sorting.length && (sheet.sorting ?? []).every((criterion, index) =>
         criterion.columnId === state.sorting[index].columnId && criterion.direction === state.sorting[index].direction);
-    const recover = async (failure: unknown): Promise<{ result?: TransportResult; revision?: number }> => {
-      const [loaded] = await this.loadSheets([intent.sheetId]);
-      if (loaded.kind === 'missing') return { result: { kind: 'missing-sheet', sheetIds: [intent.sheetId] } };
-      const sheet = loaded.sheet;
-      this.recordRevision(sheet.id, sheet.revision);
-      if (matches(sheet, intent.after)) {
-        this.unsafeSortingFailures.delete(operationId);
-        return { result: this.recordMany([{ sheetId: sheet.id, revision: sheet.revision }]) };
-      }
-      if (!matches(sheet, intent.before)) throw failure;
-      return { revision: sheet.revision };
-    };
-    let state = await recover(this.unsafeSortingFailures.get(operationId) ?? new Error('Sorting differs from the expected prior state.'));
-    if (state.result) return state.result;
-    let mayRetry = true;
-    while (true) {
-      try {
-        const sheet = await this.method('writeSorting')(intent.sheetId, intent.after.sorting, intent.after.rows, state.revision!);
-        this.unsafeSortingFailures.delete(operationId);
-        return this.recordMany([{ sheetId: sheet.id, revision: sheet.revision }]);
-      } catch (failure) {
-        if (!isRevisionConflict(failure) && !isAmbiguousAxisResponse(failure)) throw failure;
-        this.unsafeSortingFailures.set(operationId, failure);
-        state = await recover(failure);
-        if (state.result) return state.result;
-        if (!isRevisionConflict(failure) || !mayRetry) throw failure;
-        mayRetry = false;
-      }
-    }
+    return this.writeGuardedSheetState(
+      operationId, intent.sheetId, this.unsafeSortingFailures,
+      (sheet) => matches(sheet, intent.before), (sheet) => matches(sheet, intent.after),
+      (revision) => this.method('writeSorting')(intent.sheetId, intent.after.sorting, intent.after.rows, revision),
+      'Sorting differs from the expected prior state.',
+    );
   }
   private async writeAxisOrder(operationId: WorkbookOperationId | undefined, intent: Extract<WorkbookPersistenceIntent, { kind: 'write-axis-order' }>): Promise<TransportResult> {
     if (operationId === undefined) return { kind: 'blocked', reason: 'Missing operation ID for an axis order.' };
     if (this.revision(intent.sheetId) === undefined) return { kind: 'blocked', reason: 'Missing revision for an axis order.' };
-    let provenRevision!: number;
-    const recover = async (failure: unknown): Promise<TransportResult | undefined> => {
-      const latest = await this.loadSheets([intent.sheetId]);
-      const result = latest[0];
-      if (result.kind === 'missing') return { kind: 'missing-sheet', sheetIds: [intent.sheetId] };
-      const sheet = result.sheet;
-      this.recordRevision(sheet.id, sheet.revision);
+    const matches = (sheet: SheetDocument, expected: readonly string[]) => {
       const order = intent.axis === 'row' ? sheet.content.rows : sheet.content.columns;
-      const matches = (expected: readonly string[]) => order.length === expected.length && order.every((id, index) => id === expected[index]);
-      if (matches(intent.after)) {
-        if (operationId !== undefined) this.unsafeAxisOrderFailures.delete(operationId);
-        return this.recordMany([{ sheetId: sheet.id, revision: sheet.revision }]);
-      }
-      if (!matches(intent.before)) throw failure;
-      provenRevision = sheet.revision;
-      return undefined;
+      return order.length === expected.length && order.every((id, index) => id === expected[index]);
     };
-    const recovered = await recover(this.unsafeAxisOrderFailures.get(operationId) ?? new Error('Axis order differs from the expected prior order.'));
-    if (recovered) return recovered;
+    return this.writeGuardedSheetState(
+      operationId, intent.sheetId, this.unsafeAxisOrderFailures,
+      (sheet) => matches(sheet, intent.before), (sheet) => matches(sheet, intent.after),
+      (revision) => this.method('writeAxisOrder')(intent.sheetId, intent.axis, intent.after, revision),
+      'Axis order differs from the expected prior order.',
+    );
+  }
+  private async writeGuardedSheetState(
+    operationId: WorkbookOperationId,
+    sheetId: SheetId,
+    failures: Map<WorkbookOperationId, unknown>,
+    matchesBefore: (sheet: SheetDocument) => boolean,
+    matchesAfter: (sheet: SheetDocument) => boolean,
+    write: (revision: number) => Promise<SheetDocument>,
+    mismatch: string,
+  ): Promise<TransportResult> {
+    const acknowledge = (sheet: SheetDocument) => {
+      failures.delete(operationId);
+      return this.recordMany([{ sheetId: sheet.id, revision: sheet.revision }]);
+    };
+    const recover = async (failure: unknown): Promise<{ result: TransportResult } | { revision: number }> => {
+      const [loaded] = await this.loadSheets([sheetId]);
+      if (loaded.kind === 'missing') return { result: { kind: 'missing-sheet', sheetIds: [sheetId] } };
+      const sheet = loaded.sheet;
+      this.recordRevision(sheet.id, sheet.revision);
+      if (matchesAfter(sheet)) return { result: acknowledge(sheet) };
+      if (!matchesBefore(sheet)) throw failure;
+      return { revision: sheet.revision };
+    };
+    let state = await recover(failures.get(operationId) ?? new Error(mismatch));
     let mayRetryConflict = true;
     while (true) {
+      if ('result' in state) return state.result;
       try {
-        const sheet = await this.method('writeAxisOrder')(intent.sheetId, intent.axis, intent.after, provenRevision);
-        this.unsafeAxisOrderFailures.delete(operationId);
-        return this.recordMany([{ sheetId: sheet.id, revision: sheet.revision }]);
+        return acknowledge(await write(state.revision));
       } catch (failure) {
         if (!isRevisionConflict(failure) && !isAmbiguousAxisResponse(failure)) throw failure;
-        this.unsafeAxisOrderFailures.set(operationId, failure);
-        const recovered = await recover(failure);
-        if (recovered) return recovered;
+        failures.set(operationId, failure);
+        state = await recover(failure);
+        if ('result' in state) return state.result;
         if (!isRevisionConflict(failure) || !mayRetryConflict) throw failure;
         mayRetryConflict = false;
       }

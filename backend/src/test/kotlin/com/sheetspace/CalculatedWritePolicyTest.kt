@@ -30,25 +30,25 @@ class CalculatedWritePolicyTest {
             instantiateStoredModelFormula(sheet.modelFormulaBindings!!.getValue(outputId).content, "=@A[1]*2", sheetId, 0) { sheet.tabularContent.rows.map { it.value } },
             sheet.tabularContent.cellContents.getValue(CellCoordinate(row, output)),
         )
-        assertTrue(calculatedContentsAreDerived(base))
+        assertTrue(calculatedTransitionIsValid(emptyWorkbookState(), base))
 
         val stale = base.replaceSheet(sheet.updateTabularContent { it.updateCell("B1", "=0") })
-        assertFalse(calculatedContentsAreDerived(stale))
+        assertFalse(calculatedTransitionIsValid(emptyWorkbookState(), stale))
 
         val changedDeclaration = base.copy(dataModels = base.dataModels.mapValues { (_, model) ->
             model.copy(columns = listOf(model.columns[0], (model.columns[1] as CalculatedModelColumn).copy(formula = "=3")))
         })
-        assertFalse(calculatedContentsAreDerived(changedDeclaration))
+        assertFalse(calculatedTransitionIsValid(emptyWorkbookState(), changedDeclaration))
 
         val missingTemplates = base.replaceSheet(sheet.copy(modelFormulaBindings = null))
-        assertFalse(calculatedContentsAreDerived(missingTemplates))
+        assertFalse(calculatedTransitionIsValid(emptyWorkbookState(), missingTemplates))
 
         val incompleteTemplates = base.replaceSheet(sheet.copy(modelFormulaBindings = emptyMap()))
-        assertFalse(calculatedContentsAreDerived(incompleteTemplates))
+        assertFalse(calculatedTransitionIsValid(emptyWorkbookState(), incompleteTemplates))
 
         val unbound = sheet.copy(modelId = null, modelColumnBindings = emptyMap(), modelFormulaBindings = null)
         assertTrue(calculatedModelColumns(unbound, base.dataModels).isEmpty())
-        assertTrue(calculatedContentsAreDerived(base.replaceSheet(unbound)))
+        assertTrue(calculatedTransitionIsValid(emptyWorkbookState(), base.replaceSheet(unbound)))
 
         val unboundColumns = sheet.copy(modelColumnBindings = emptyMap())
         assertTrue(calculatedModelColumns(unboundColumns, base.dataModels).isEmpty())
@@ -69,7 +69,7 @@ class CalculatedWritePolicyTest {
         )
         val instance = materialized.tabularContent.cellContents.getValue(CellCoordinate(appendedRow, appended.modelColumnBindings.getValue(outputId)))
         assertTrue(instance.contains("[${appendedRow.value}]"))
-        assertTrue(calculatedContentsAreDerived(base.replaceSheet(materialized)))
+        assertTrue(calculatedTransitionIsValid(emptyWorkbookState(), base.replaceSheet(materialized)))
 
         val withoutTemplate = base.replaceSheet(appended.copy(modelFormulaBindings = null))
         val rejected = assertFailsWith<WorkbookApplicationException> {

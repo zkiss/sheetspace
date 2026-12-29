@@ -144,7 +144,8 @@ class ModelLifecycleReconciliationTest {
         val unbound = bound.replaceSheet(
             sheet.copy(modelId = null, modelColumnBindings = emptyMap(), modelFormulaBindings = null),
         )
-        assertEquals(unbound, reconcileCalculatedLifecycle(bound, bound, unbound, StoredCalculatedTemplates))
+        assertEquals(unbound, reconcileModelLifecycle(bound, bound, unbound))
+        rejectCalculatedOverrides(bound, unbound)
 
         val swapped = sheet.copy(
             modelColumnBindings = mapOf(
@@ -155,7 +156,7 @@ class ModelLifecycleReconciliationTest {
         assertEquals(
             WorkbookApplicationError.CALCULATED_CELL_WRITE,
             assertFailsWith<WorkbookApplicationException> {
-                reconcileCalculatedLifecycle(bound, bound, bound.replaceSheet(swapped), StoredCalculatedTemplates)
+                rejectCalculatedOverrides(bound, reconcileModelLifecycle(bound, bound, bound.replaceSheet(swapped)))
             }.error,
         )
     }

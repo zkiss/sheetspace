@@ -29,9 +29,9 @@ export function projectOpaqueModelTemplate(content: string, declaration: string,
   return applyFormulaNameEdits(content, replacements);
 }
 
-export type ModelFormulaEditPlan = Readonly<Record<string, Readonly<Record<string, { declaration: string; edits: readonly FormulaNameEdit[] }>>>>;
+type ModelFormulaEditPlan = Readonly<Record<string, Readonly<Record<string, { declaration: string; edits: readonly FormulaNameEdit[] }>>>>;
 
-export function projectRenamedModelFormulas(before: Workbook, after: Workbook, receivePlans?: (plans: ModelFormulaEditPlan) => void, bindingsForSheet?: (sheetId: string) => ModelFormulaBindings | undefined): Workbook {
+export function projectRenamedModelFormulas(before: Workbook, after: Workbook, bindingsForSheet?: (sheetId: string) => ModelFormulaBindings | undefined): Workbook {
   const plans: Record<string, Record<string, { declaration: string; edits: FormulaNameEdit[] }>> = {};
   const models = Object.fromEntries(Object.entries(after.dataModels ?? {}).map(([id, model]) => {
     const previous = before.dataModels?.[id];
@@ -123,7 +123,6 @@ export function projectRenamedModelFormulas(before: Workbook, after: Workbook, r
       return { ...property, formula: applyFormulaNameEdits(old.formula, edits) };
     }) }];
   }));
-  receivePlans?.(plans);
   let documents = after.documents;
   for (const sheet of Object.values(after.documents)) {
     if (!sheet.modelId || !sheet.modelFormulaBindings) continue;
@@ -133,7 +132,7 @@ export function projectRenamedModelFormulas(before: Workbook, after: Workbook, r
   return { ...after, dataModels: models, documents };
 }
 
-export function projectRenamedBindings(bindings: ModelFormulaBindings, plans: ModelFormulaEditPlan[string] | undefined): ModelFormulaBindings {
+function projectRenamedBindings(bindings: ModelFormulaBindings, plans: ModelFormulaEditPlan[string] | undefined): ModelFormulaBindings {
   if (!plans) return bindings;
   let result = bindings;
   for (const [id, plan] of Object.entries(plans)) {

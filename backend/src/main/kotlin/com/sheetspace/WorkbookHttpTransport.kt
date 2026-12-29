@@ -77,18 +77,3 @@ data class ColumnAppendResponse(
 
 @Serializable
 data class ErrorResponse(val error: String, val sheetId: String? = null, val expectedRevision: Long? = null, val actualRevision: Long? = null, val scope: String? = null)
-
-@Serializable
-data class DataModelWriteRequest(val name: String, val columns: List<ModelColumnWriteRequest>)
-
-@Serializable
-data class ModelColumnWriteRequest(
-    val id: String,
-    val name: String,
-    val kind: String,
-    val type: String,
-    val formula: String? = null,
-)
-
-@Serializable
-data class SheetModelWriteRequest(val modelId: String? = null, val modelColumnBindings: Map<String, String>? = null)

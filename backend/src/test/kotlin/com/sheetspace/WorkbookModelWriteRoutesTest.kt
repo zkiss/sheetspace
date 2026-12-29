@@ -1,251 +1,76 @@
 package com.sheetspace
 
-import io.ktor.client.HttpClient
 import io.ktor.client.request.put
-import io.ktor.client.request.get
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
-import java.nio.file.Files
-import java.nio.file.Path
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class WorkbookModelWriteRoutesTest {
+    private val id = "30000000-0000-0000-0000-000000000001"
+    private val model = DataModel(id, "Budget", ModelColumnType.entries.mapIndexed { index, type ->
+        ManualModelColumn("31000000-0000-0000-0000-00000000000${index + 1}", "Property $index", type)
+    })
+
     @Test
-    fun `manual model writes persist through the template-free HTTP endpoint to a reopened SQLite database`() {
-        val database = Files.createTempFile("sheetspace-model-routes-", ".sqlite")
-        val modelId = "30000000-0000-0000-0000-000000000001"
-        val firstSheet = shapedZeroRowSheet()
-        val secondSheet = shapedSheetWithValuesAndFormula()
-        val expectedSecondBindings = mapOf(
-            "31000000-0000-0000-0000-000000000001" to secondSheet.tabularContent.columns[0].value,
-            "31000000-0000-0000-0000-000000000002" to secondSheet.tabularContent.columns[1].value,
-        )
-        val firstSheetId = TEST_SHEET_1
-        val secondSheetId = TEST_SHEET_2
+    fun `manual model lifecycle persists sheet identities and metadata across SQLite reopen`() {
+        val path = tempSqlitePath()
+        val first = shapedZeroRowSheet()
+        val second = shapedSheetWithValuesAndFormula()
+        val before = testWorkbookOf(first, second)
+        val bound = before.copy(dataModels = mapOf(id to model), documents = before.documents.mapValues { (_, sheet) ->
+            sheet.copy(modelId = id, modelColumnBindings = model.columns.zip(sheet.tabularContent.columns).associate { it.first.id to it.second })
+        })
+        lateinit var expected: WorkbookState
         try {
-            SqliteWorkbookStore(database).use { store ->
-                store.saveWorkbook(
-                    testWorkbookOf(
-                        firstSheet,
-                        secondSheet,
-                    ),
-                )
+            SqliteWorkbookStore(path).use { store ->
+                store.saveWorkbook(before)
                 testApplication {
                     application { module(DefaultWorkbookApplication(store)) }
-                    createAndBindInitialModel(client, modelId, firstSheet, secondSheet)
-                    assertEquals(HttpStatusCode.OK, client.put("/api/data-models/$modelId") {
-                        jsonBody(reorderedAndRetypedModelWriteBody("Invoices"))
-                    }.status)
-                    val reattached = client.put("/api/sheets/$secondSheetId/model") {
-                        jsonBody("""{"modelId":"$modelId"}""")
-                    }.decodeBody<SheetDocumentResponse>()
-                    assertEquals(expectedSecondBindings, reattached.modelColumnBindings)
-                    assertPersistedSheetMetadata(
-                        client.get("/api/workbook/bundle").decodeBody(),
-                        firstSheet to modelId,
-                        secondSheet to modelId,
-                    )
-                    assertEquals(HttpStatusCode.OK, client.put("/api/sheets/$firstSheetId/model") {
-                        jsonBody("""{"modelId":null}""")
-                    }.status)
-
-                    val bundle = client.get("/api/workbook/bundle").decodeBody<WorkbookBundleResponse>()
-                    assertPersistedModelMetadata(bundle, modelId, firstSheetId, secondSheetId)
-                    assertPersistedSheetMetadata(bundle, firstSheet to null, secondSheet to modelId)
+                    val created = client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(before, bound)) }
+                    assertEquals(HttpStatusCode.OK, created.status)
+                    val saved = created.decodeBody<ModelLifecycleResponse>().workbook.toLifecycleWorkbook()
+                    val renamed = model.copy(name = "Renamed", columns = model.columns.reversed())
+                    val next = saved.copy(dataModels = mapOf(id to renamed)).replaceSheet(saved.documents.getValue(first.id).copy(modelId = null, modelColumnBindings = emptyMap()))
+                    val edited = client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(saved, next)) }
+                    assertEquals(HttpStatusCode.OK, edited.status)
+                    expected = edited.decodeBody<ModelLifecycleResponse>().workbook.toLifecycleWorkbook()
+                    assertEquals(renamed, expected.dataModels.getValue(id))
+                    assertEquals(first, expected.documents.getValue(first.id).copy(revision = first.revision))
+                    assertEquals(bound.documents.getValue(second.id), expected.documents.getValue(second.id).copy(revision = second.revision))
                 }
             }
-
-            assertReopenedModel(database, modelId, firstSheet, secondSheet, expectedSecondBindings)
-        } finally {
-            Files.deleteIfExists(database)
-            Files.deleteIfExists(database.resolveSibling("${database.fileName}-wal"))
-            Files.deleteIfExists(database.resolveSibling("${database.fileName}-shm"))
-        }
-    }
-
-    private fun assertReopenedModel(
-        database: Path,
-        modelId: String,
-        firstSheet: SheetDocument,
-        secondSheet: SheetDocument,
-        expectedSecondBindings: Map<String, String>,
-    ) {
-        SqliteWorkbookStore(database).use { store ->
-            testApplication {
-                application { module(DefaultWorkbookApplication(store)) }
-                assertPersistedModelMetadata(
-                    client.get("/api/workbook/bundle").decodeBody(),
-                    modelId,
-                    firstSheet.id.value,
-                    secondSheet.id.value,
-                )
-                assertPersistedSheetMetadata(
-                    client.get("/api/workbook/bundle").decodeBody(),
-                    firstSheet to null,
-                    secondSheet to modelId,
-                )
-                assertEquals(
-                    expectedSecondBindings,
-                    client.get("/api/workbook/bundle").decodeBody<WorkbookBundleResponse>()
-                        .documents.single { it.id == secondSheet.id.value }.modelColumnBindings,
-                )
-            }
-        }
-    }
-
-    private suspend fun createAndBindInitialModel(client: HttpClient, modelId: String, firstSheet: SheetDocument, secondSheet: SheetDocument) {
-        assertEquals(HttpStatusCode.OK, client.put("/api/data-models/$modelId") {
-            jsonBody(allTypesModelWriteBody("Invoice"))
-        }.status)
-        assertEquals(HttpStatusCode.OK, client.put("/api/sheets/${firstSheet.id.value}/model") {
-            jsonBody("""{"modelId":"$modelId"}""")
-        }.status)
-        assertEquals(HttpStatusCode.OK, client.put("/api/sheets/${secondSheet.id.value}/model") {
-            jsonBody("""{"modelId":"$modelId"}""")
-        }.status)
-        val expectedFirstBindings = mapOf(
-            "31000000-0000-0000-0000-000000000004" to firstSheet.tabularContent.columns[0].value,
-            "31000000-0000-0000-0000-000000000003" to firstSheet.tabularContent.columns[1].value,
-            "31000000-0000-0000-0000-000000000002" to firstSheet.tabularContent.columns[2].value,
-        )
-        assertEquals(
-            expectedFirstBindings,
-            client.get("/api/workbook/bundle").decodeBody<WorkbookBundleResponse>()
-                .documents.single { it.id == firstSheet.id.value }.modelColumnBindings,
-        )
-        assertPersistedSheetMetadata(
-            client.get("/api/workbook/bundle").decodeBody(),
-            firstSheet to modelId,
-            secondSheet to modelId,
-        )
+            SqliteWorkbookStore(path).use { assertEquals(expected, it.loadWorkbookBundle()) }
+        } finally { deleteSqliteArtifacts(path) }
     }
 
     @Test
-    fun `manual model declaration edits and sheet bindings persist through HTTP`() = testWorkbookApplication { application ->
-        val inputs = client.createSheet()
-        val outputs = application.createSheet(CreateSheetCommand("Outputs"))
-        val modelId = "30000000-0000-0000-0000-000000000001"
-
-        val created = client.put("/api/data-models/$modelId") {
-            jsonBody(modelWriteBody("Quantity"))
-        }
-        val firstBinding = client.put("/api/sheets/${inputs.id}/model") {
-            jsonBody("""{"modelId":"$modelId"}""")
-        }
-        val secondBinding = client.put("/api/sheets/${outputs.id.value}/model") {
-            jsonBody("""{"modelId":"$modelId"}""")
-        }
-        val edited = client.put("/api/data-models/$modelId") {
-            jsonBody(modelWriteBody("Units"))
-        }
-
-        assertEquals(HttpStatusCode.OK, created.status)
-        assertEquals(HttpStatusCode.OK, firstBinding.status)
-        assertEquals(HttpStatusCode.OK, secondBinding.status)
-        assertEquals(HttpStatusCode.OK, edited.status)
-        assertEquals("Units", application.loadWorkbookBundle().dataModels.getValue(modelId).columns.first().name)
-        assertEquals("Tax", application.loadWorkbookBundle().dataModels.getValue(modelId).columns[1].name)
-        assertEquals(modelId, application.loadSheet(inputs.id).modelId)
-        assertEquals(modelId, application.loadSheet(outputs.id.value).modelId)
-    }
-
-    @Test
-    fun `model binding rejects unknown declarations without changing the sheet`() = testWorkbookApplication { application ->
-        val sheet = client.createSheet()
-
-        val response = client.put("/api/sheets/${sheet.id}/model") {
-            jsonBody("""{"modelId":"30000000-0000-0000-0000-000000000001"}""")
-        }
-
-        assertEquals(HttpStatusCode.BadRequest, response.status)
-        assertEquals(ErrorResponse("unknown-data-model"), response.decodeBody())
-        assertEquals(null, application.loadSheet(sheet.id).modelId)
-    }
-
-    @Test
-    fun `model writes reject invalid declarations and allow binding removal`() = testWorkbookApplication { application ->
-        val sheet = client.createSheet()
-        val modelId = "30000000-0000-0000-0000-000000000001"
-        client.put("/api/data-models/$modelId") { jsonBody(modelWriteBody("Quantity")) }
-
-        val invalidTypes = listOf(
-            modelWriteBody("Quantity").replace("\"int\"", "\"decimal\""),
-            modelWriteBody("Quantity").replace("\"kind\":\"manual\",\"type\":\"int\"", "\"kind\":\"manual\",\"type\":\"int\",\"formula\":\"=1\""),
-            modelWriteBody("Quantity").replaceFirst("\"kind\":\"manual\"", "\"kind\":\"unknown\""),
-            modelWriteBody("Quantity").replace("\"name\":\"Tax\"", "\"name\":\"Tax\",\"formula\":\" \""),
-            modelWriteBody("Quantity").replace("\"name\":\"Invoice\"", "\"name\":\" \""),
-            modelWriteBody("Quantity").replace("\"name\":\"Tax\"", "\"name\":\"Quantity\""),
-            modelWriteBody("Quantity").replace("31000000-0000-0000-0000-000000000002", "31000000-0000-0000-0000-000000000001"),
+    fun `invalid model wire declarations are rejected atomically by lifecycle admission`() = testWorkbookApplication { application ->
+        val before = application.loadWorkbookBundle()
+        val valid = WorkbookReadTransportAdapter.dataModel(model)
+        val first = valid.columns.first()
+        val invalid = listOf(
+            valid.copy(id = "not-a-uuid"), valid.copy(name = " "),
+            valid.copy(columns = listOf(first.copy(type = "decimal"))),
+            valid.copy(columns = listOf(first.copy(kind = "unknown"))),
+            valid.copy(columns = listOf(first.copy(formula = "=1"))),
+            valid.copy(columns = listOf(first.copy(kind = "calculated", formula = " "))),
+            valid.copy(columns = listOf(first, first.copy(name = "Duplicate ID"))),
+            valid.copy(columns = listOf(first, valid.columns[1].copy(name = first.name))),
         )
-
-        invalidTypes.forEach { body ->
-            val response = client.put("/api/data-models/$modelId") { jsonBody(body) }
+        val wire = WorkbookReadTransportAdapter.bundle(before)
+        for (declaration in invalid) {
+            val response = client.put("/api/workbook/model-lifecycle") { jsonBody(Json.encodeToString(ModelLifecycleRequest(UUID.randomUUID().toString(), wire, wire.copy(dataModels = listOf(declaration))))) }
             assertEquals(HttpStatusCode.BadRequest, response.status)
-            assertEquals(ErrorResponse("invalid-data-model"), response.decodeBody())
+            assertEquals(before, application.loadWorkbookBundle())
         }
-        client.put("/api/sheets/${sheet.id}/model") { jsonBody("""{"modelId":"$modelId"}""") }
-        val removal = client.put("/api/sheets/${sheet.id}/model") { jsonBody("""{"modelId":null}""") }
-
-        assertEquals(HttpStatusCode.OK, removal.status)
-        assertEquals(null, application.loadSheet(sheet.id).modelId)
-
-        val invalidId = client.put("/api/data-models/not-a-uuid") { jsonBody(modelWriteBody("Quantity")) }
-        assertEquals(HttpStatusCode.BadRequest, invalidId.status)
-    }
-}
-
-private fun assertPersistedModelMetadata(
-    bundle: WorkbookBundleResponse,
-    modelId: String,
-    unboundSheetId: String,
-    boundSheetId: String,
-) {
-    val model = bundle.dataModels.single()
-    assertEquals(modelId, model.id)
-    assertEquals("Invoices", model.name)
-    assertEquals(
-        listOf("Label", "Quantity", "Amount", "Enabled"),
-        model.columns.map(ModelColumnResponse::name),
-    )
-    assertEquals(
-        listOf(
-            "31000000-0000-0000-0000-000000000001" to ("manual" to "boolean"),
-            "31000000-0000-0000-0000-000000000002" to ("manual" to "float"),
-            "31000000-0000-0000-0000-000000000003" to ("manual" to "int"),
-            "31000000-0000-0000-0000-000000000004" to ("manual" to "string"),
-        ),
-        model.columns.map { it.id to (it.kind to it.type) },
-    )
-    assertEquals(null, model.columns.last().formula)
-    assertEquals(null, bundle.documents.single { it.id == unboundSheetId }.modelId)
-    assertEquals(emptyMap(), bundle.documents.single { it.id == unboundSheetId }.modelColumnBindings)
-    assertEquals(modelId, bundle.documents.single { it.id == boundSheetId }.modelId)
-}
-
-private fun assertPersistedSheetMetadata(
-    bundle: WorkbookBundleResponse,
-    vararg expectedSheets: Pair<SheetDocument, String?>,
-) {
-    expectedSheets.forEach { (expected, expectedModelId) ->
-        val actual = bundle.documents.single { it.id == expected.id.value }
-        assertEquals(expectedModelId, actual.modelId)
-        assertEquals(expected.name, actual.name)
-        assertEquals(expected.frame.position, actual.frame.position)
-        assertEquals(expected.frame.size, actual.frame.size)
-        assertEquals(expected.frame.visualScale, actual.frame.visualScale)
-        assertEquals(expected.frame.zIndex, actual.frame.zIndex)
-        assertEquals(expected.presentation.rowHeights, actual.presentation.rowHeights)
-        assertEquals(expected.presentation.columnWidths, actual.presentation.columnWidths)
-        assertEquals(expected.presentation.formatOverrides, actual.presentation.formatOverrides)
-        assertEquals(expected.tabularContent.rows.map(RowId::value), actual.content.rows)
-        assertEquals(expected.tabularContent.columns.map(ColumnId::value), actual.content.columns)
-        assertEquals(
-            expected.tabularContent.cellContents.map { (coordinate, content) ->
-                CellContentResponse(coordinate.rowId.value, coordinate.columnId.value, content)
-            }.toSet(),
-            actual.content.cells.toSet(),
-        )
+        val removedRoute = client.put("/api/data-models/$id") { jsonBody("{}") }
+        assertTrue(removedRoute.status.value in 400..499)
+        assertEquals(before, application.loadWorkbookBundle())
     }
 }
 
@@ -288,37 +113,3 @@ private fun shapedSheetWithValuesAndFormula(): SheetDocument {
         ),
     )
 }
-
-private fun modelWriteBody(firstColumnName: String): String = """
-    {
-      "name":"Invoice",
-      "columns":[
-        {"id":"31000000-0000-0000-0000-000000000001","name":"$firstColumnName","kind":"manual","type":"int"},
-        {"id":"31000000-0000-0000-0000-000000000002","name":"Tax","kind":"manual","type":"float"}
-      ]
-    }
-""".trimIndent()
-
-private fun allTypesModelWriteBody(name: String): String = """
-    {
-      "name":"$name",
-      "columns":[
-        {"id":"31000000-0000-0000-0000-000000000004","name":"Enabled","kind":"manual","type":"boolean"},
-        {"id":"31000000-0000-0000-0000-000000000003","name":"Amount","kind":"manual","type":"float"},
-        {"id":"31000000-0000-0000-0000-000000000002","name":"Quantity","kind":"manual","type":"int"},
-        {"id":"31000000-0000-0000-0000-000000000001","name":"Label","kind":"manual","type":"string"}
-      ]
-    }
-""".trimIndent()
-
-private fun reorderedAndRetypedModelWriteBody(name: String): String = """
-    {
-      "name":"$name",
-      "columns":[
-        {"id":"31000000-0000-0000-0000-000000000001","name":"Label","kind":"manual","type":"boolean"},
-        {"id":"31000000-0000-0000-0000-000000000002","name":"Quantity","kind":"manual","type":"float"},
-        {"id":"31000000-0000-0000-0000-000000000003","name":"Amount","kind":"manual","type":"int"},
-        {"id":"31000000-0000-0000-0000-000000000004","name":"Enabled","kind":"manual","type":"string"}
-      ]
-    }
-""".trimIndent()

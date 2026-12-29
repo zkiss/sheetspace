@@ -42,6 +42,17 @@ it('drains and serializes before capturing induced sorting orders', async () => 
   expect(owner.pending).toBe(false);
 });
 
+it('deletes an unsorted persisted row without calculating hypothetical sorting orders', async () => {
+  const { owner, options, sheet, before } = setup();
+  delete before.documents.s!.sorting;
+  const fork = vi.spyOn(options.calculator, 'fork');
+  const row = sheet.content.rows[0]!;
+  await owner.start('s', row, options);
+  expect(fork).not.toHaveBeenCalled();
+  expect(options.deleteRecord.mock.calls[0]![2].rowOrders).toEqual([]);
+  expect(options.currentWorkbook().documents.s!.content.rows).not.toContain(row);
+});
+
 it('retains immutable identity and request across lost responses and confirms only once', async () => {
   const { owner, options, sheet, before } = setup();
   options.deleteRecord.mockRejectedValueOnce(new Error('lost'));

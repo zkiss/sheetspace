@@ -5,6 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import java.nio.file.Files
+import java.util.UUID
 
 class RecordAdmissionTest {
     private val modelId = "10000000-0000-0000-0000-000000000001"
@@ -31,6 +32,35 @@ class RecordAdmissionTest {
         val second = app.admitRecord(sheetId.value, first.sheet.revision, RowId.generate().value, mapOf(propertyId to ""), WorkbookReadTransportAdapter.bundle(first.workbook))
         assertEquals(2, second.sheet.tabularContent.rowCount)
         assertEquals(second.sheet, store.loadSheet(sheetId))
+    }
+
+    @Test
+    fun `admission validates distinct record stages only`() {
+        var inspections = 0
+        SqliteWorkbookStore.inMemory(calculatedAdmission = { current, updated ->
+            rejectCalculatedOverrides(current, updated)
+            inspections++
+        }).use { store ->
+            store.saveWorkbook(workbook())
+            val app = DefaultWorkbookApplication(store)
+            val firstRow = RowId.generate()
+            inspections = 0
+            val first = app.admitRecord(sheetId.value, 0, firstRow.value, mapOf(propertyId to "1"),
+                WorkbookReadTransportAdapter.bundle(store.loadWorkbookBundle()), listOf(RecordRowOrder(sheetId.value, listOf(firstRow.value))))
+            assertEquals(1, inspections)
+            val secondRow = RowId.generate()
+            inspections = 0
+            val second = app.admitRecord(sheetId.value, first.sheet.revision, secondRow.value, mapOf(propertyId to "2"),
+                WorkbookReadTransportAdapter.bundle(first.workbook), listOf(RecordRowOrder(sheetId.value, listOf(secondRow.value, firstRow.value))))
+            assertEquals(2, inspections)
+            assertEquals(listOf(secondRow, firstRow), second.sheet.tabularContent.rows)
+
+            inspections = 0
+            val request = RecordDeletionRequest(UUID.randomUUID().toString(), WorkbookReadTransportAdapter.bundle(second.workbook))
+            app.deleteRecord(sheetId.value, secondRow.value, request)
+            assertEquals(1, inspections)
+            assertEquals(listOf(firstRow), store.loadSheet(sheetId)!!.tabularContent.rows)
+        }
     }
 
     @Test

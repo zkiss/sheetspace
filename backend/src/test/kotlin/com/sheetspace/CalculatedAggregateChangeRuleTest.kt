@@ -72,7 +72,7 @@ class CalculatedAggregateChangeRuleTest {
 
         val saved = application.saveModelLifecycle(workbook, after)
 
-        assertTrue(calculatedContentsAreDerived(saved))
+        assertTrue(calculatedTransitionIsValid(emptyWorkbookState(), saved))
         val persisted = saved.sheetsInOrder.last()
         assertEquals(3, persisted.tabularContent.rows.size)
 
@@ -128,8 +128,8 @@ class CalculatedAggregateChangeRuleTest {
         )
         val removed = workbook.removeSheet(workbook.sheetsInOrder.first().id)
 
-        assertTrue(calculatedOverridesWereIntroduced(workbook, overridden))
-        assertFalse(calculatedOverridesWereIntroduced(workbook, removed))
+        assertFalse(calculatedTransitionIsValid(workbook, overridden))
+        assertTrue(calculatedTransitionIsValid(workbook, removed))
     }
 
     @Test
@@ -142,8 +142,8 @@ class CalculatedAggregateChangeRuleTest {
             target.updateTabularContent { content -> content.updateCell(content.addressOf(coordinate)!!, "=override") },
         )
 
-        assertFalse(calculatedOverridesWereIntroduced(withoutTarget, workbook))
-        assertTrue(calculatedOverridesWereIntroduced(withoutTarget, overridden))
+        assertTrue(calculatedTransitionIsValid(withoutTarget, workbook))
+        assertFalse(calculatedTransitionIsValid(withoutTarget, overridden))
     }
 
     @Test
@@ -151,8 +151,8 @@ class CalculatedAggregateChangeRuleTest {
         val workbook = crossSheetWorkbook()
         val target = workbook.sheetsInOrder.last()
 
-        assertTrue(calculatedOverridesWereIntroduced(workbook, workbook.replaceSheet(target.copy(modelFormulaBindings = emptyMap()))))
-        assertTrue(calculatedOverridesWereIntroduced(workbook, workbook.replaceSheet(target.copy(modelFormulaBindings = null))))
+        assertFalse(calculatedTransitionIsValid(workbook, workbook.replaceSheet(target.copy(modelFormulaBindings = emptyMap()))))
+        assertFalse(calculatedTransitionIsValid(workbook, workbook.replaceSheet(target.copy(modelFormulaBindings = null))))
     }
 
     @Test

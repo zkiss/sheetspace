@@ -67,7 +67,7 @@ class RecordReplayGuardTest {
     fun `current unrelated edits model changes and calculated tampering cannot be overwritten even with fresh guards`() {
         val mutations: List<(AtomicAdmissionScenario) -> Unit> = listOf(
             { s -> s.app.writeOneCell(s.other.id.value, "A1", "777", s.store.loadSheet(s.other.id)!!.revision) },
-            { s -> val m = s.app.loadWorkbookBundle().dataModels.getValue(LIFECYCLE_MODEL); s.app.saveDataModel(m.copy(name = "Changed")) },
+            { s -> val m = s.app.loadWorkbookBundle().dataModels.getValue(LIFECYCLE_MODEL); s.app.changeModelDeclaration(m.copy(name = "Changed")) },
             { s -> admissionSql(s.store, "UPDATE cells SET raw_content = '=999' WHERE column_id = X'${s.target.modelColumnBindings.getValue(LIFECYCLE_OUTPUT).value.replace("-", "")}'") },
             { s -> admissionSql(s.store, "UPDATE sheet_documents SET model_formula_bindings = '{}' ") },
             { s -> admissionSql(s.store, "DELETE FROM sheet_model_column_bindings") },

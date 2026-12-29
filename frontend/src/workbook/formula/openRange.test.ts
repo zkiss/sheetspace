@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { addDataModel, setSheetModelId } from '@workbook/mutations/dataModel';
 import { parseUserFormulaSyntax } from './syntax';
 import { prepareUserFormula } from './formulaPreparation';
 import { cellIdentityAt } from '../core/cellIdentity';
@@ -8,15 +7,12 @@ import { copyStoredFormula } from './storedFormulaCopy';
 import { projectStoredFormula } from './storedFormulaProjection';
 
 function modelWorkbook() {
-  const initial = workbookWithSheets([sheetDocument({ id: 'sheet', name: 'Budget', rowCount: 3, columnCount: 2 })]);
-  const model = addDataModel(initial, { id: 'model', name: 'Model', columns: [
-    { id: 'revenue', name: 'Total Revenue', kind: 'manual', type: 'float' },
-    { id: 'profit', name: 'Profit', kind: 'manual', type: 'float' },
-  ] });
-  if (!model.ok) throw new Error(model.reason);
-  const bound = setSheetModelId(model.value, 'sheet', 'model');
-  if (!bound.ok) throw new Error(bound.reason);
-  return bound.value;
+  const sheet = sheetDocument({ id: 'sheet', name: 'Budget', rowCount: 3, columnCount: 2 });
+  const model = { id: 'model', name: 'Model', columns: [
+    { id: 'revenue', name: 'Total Revenue', kind: 'manual' as const, type: 'float' as const },
+    { id: 'profit', name: 'Profit', kind: 'manual' as const, type: 'float' as const },
+  ] };
+  return { ...workbookWithSheets([{ ...sheet, modelId: model.id, modelColumnBindings: { revenue: sheet.content.columns[0], profit: sheet.content.columns[1] } }]), dataModels: { model } };
 }
 
 describe('open reference syntax and storage', () => {
