@@ -112,7 +112,7 @@ internal fun applyScopedLifecycle(current: WorkbookState, request: ScopedLifecyc
         documents = documents,
         dataModels = current.dataModels - request.deletedModelIds.toSet() + decodedModels,
         functions = request.functions ?: current.functions,
-        functionRevisions = if (request.functions == null) current.functionRevisions else emptyMap(),
+        functionRevisions = request.functions?.let { resolveFunctionReplacement(current, it) } ?: current.functionRevisions,
     )
     validateLifecycleWorkbook(next)
     return next

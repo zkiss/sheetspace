@@ -85,4 +85,42 @@ class FunctionRecordAuthorityTest {
         assertTrue(app.deleteFunction(created, "rate").functions.isEmpty())
     }
 
+    @Test
+    fun `receipts match persisted records across no-op case rename and recreation`() = withSqliteStore { store ->
+        val app = DefaultWorkbookApplication(store)
+        val original = CustomFunction("Rate", emptyList(), "=1")
+        val created = app.admitFunctionWrite(FunctionWriteRequest(original, null, null))
+        assertEquals(created.version, store.loadWorkbookBundle().functionRevisions.getValue("Rate"))
+        admissionSql(store, """CREATE TRIGGER forbid_function_update BEFORE UPDATE ON workbook_functions
+            BEGIN SELECT RAISE(ABORT, 'unexpected update'); END""")
+        val unchanged = app.admitFunctionWrite(FunctionWriteRequest(original, "rate", created.version))
+        assertEquals(created, unchanged)
+        admissionSql(store, "DROP TRIGGER forbid_function_update")
+        val renamed = app.admitFunctionWrite(FunctionWriteRequest(original.copy(name = "RATE"), "Rate", created.version))
+        assertEquals(created.version.id, renamed.version.id)
+        assertEquals(created.version.revision + 1, renamed.version.revision)
+        assertEquals(renamed.version, store.loadWorkbookBundle().functionRevisions.getValue("RATE"))
+        app.admitFunctionDelete(FunctionDeleteRequest("rate", renamed.version))
+        val recreated = app.admitFunctionWrite(FunctionWriteRequest(original, null, null))
+        assertTrue(recreated.version.id != created.version.id)
+        assertEquals(recreated.version, store.loadWorkbookBundle().functionRevisions.getValue("Rate"))
+    }
+
+    @Test
+    fun `bulk replacement resolves changed revisions and leaves unchanged rows alone`() = withSqliteStore { store ->
+        val app = DefaultWorkbookApplication(store)
+        val initial = app.setFunction(app.loadWorkbookBundle(), CustomFunction("Rate", emptyList(), "=1"), null)
+        val before = app.setFunction(initial, CustomFunction("Other", emptyList(), "=2"), null)
+        val other = before.functionRevisions.getValue("Other")
+        admissionSql(store, """CREATE TRIGGER forbid_other_update BEFORE UPDATE ON workbook_functions
+            WHEN OLD.id = '${other.id}' BEGIN SELECT RAISE(ABORT, 'unrelated function rewritten'); END""")
+        val target = before.copy(functions = before.functions.map { if (it.name == "Rate") it.copy(body = "=3") else it })
+        val response = app.saveScopedLifecycle(scopedLifecycleForTest(before, target))
+        val saved = store.loadWorkbookBundle()
+        assertEquals(saved.functionRevisions, response.functionRevisions)
+        assertEquals(before.functionRevisions.getValue("Rate").id, saved.functionRevisions.getValue("Rate").id)
+        assertEquals(before.functionRevisions.getValue("Rate").revision + 1, saved.functionRevisions.getValue("Rate").revision)
+        assertEquals(other, saved.functionRevisions.getValue("Other"))
+    }
+
 }

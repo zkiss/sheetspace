@@ -1,5 +1,6 @@
 import { type SheetId } from '@workbook/core/model';
 import type { WorkbookPersistenceIntent } from '@application/core/userActions';
+import { withCurrentSheetRevisions } from '@application/core/workbookTransaction';
 import { WorkbookApiError, workbookApi, type WorkbookApi } from './workbookApi';
 import { type OutboxEntry, type PersistenceTransport, type TransportResult } from './workbookOutbox';
 import { WorkbookPersistenceCoordinator } from './workbookPersistenceCoordinator';
@@ -27,9 +28,7 @@ export class WorkbookPersistenceTransport implements PersistenceTransport {
       settle?.(result);
       return result;
     };
-    return intent.kind === 'delete-sheet'
-      ? this.coordinator.serializeWorkbook(execute)
-      : this.coordinator.serialize(affectedSheetIds, execute, intent.kind === 'model-lifecycle');
+    return this.coordinator.serialize(execute, intent.kind === 'model-lifecycle');
   }
   private async executeKnownSheets(intent: WorkbookPersistenceIntent, affectedSheetIds: readonly SheetId[]): Promise<TransportResult> {
     if (intent.kind === 'model-lifecycle') {
@@ -58,8 +57,7 @@ export class WorkbookPersistenceTransport implements PersistenceTransport {
     return this.record(saved);
   }
   private async requestLifecycle(intent: Extract<WorkbookPersistenceIntent, { kind: 'model-lifecycle' | 'delete-sheet' }>): Promise<SavedResult> {
-    const before = { ...intent.before, manifest: { ...intent.before.manifest, revision: Math.max(intent.before.manifest.revision, this.coordinator.currentMembershipRevision() ?? intent.before.manifest.revision) }, documents: Object.fromEntries(Object.entries(intent.before.documents).map(([id, sheet]) =>
-      [id, { ...sheet, revision: Math.max(sheet.revision, this.coordinator.revision(id) ?? sheet.revision) }])) };
+    const before = withCurrentSheetRevisions(intent.before, this.coordinator);
     const receipt = await this.method('admitModelLifecycle')(before, intent.after);
     if (!receipt?.scope || !validLifecycleWorkbook(receipt.workbook)) throw new Error('Invalid workbook mutation response.');
     if (receipt.scope.membershipChanged) this.coordinator.recordMembershipRevision(receipt.workbook.manifest.revision);

@@ -148,7 +148,7 @@ describe('useGridAxisCreationOperations', () => {
     const wait = deferred<void>();
     const appendRow = vi.fn();
     const { coordinator, hook, sheet } = renderAxisOperations({ apiClient: { appendRow } });
-    const predecessor = coordinator.serialize([sheet.id], () => wait.promise);
+    const predecessor = coordinator.serialize(() => wait.promise);
 
     act(() => hook.result.current.appendRow(sheet.id));
     act(() => coordinator.confirmSheetMissing(sheet.id));
@@ -209,7 +209,7 @@ it.each(['deletion', 'missing'] as const)('does not dispatch an owner waiting wh
   const coordinator = new WorkbookPersistenceCoordinator();
   const appendRow = vi.fn();
   const createSorted = vi.fn();
-  const prior = coordinator.serializeWorkbook(() => wait.promise);
+  const prior = coordinator.serialize(() => wait.promise);
   const { result } = renderHook(() => useGridAxisCreationOperations({ currentWorkbook: () => workbook, persistenceCoordinator: coordinator, reconcile: vi.fn(), createSorted, resolvedApiClient: { appendRow }, setWorkbook: () => {} }));
   act(() => result.current.appendRow('a'));
   act(() => { if (reason === 'deletion') result.current.prepareSheetDeletion('a'); else coordinator.confirmSheetMissing('a'); });

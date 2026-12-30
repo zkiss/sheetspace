@@ -10,7 +10,7 @@ export type FunctionCommandOptions = WorkbookSnapshotContext & {
 };
 
 export function persistFunctionCommand(intent: FunctionIntent, options: FunctionCommandOptions): Promise<Workbook> {
-  return options.coordinator.serializeWorkbook(async () => {
+  return options.coordinator.serialize(async () => {
     const before = options.currentWorkbook();
     const result = intent.kind === 'set' ? setFunction(before, intent.declaration, intent.previousName) : deleteFunction(before, intent.name);
     if (!result.ok) throw new MutationRejected(`Function declaration rejected: ${result.reason}`);

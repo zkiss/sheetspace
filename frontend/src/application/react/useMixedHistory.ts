@@ -22,7 +22,7 @@ export function useMixedHistory(options: Omit<AxisOptions, 'setReplayFailure' | 
 }) {
   const [orderFailure, setOrderFailure] = useState<WorkbookController['orderReplayFailure']>();
   const extraction = useExtractionReplay({
-    history: options.history, current: () => options.current.current, hasPending: options.hasPending, submit: options.submit,
+    history: options.history, hasPending: options.hasPending, submit: options.submit,
     clearFeedback: () => options.setCellFeedback(undefined), publishHistory: options.publishHistory,
     clearOtherFailures: () => setOrderFailure(undefined),
   });
@@ -41,6 +41,14 @@ export function useMixedHistory(options: Omit<AxisOptions, 'setReplayFailure' | 
     options.setCellFeedback(feedback);
     options.publishHistory();
   }
+  function rejectBlocked(direction: 'undo' | 'redo') {
+    const transaction = direction === 'undo' ? options.history.peekUndo() : options.history.peekRedo();
+    if (!transaction) return;
+    if (transaction.kind === 'axis-order') {
+      setOrderFailure(options.hasPendingAxisCreation?.(transaction.order.sheetId) ? 'pending-axis-creation' : 'pending-model-transition');
+    } else if (transaction.kind === 'extraction') extraction.rejectPending();
+    else options.setMutationFailure('pending-model-transition');
+  }
   function replay(direction: 'undo' | 'redo') {
     const transaction = direction === 'undo' ? options.history.peekUndo() : options.history.peekRedo();
     if (!transaction) return;
@@ -49,9 +57,9 @@ export function useMixedHistory(options: Omit<AxisOptions, 'setReplayFailure' | 
     if (transaction.kind === 'semantic') return options.replaySemantic(transaction, direction);
     if (transaction.kind === 'model-record') return options.replayRecord(transaction, direction);
     if (transaction.kind === 'extraction') return extraction.replay(transaction, direction);
-    if (transaction.kind === 'axis-order' && transaction.order) return axis.replay(transaction.order, direction);
+    if (transaction.kind === 'axis-order') return axis.replay(transaction.order, direction);
     if (options.hasPending()) return;
-    const presentationSheetId = transaction.formatting?.sheetId ?? transaction.axisSize?.sheetId;
+    const presentationSheetId = transaction.kind === 'formatting' ? transaction.formatting.sheetId : transaction.kind === 'axis-size' ? transaction.axisSize.sheetId : undefined;
     if ((presentationSheetId && options.admissionLocks.current.has(presentationSheetId))
       || transaction.affected.sheetIds.some((id) => options.admissionLocks.current.has(id))
       || transaction.writes.some((write) => options.admissionLocks.current.has(write.sheetId))) {
@@ -59,7 +67,7 @@ export function useMixedHistory(options: Omit<AxisOptions, 'setReplayFailure' | 
       return;
     }
     const source = options.current.current;
-    if (transaction.kind === 'operation' && transaction.operation) {
+    if (transaction.kind === 'operation') {
       const { before, after } = transaction.operation;
       const result = replayWorkbookOperation(source, direction === 'undo' ? after : before, direction === 'undo' ? before : after);
       if (!result.ok || !result.value.persistence) { options.setMutationFailure('stale-history'); return; }
@@ -69,7 +77,7 @@ export function useMixedHistory(options: Omit<AxisOptions, 'setReplayFailure' | 
       completeReplay(direction, transaction.identity, undefined);
       return;
     }
-    if (transaction.kind === 'axis-size' && transaction.axisSize) {
+    if (transaction.kind === 'axis-size') {
       const { sheetId, before, after } = transaction.axisSize;
       const operationId = crypto.randomUUID();
       const result = applyWorkbookOperation(source, { kind: 'write-axis-sizes', operationId, sheetId, writes: direction === 'undo' ? before : after });
@@ -82,7 +90,7 @@ export function useMixedHistory(options: Omit<AxisOptions, 'setReplayFailure' | 
       completeReplay(direction, transaction.identity, undefined);
       return;
     }
-    if (transaction.kind === 'formatting' && transaction.formatting) {
+    if (transaction.kind === 'formatting') {
       const { sheetId, before, after } = transaction.formatting;
       const operationId = crypto.randomUUID();
       const result = applyWorkbookOperation(source, { kind: 'write-number-formats', operationId, sheetId, writes: direction === 'undo' ? before : after });
@@ -103,5 +111,5 @@ export function useMixedHistory(options: Omit<AxisOptions, 'setReplayFailure' | 
     options.enqueue(operationId, applied.persistence);
     completeReplay(direction, transaction.identity, cellHistoryFeedback(operationId, applied.persistence.writes, applied.affected, source, options.formulaResults));
   }
-  return { replay, reorder: axis.reorder, clearFeedback, orderFailure, extractionFailure: extraction.failure };
+  return { replay, rejectBlocked, reorder: axis.reorder, clearFeedback, orderFailure, extractionFailure: extraction.failure };
 }

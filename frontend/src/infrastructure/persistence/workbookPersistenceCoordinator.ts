@@ -1,5 +1,5 @@
 import type { SheetId, Workbook } from '@workbook/core/model';
-import { MutationRejected, type WorkbookSnapshotContext, type WorkbookTransaction, type WorkbookTransactionContext, type WorkbookTransactionCoordinator } from '@application/core/workbookTransaction';
+import { MutationRejected, type WorkbookSnapshotContext, type WorkbookTransactionCoordinator } from '@application/core/workbookTransaction';
 import type { WorkbookOperationId } from '@application/core/userActions';
 
 export type MissingSheetSource = {
@@ -25,19 +25,11 @@ export class WorkbookPersistenceCoordinator implements WorkbookTransactionCoordi
   private membershipRevision?: number;
   private readonly missingSheetIds = new Set<SheetId>();
   private readonly missingSheetListeners = new Set<MissingSheetListener>();
-  async transactWorkbook<T>(context: WorkbookTransactionContext, request: (transaction: WorkbookTransaction) => Promise<T>): Promise<T> {
+  reloadWorkbook(context: WorkbookSnapshotContext): Promise<Workbook> {
     return this.schedule(async () => {
-      const adopt = (workbook: Workbook) => this.adoptWorkbookSnapshot(workbook, context);
-      const capture = async () => {
-        const workbook = await context.loadWorkbook();
-        adopt(workbook);
-        return workbook;
-      };
-      return request({
-        capture,
-        adopt,
-        dispatch: (send) => send(),
-      });
+      const workbook = await context.loadWorkbook();
+      this.adoptWorkbookSnapshot(workbook, context);
+      return workbook;
     }, true);
   }
 
@@ -61,12 +53,7 @@ export class WorkbookPersistenceCoordinator implements WorkbookTransactionCoordi
   beforeRecovery() { const snapshot = this.failedSnapshot; this.failedSnapshot = undefined; return snapshot; }
 
   /** Every mutation reserves its place immediately, while optimistic UI updates remain local. */
-  serializeWorkbook<T>(request: () => Promise<T>, captureFailureSnapshot = false): Promise<T> {
-    return this.schedule(request, false, captureFailureSnapshot);
-  }
-
-  serialize<T>(sheetIds: readonly SheetId[], request: () => Promise<T>, captureFailureSnapshot = false): Promise<T> {
-    void sheetIds;
+  serialize<T>(request: () => Promise<T>, captureFailureSnapshot = false): Promise<T> {
     return this.schedule(request, false, captureFailureSnapshot);
   }
 

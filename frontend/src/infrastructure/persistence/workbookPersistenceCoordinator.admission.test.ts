@@ -10,9 +10,9 @@ describe('complete workbook reservations', () => {
     const predecessor = deferred<void>();
     const admission = deferred<void>();
     const events: string[] = [];
-    const first = coordinator.serialize(['other'], async () => { await predecessor.promise; events.push('predecessor'); });
-    const atomic = coordinator.serializeWorkbook(async () => { events.push('capture'); await admission.promise; events.push('adopt'); });
-    const next = coordinator.serialize(['new-sheet'], async () => { events.push('successor'); });
+    const first = coordinator.serialize(async () => { await predecessor.promise; events.push('predecessor'); });
+    const atomic = coordinator.serialize(async () => { events.push('capture'); await admission.promise; events.push('adopt'); });
+    const next = coordinator.serialize(async () => { events.push('successor'); });
     expect(events).toEqual([]);
     predecessor.resolve();
     await first;
@@ -32,8 +32,8 @@ describe('complete workbook reservations', () => {
     coordinator.setRecovery({ currentWorkbook: () => workbook, loadWorkbook, reconcile });
     const send = vi.fn(async () => { await pending.promise; });
     const stale = vi.fn();
-    const first = coordinator.serialize(['a'], send);
-    const queued = coordinator.serialize(['b'], async () => { stale(); });
+    const first = coordinator.serialize(send);
+    const queued = coordinator.serialize(async () => { stale(); });
     pending.reject(new Error('connection lost'));
     await expect(first).rejects.toThrow('connection lost');
     await expect(queued).rejects.toThrow('previous save failed');
@@ -42,7 +42,7 @@ describe('complete workbook reservations', () => {
     expect(loadWorkbook).toHaveBeenCalledOnce();
     expect(reconcile).toHaveBeenCalledOnce();
     expect(coordinator.beforeRecovery()).toBeUndefined();
-    await coordinator.serialize(['b'], async () => { stale(); });
+    await coordinator.serialize(async () => { stale(); });
     expect(stale).toHaveBeenCalledOnce();
   });
 
@@ -50,7 +50,7 @@ describe('complete workbook reservations', () => {
     const coordinator = new WorkbookPersistenceCoordinator();
     const workbook = workbookWithSheets([sheetDocument({ id: 'one', name: 'One' })]);
     coordinator.setRecovery({ currentWorkbook: () => workbook, loadWorkbook: async () => workbook, reconcile: () => {} });
-    await expect(coordinator.serialize(['one'], async () => { throw new Error('offline'); }, true)).rejects.toThrow('offline');
+    await expect(coordinator.serialize(async () => { throw new Error('offline'); }, true)).rejects.toThrow('offline');
     expect(coordinator.beforeRecovery()).toBe(workbook);
     expect(coordinator.beforeRecovery()).toBeUndefined();
   });
@@ -59,16 +59,16 @@ describe('complete workbook reservations', () => {
     const coordinator = new WorkbookPersistenceCoordinator();
     const held = deferred<void>();
     const second = vi.fn();
-    const first = coordinator.serializeWorkbook(async () => { await held.promise; throw new Error('failed'); });
-    const next = coordinator.serializeWorkbook(async () => { second(); });
+    const first = coordinator.serialize(async () => { await held.promise; throw new Error('failed'); });
+    const next = coordinator.serialize(async () => { second(); });
     expect(second).not.toHaveBeenCalled();
     held.resolve();
     await expect(first).rejects.toThrow('failed');
     await expect(next).rejects.toThrow('previous save failed');
     expect(second).not.toHaveBeenCalled();
     const workbook = workbookWithSheets([]);
-    await coordinator.transactWorkbook({ currentWorkbook: () => workbook, loadWorkbook: async () => workbook, reconcile: () => {} }, ({ capture }) => capture());
-    await coordinator.serializeWorkbook(async () => { second(); });
+    await coordinator.reloadWorkbook({ currentWorkbook: () => workbook, loadWorkbook: async () => workbook, reconcile: () => {} });
+    await coordinator.serialize(async () => { second(); });
     expect(second).toHaveBeenCalledOnce();
   });
 });
@@ -93,8 +93,7 @@ describe('authoritative workbook adoption', () => {
       expect(coordinator.isSheetMissing(removed.id)).toBe(true);
       events.push('published');
     });
-    await coordinator.transactWorkbook({ currentWorkbook: () => before, loadWorkbook: async () => incoming, reconcile },
-      async ({ capture }) => capture());
+    await coordinator.reloadWorkbook({ currentWorkbook: () => before, loadWorkbook: async () => incoming, reconcile });
     expect(events).toEqual(['missing', 'published']);
   });
 
@@ -104,8 +103,7 @@ describe('authoritative workbook adoption', () => {
     const before = workbookWithSheets([sheet]);
     const reconcile = vi.fn();
     coordinator.recordRevision(sheet.id, 2);
-    await expect(coordinator.transactWorkbook({ currentWorkbook: () => before, loadWorkbook: async () => incoming as unknown as Workbook, reconcile },
-      async ({ capture }) => capture())).rejects.toThrow('Could not load the latest workbook.');
+    await expect(coordinator.reloadWorkbook({ currentWorkbook: () => before, loadWorkbook: async () => incoming as unknown as Workbook, reconcile })).rejects.toThrow('Could not load the latest workbook.');
     expect(reconcile).not.toHaveBeenCalled();
     expect(coordinator.revision(sheet.id)).toBe(2);
   });

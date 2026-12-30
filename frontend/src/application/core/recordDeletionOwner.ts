@@ -3,17 +3,17 @@ import { deleteRow } from './deleteRow';
 import type { RecordDeletionRequest, RecordDeletionResult } from './recordReplay';
 import { applyRecordReceipt } from './scopedRecord';
 import { settleSortingIfNeeded } from './settleSorting';
-import { MutationRejected, withCurrentSheetRevisions, type WorkbookTransactionContext, type WorkbookTransactionCoordinator } from './workbookTransaction';
+import { MutationRejected, withCurrentSheetRevisions, type WorkbookSnapshotContext, type WorkbookTransactionCoordinator } from './workbookTransaction';
 import { captureLocalRecord } from './localRecordReplay';
 
-export type RecordDeletionOptions = WorkbookTransactionContext & {
+export type RecordDeletionOptions = WorkbookSnapshotContext & {
   coordinator: WorkbookTransactionCoordinator;
   calculator: FormulaCalculation;
   deleteRecord: (sheetId: string, rowId: string, request: RecordDeletionRequest) => Promise<RecordDeletionResult>;
 };
 
 export async function deleteEntryRecord(sheetId: string, rowId: string, options: RecordDeletionOptions) {
-  return options.coordinator.serializeWorkbook(async () => {
+  return options.coordinator.serialize(async () => {
     const before = withCurrentSheetRevisions(options.currentWorkbook(), options.coordinator);
     const sheet = before.documents[sheetId];
     if (!sheet?.modelId || !before.dataModels?.[sheet.modelId]) throw new MutationRejected('The record is no longer available.');

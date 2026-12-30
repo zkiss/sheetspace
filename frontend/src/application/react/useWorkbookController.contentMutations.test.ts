@@ -284,6 +284,25 @@ describe('useWorkbookController content mutations', () => {
     await waitFor(() => expect(apiClient.writeCells).toHaveBeenCalledTimes(2));
   });
 
+  it('disables replay while an explicit reload is held and restores it after reload failure', async () => {
+    const sheet = positionedSheet('sheet-inputs', 'Inputs', { x: 0, y: 0 });
+    const reload = deferred<import('@workbook/core/model').Workbook>();
+    const apiClient = autosaveClient({ loadWorkbook: vi.fn(() => reload.promise) });
+    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]), apiClient }));
+    act(() => result.current.commands.updateCellContent(sheet.id, 'A1', 'changed'));
+    await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+    expect(result.current.canUndo).toBe(true);
+    act(() => result.current.commands.retryFailedSaves());
+    await waitFor(() => expect(apiClient.loadWorkbook).toHaveBeenCalledOnce());
+    expect(result.current.canUndo).toBe(false);
+    const before = result.current.workbook;
+    act(() => result.current.commands.undo());
+    expect(result.current.workbook).toBe(before);
+    expect(apiClient.writeCells).toHaveBeenCalledTimes(1);
+    await act(async () => { reload.reject(new Error('offline')); });
+    await waitFor(() => expect(result.current.canUndo).toBe(true));
+  });
+
   it('reloads authoritative state after a failed save without resubmitting', async () => {
     const initialSheet = positionedSheet('sheet-inputs', 'Inputs', { x: 0, y: 0 });
     const staleServerSheet = documentWithCells(initialSheet, { A1: 'server value' }, 4);

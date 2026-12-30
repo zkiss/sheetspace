@@ -1,7 +1,6 @@
 package com.sheetspace
 
 import java.sql.Connection
-import java.util.UUID
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -19,14 +18,12 @@ internal class SqliteFunctionStorage(private val connection: Connection) {
         }
 
     fun persist(current: WorkbookState, updated: WorkbookState) {
-        val existing = load().associateBy { it.version.id }
+        val existing = current.functions.associate { declaration ->
+            val version = current.functionRevisions.getValue(declaration.name)
+            version.id to FunctionRecord(declaration, version)
+        }
         val desired = updated.functions.map { declaration ->
-            val supplied = updated.functionRevisions[declaration.name]
-            val previous = current.functionRevisions[declaration.name]
-            val version = supplied ?: previous ?: FunctionRevision(UUID.randomUUID().toString(), 0)
-            val old = existing[version.id]
-            val revision = old?.let { it.version.revision + if (it.declaration == declaration) 0 else 1 } ?: version.revision
-            declaration to version.copy(revision = revision)
+            declaration to updated.functionRevisions.getValue(declaration.name)
         }
         val desiredIds = desired.map { it.second.id }.toSet()
         for (id in existing.keys - desiredIds) delete(id)

@@ -11,10 +11,10 @@ it('does not move a different history entry when an extraction settles late', ()
   let settle = () => {};
   const publishHistory = vi.fn();
   const { result } = renderHook(() => useExtractionReplay({
-    history, current: () => workbook, hasPending: () => false, clearFeedback: vi.fn(), publishHistory,
+    history, hasPending: () => false, clearFeedback: vi.fn(), publishHistory,
     submit: (transform, success) => {
       const prepared = transform(workbook);
-      settle = success;
+      settle = () => success(workbook, workbook);
       return { result: prepared, completion: Promise.resolve(prepared) };
     },
   }));

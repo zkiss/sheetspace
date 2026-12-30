@@ -83,9 +83,9 @@ describe('presentation persistence', () => {
     const transport = new WorkbookPersistenceTransport({ writeAxisSizes: size }, coordinator);
     const presentation = transport.execute({ intent, affectedSheetIds: [document.id] });
     const append = vi.fn(async () => { expect(coordinator.revision(document.id)).toBe(2); coordinator.recordRevision(document.id, 3); });
-    const structure = coordinator.serialize([document.id], append);
+    const structure = coordinator.serialize(append);
     const unrelated = vi.fn(async () => undefined);
-    const later = coordinator.serialize(['other'], unrelated);
+    const later = coordinator.serialize(unrelated);
     await Promise.resolve();
     expect(size).toHaveBeenCalledTimes(1);
     expect(append).not.toHaveBeenCalled();
@@ -103,9 +103,9 @@ describe('shared persistence serialization', () => {
     const coordinator = new WorkbookPersistenceCoordinator();
     const first = deferred<void>();
     const calls: string[] = [];
-    const failed = coordinator.serialize(['a', 'b'], async () => { calls.push('first'); await first.promise; throw new Error('offline'); });
-    const second = coordinator.serialize(['b', 'c'], async () => { calls.push('second'); });
-    const third = coordinator.serialize(['other'], async () => { calls.push('third'); });
+    const failed = coordinator.serialize(async () => { calls.push('first'); await first.promise; throw new Error('offline'); });
+    const second = coordinator.serialize(async () => { calls.push('second'); });
+    const third = coordinator.serialize(async () => { calls.push('third'); });
     first.resolve();
     await expect(failed).rejects.toThrow('offline');
     await expect(second).rejects.toThrow('previous save failed');

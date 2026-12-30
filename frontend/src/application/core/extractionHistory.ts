@@ -1,14 +1,13 @@
 import { semantic } from './semanticWorkbook';
 import { equal } from './structuralEquality';
 import type { Workbook, SheetDocument } from '@workbook/core/model';
-import type { WorkbookPersistenceIntent } from './userActions';
 import type { ContentTransaction } from './contentHistory';
 import { calculatedOwnedColumns } from '@workbook/core/calculatedOwnership';
 import { cellIdentityFromKey } from '@workbook/core/cellIdentity';
 
 export type ExtractionReplayResult =
   | { ok: false; reason: 'invalid-extraction-history' | 'stale-extraction-history' | 'protected-model' }
-  | { ok: true; workbook: Workbook; persistence: WorkbookPersistenceIntent };
+  | { ok: true; workbook: Workbook };
 
 export function replayDelta(current: unknown, expected: unknown, target: unknown, live: unknown = current, destination: unknown = target): { ok: true; value: unknown } | { ok: false } {
   if (equal(expected, target)) return { ok: true, value: live };
@@ -48,26 +47,43 @@ function ordinaryChangesAreFormulaRewrites(a: SheetDocument, b: SheetDocument): 
 
 /** Prepare a compare-and-swap replay; the caller commits history only after persistence succeeds. */
 export function prepareExtractionReplay(current: Workbook, transaction: ContentTransaction, direction: 'undo' | 'redo'): ExtractionReplayResult {
-  if (transaction.kind !== 'extraction' || !transaction.snapshots) return { ok: false, reason: 'invalid-extraction-history' };
+  if (transaction.kind !== 'extraction') return { ok: false, reason: 'invalid-extraction-history' };
   const { before, after } = transaction.snapshots;
   if (!equal(before.dataModels, after.dataModels)) return { ok: false, reason: 'protected-model' };
   for (const id of new Set([...Object.keys(before.documents), ...Object.keys(after.documents)])) {
     const a = before.documents[id], b = after.documents[id];
-    if ((a?.modelId || b?.modelId) && (!a || !b || !equal(protectedContent(a, before), protectedContent(b, after)) || !ordinaryChangesAreFormulaRewrites(a, b))) return { ok: false, reason: 'protected-model' };
+    if (a?.modelId || b?.modelId) {
+      if (!a || !b || !equal(protectedContent(a, before), protectedContent(b, after)) || !ordinaryChangesAreFormulaRewrites(a, b)) return { ok: false, reason: 'protected-model' };
+      const live = current.documents[id];
+      if (live?.modelId) {
+        const ownership = { modelId: live.modelId, modelColumnBindings: live.modelColumnBindings };
+        if (!equal(protectedContent({ ...a, ...ownership }, current), protectedContent({ ...b, ...ownership }, current))) return { ok: false, reason: 'protected-model' };
+      }
+    }
   }
   const expected = direction === 'undo' ? after : before;
   const target = direction === 'undo' ? before : after;
-  const comparable = semantic(expected);
+  const replayed = replayStructural(current, expected, target);
+  return replayed.ok ? { ok: true, workbook: replayed.value } : { ok: false, reason: 'stale-extraction-history' };
+}
+
+export function replayStructural(current: Workbook, expected: Workbook, target: Workbook): { ok: true; value: Workbook } | { ok: false } {
+  const project = (workbook: Workbook) => ({ ...semantic(workbook), dataModels: workbook.dataModels ?? {} });
+  const comparable = project(expected);
   for (const [id, sheet] of Object.entries(comparable.documents)) {
     const live = current.documents[id];
-    if (!target.documents[id] && live) {
-      sheet.frame = { ...sheet.frame, position: live.frame.position, size: live.frame.size };
-    }
+    if (!target.documents[id] && live) sheet.frame = { ...sheet.frame, position: live.frame.position, size: live.frame.size };
   }
-  const replayed = replayDelta(semantic(current), { ...comparable, functions: current.functions }, { ...semantic(target), functions: current.functions }, current, target);
-  if (!replayed.ok) return { ok: false, reason: 'stale-extraction-history' };
+  const replayed = replayDelta(project(current), comparable, project(target),
+    { ...current, dataModels: current.dataModels ?? {} }, { ...target, dataModels: target.dataModels ?? {} });
+  if (!replayed.ok) return replayed;
   const next = replayed.value as Workbook;
-  next.manifest.revision = current.manifest.revision;
-  for (const [id, sheet] of Object.entries(next.documents)) sheet.revision = current.documents[id]?.revision ?? 0;
-  return { ok: true, workbook: next, persistence: { kind: 'model-lifecycle', before: structuredClone(current), after: structuredClone(next) } };
+  const documents = Object.fromEntries(Object.entries(next.documents).map(([id, sheet]) => {
+    const restored = { ...sheet, revision: current.documents[id]?.revision ?? 0 };
+    if (restored.sorting === undefined) delete restored.sorting;
+    return [id, restored];
+  }));
+  const value = { ...next, manifest: { ...next.manifest, revision: current.manifest.revision }, documents };
+  if (!current.dataModels && !Object.keys(value.dataModels ?? {}).length) delete value.dataModels;
+  return { ok: true, value };
 }

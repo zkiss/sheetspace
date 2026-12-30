@@ -3,17 +3,17 @@ import type { Workbook } from '@workbook/core/model';
 import type { ContentHistory, ContentTransaction } from '@application/core/contentHistory';
 import { prepareExtractionReplay, type ExtractionReplayResult } from '@application/core/extractionHistory';
 import type { ExtractionReplayFailure, TransitionFailure } from './workbookControllerTypes';
+import { submitStructuralHistoryReplay } from './structuralHistoryReplay';
 
 type ReplayResult = { ok: true; value: Workbook } | Extract<ExtractionReplayResult, { ok: false }> | TransitionFailure;
 
 export function useExtractionReplay(options: {
   history: ContentHistory;
-  current: () => Workbook;
   hasPending: () => boolean;
   clearFeedback: () => void;
   publishHistory: () => void;
   clearOtherFailures?: () => void;
-  submit: (transform: (current: Workbook) => ReplayResult, success: () => void) => { result: ReplayResult; completion: Promise<ReplayResult> };
+  submit: (transform: (current: Workbook) => ReplayResult, success: (before: Workbook, after: Workbook) => void) => { result: ReplayResult; completion: Promise<ReplayResult> };
 }) {
   const [failure, setFailure] = useState<ExtractionReplayFailure>();
   function replay(transaction: ContentTransaction, direction: 'undo' | 'redo') {
@@ -23,17 +23,19 @@ export function useExtractionReplay(options: {
       setFailure('pending-model-transition');
       return;
     }
-    const prepared = prepareExtractionReplay(options.current(), transaction, direction);
-    if (!prepared.ok) { setFailure(prepared.reason); return; }
-    const submission = options.submit(() => ({ ok: true, value: prepared.workbook }), () => {
-      setFailure(undefined);
-      options.clearOtherFailures?.();
-      if (options.history.commitGuarded(direction, transaction.identity)) options.publishHistory();
-    });
-    if (!submission.result.ok) setFailure(submission.result.reason);
-    else void submission.completion.then((result) => {
-      if (!result.ok) setFailure(result.reason);
+    submitStructuralHistoryReplay({
+      history: options.history, transaction, direction, submit: options.submit,
+      transform: (current) => {
+        const prepared = prepareExtractionReplay(current, transaction, direction);
+        return prepared.ok ? { ok: true, value: prepared.workbook } : prepared;
+      },
+      onCommit: () => {
+        setFailure(undefined);
+        options.clearOtherFailures?.();
+        options.publishHistory();
+      },
+      onFailure: (reason) => setFailure(reason as ExtractionReplayFailure),
     });
   }
-  return { failure, clearFailure: () => setFailure(undefined), replay };
+  return { failure, clearFailure: () => setFailure(undefined), rejectPending: () => { options.clearFeedback(); setFailure('pending-model-transition'); }, replay };
 }

@@ -14,9 +14,9 @@ export function useRecordReplay(options: {
 }) {
   const [state, setState] = useState<{ pending: boolean; error?: string }>({ pending: false });
   function replay(transaction: ContentTransaction, direction: 'undo' | 'redo') {
-    if (!transaction.record || state.pending) return;
+    if (transaction.kind !== 'model-record' || state.pending) return;
     const submission = options.submit((current) => {
-      try { return { ok: true, value: replayLocalRecord(current, transaction.record!, direction) }; }
+      try { return { ok: true, value: replayLocalRecord(current, transaction.record, direction) }; }
       catch { return { ok: false, reason: 'stale-history' }; }
     }, () => {
       if (options.history.commitGuarded(direction, transaction.identity)) options.publishHistory();
