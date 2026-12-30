@@ -32,6 +32,17 @@ describe('WorkbookPersistenceTransport', () => {
       [{ sheetId: 'a', rowId: 'r', columnId: 'c', raw: 'value' }],
     );
   });
+  it.each([
+    { sheets: [] }, { sheets: [{ sheetId: 'a', revision: 2 }, { sheetId: 'a', revision: 2 }] },
+    { sheets: [{ sheetId: 'other', revision: 2 }] }, { sheets: [{ sheetId: 'a', revision: 9 }] },
+  ])('rejects malformed or out-of-scope cell receipts', async ({ sheets }) => {
+    const transport = new WorkbookPersistenceTransport({ writeCells: vi.fn().mockResolvedValue({ sheets }) });
+    transport.recordRevision('a', 1);
+    await expect(transport.execute({ intent: { kind: 'write-cells', writes: [
+      { sheetId: 'a', rowId: 'r', columnId: 'c', beforeRaw: null, afterRaw: 'value' },
+    ] }, affectedSheetIds: ['a'] })).rejects.toThrow('Invalid cell patch response.');
+    expect(transport.revision('a')).toBe(1);
+  });
   it('does not retry a stale atomic z-order update', async () => {
     const failure = new WorkbookApiError('conflict', 409, 'sheet-revision-conflict');
     const write = vi.fn().mockRejectedValue(failure);
@@ -60,7 +71,6 @@ describe('WorkbookPersistenceTransport', () => {
   it('maps each ordinary persistence intent to its revision-aware API request', async () => {
     const api = {
       writeAxisSizes: vi.fn().mockResolvedValue({ sheetId: 'a', revision: 2 }),
-      deleteSheet: vi.fn().mockResolvedValue(undefined),
       renameSheet: vi.fn().mockResolvedValue({ sheetId: 'a', revision: 3 }),
       updateSheetPosition: vi.fn().mockResolvedValue({ sheetId: 'a', revision: 4 }),
       updateSheetFrameLayout: vi.fn().mockResolvedValue({ sheetId: 'a', revision: 5 }),
@@ -70,7 +80,6 @@ describe('WorkbookPersistenceTransport', () => {
     transport.recordRevision('a', 1);
     const entries = [
       { intent: { kind: 'write-axis-sizes' as const, sheetId: 'a', writes: [{ axis: 'row' as const, axisId: 'r', size: 30 }] }, affectedSheetIds: ['a'] },
-      { intent: { kind: 'delete-sheet' as const, sheetId: 'a' }, affectedSheetIds: ['a'] },
       { intent: rename('a', 'renamed'), affectedSheetIds: ['a'] },
       { intent: { kind: 'update-sheet-position' as const, sheetId: 'a', position: { x: 3, y: 4 } }, affectedSheetIds: ['a'] },
       { intent: { kind: 'update-sheet-frame-layout' as const, sheetId: 'a', position: { x: 3, y: 4 }, size: { width: 300, height: 200 } }, affectedSheetIds: ['a'] },
@@ -78,23 +87,61 @@ describe('WorkbookPersistenceTransport', () => {
     ];
     for (const entry of entries) await transport.execute(entry);
     expect(api.writeAxisSizes).toHaveBeenCalledWith('a', [{ axis: 'row', axisId: 'r', size: 30 }], { revision: 1 });
-    expect(api.deleteSheet).toHaveBeenCalledWith('a', { revision: 2 });
     expect(api.renameSheet).toHaveBeenCalledWith('a', 'renamed', { revision: 2 });
     expect(api.updateSheetPosition).toHaveBeenCalledWith('a', { x: 3, y: 4 }, { revision: 3 });
     expect(api.updateSheetFrameLayout).toHaveBeenCalledWith('a', { x: 3, y: 4 }, { width: 300, height: 200 }, { revision: 4 });
     expect(api.updateSheetVisualScale).toHaveBeenCalledWith('a', 0.75, { revision: 5 });
   });
 
-  it('blocks cell and z-order writes until every expected revision is known', async () => {
-    const transport = new WorkbookPersistenceTransport({ writeCells: vi.fn(), updateSheetZOrder: vi.fn() } as Partial<WorkbookApi>);
+  it('stops queued writes when an expected revision is unknown', async () => {
+    const writeCells = vi.fn(), updateSheetZOrder = vi.fn();
+    const transport = new WorkbookPersistenceTransport({ writeCells, updateSheetZOrder } as Partial<WorkbookApi>);
     await expect(transport.execute({
       intent: { kind: 'write-cells', writes: [{ sheetId: 'a', rowId: 'r', columnId: 'c', beforeRaw: null, afterRaw: 'value' }] },
       affectedSheetIds: ['a'],
-    })).resolves.toEqual({ kind: 'blocked', reason: 'Missing revision for a cell patch.' });
+    })).rejects.toThrow('Missing revision for a cell patch.');
     await expect(transport.execute({
       intent: { kind: 'update-sheet-z-order', updates: [{ sheetId: 'a', zIndex: 1 }] },
       affectedSheetIds: ['a'],
-    })).resolves.toEqual({ kind: 'blocked', reason: 'Missing revision for a z-order update.' });
+    })).rejects.toThrow('previous save failed');
+    expect(writeCells).not.toHaveBeenCalled();
+    expect(updateSheetZOrder).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, { sheetId: 'other', revision: 2 }, { sheetId: 'a', revision: 3 }])(
+    'rejects an invalid axis receipt and prevents the next queued write', async (receipt) => {
+      const writeAxisOrder = vi.fn().mockResolvedValue(receipt);
+      const renameSheet = vi.fn();
+      const transport = new WorkbookPersistenceTransport({ writeAxisOrder, renameSheet });
+      transport.recordRevision('a', 1);
+      const first = transport.execute({ intent: { kind: 'write-axis-order', sheetId: 'a', axis: 'row', before: ['r'], after: ['r'] }, affectedSheetIds: ['a'] });
+      const second = transport.execute({ intent: rename('a', 'later'), affectedSheetIds: ['a'] });
+
+      await expect(first).rejects.toThrow('Invalid axis order response.');
+      await expect(second).rejects.toThrow('previous save failed');
+      expect(writeAxisOrder).toHaveBeenCalledOnce();
+      expect(renameSheet).not.toHaveBeenCalled();
+      expect(transport.revision('a')).toBe(1);
+    },
+  );
+
+  it('does not dispatch an axis order without its revision guard', async () => {
+    const writeAxisOrder = vi.fn();
+    const transport = new WorkbookPersistenceTransport({ writeAxisOrder });
+    await expect(transport.execute({ intent: { kind: 'write-axis-order', sheetId: 'a', axis: 'row', before: ['r'], after: ['r'] }, affectedSheetIds: ['a'] }))
+      .rejects.toThrow('Missing revision for an axis order.');
+    expect(writeAxisOrder).not.toHaveBeenCalled();
+  });
+
+  it('does not dispatch z-order when all targets are known missing', async () => {
+    const { WorkbookPersistenceCoordinator } = await import('@infrastructure/persistence/workbookPersistenceCoordinator');
+    const coordinator = new WorkbookPersistenceCoordinator();
+    coordinator.confirmSheetMissing('gone');
+    const updateSheetZOrder = vi.fn();
+    const transport = new WorkbookPersistenceTransport({ updateSheetZOrder }, coordinator);
+    await expect(transport.execute({ intent: { kind: 'update-sheet-z-order', updates: [{ sheetId: 'gone', zIndex: 1 }] }, affectedSheetIds: ['gone'] }))
+      .resolves.toEqual({ kind: 'missing-sheet', sheetIds: ['gone'] });
+    expect(updateSheetZOrder).not.toHaveBeenCalled();
   });
 
   it('short-circuits known missing sheets and preserves surviving z-order work', async () => {
@@ -148,7 +195,7 @@ describe('WorkbookPersistenceTransport', () => {
     };
 
     await expect(blocked.execute({ intent, affectedSheetIds: ['known-missing', 'live'] }))
-      .resolves.toEqual({ kind: 'blocked', reason: 'Missing revision for a z-order update.' });
+      .rejects.toThrow('Missing revision for a z-order update.');
 
     const missingCoordinator = new WorkbookPersistenceCoordinator();
     missingCoordinator.confirmSheetMissing('known-missing');

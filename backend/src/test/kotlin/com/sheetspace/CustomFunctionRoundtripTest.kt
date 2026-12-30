@@ -21,7 +21,7 @@ class CustomFunctionRoundtripTest {
         try {
             val sheet = testDocument(TEST_SHEET_1, "Inputs", tabular = TabularContent(cells = mapOf("A1" to "=zero()")))
             SqliteWorkbookStore(path).use { store ->
-                store.saveWorkbook(testWorkbookOf(sheet).copy(functions = definitions))
+                store.seedWorkbook(testWorkbookOf(sheet).copy(functions = definitions))
             }
             SqliteWorkbookStore(path).use { store ->
                 assertEquals(definitions, store.loadWorkbookBundle().functions)
@@ -32,7 +32,7 @@ class CustomFunctionRoundtripTest {
                 assertEquals(definitions.drop(1) + definitions.first().copy(body = "=changed"), store.loadWorkbookBundle().functions)
                 store.updateWorkbook { it.copy(functions = emptyList()) }
                 assertEquals(emptyList(), store.loadWorkbookBundle().functions)
-                store.saveWorkbook(store.loadWorkbookBundle().copy(functions = definitions))
+                store.seedWorkbook(store.loadWorkbookBundle().copy(functions = definitions))
             }
             SqliteWorkbookStore(path).use { store -> assertEquals(definitions, store.loadWorkbookBundle().functions) }
         } finally {
@@ -44,7 +44,7 @@ class CustomFunctionRoundtripTest {
     fun `both store paths independently add update and remove functions`() {
         val path = tempSqlitePath()
         try {
-            SqliteWorkbookStore(path).use { it.saveWorkbook(testWorkbookOf(testDocument(TEST_SHEET_1, "Inputs"))) }
+            SqliteWorkbookStore(path).use { it.seedWorkbook(testWorkbookOf(testDocument(TEST_SHEET_1, "Inputs"))) }
             val updated = definitions.map { it.copy(body = it.body + " edited") }
             for (replacement in listOf(true, false)) {
                 for (expected in listOf(definitions, updated, emptyList())) {
@@ -58,7 +58,7 @@ class CustomFunctionRoundtripTest {
 
     private fun writeAndVerifyFunctions(path: Path, expected: List<CustomFunction>, replacement: Boolean) {
         SqliteWorkbookStore(path).use { store ->
-            if (replacement) store.saveWorkbook(store.loadWorkbookBundle().copy(functions = expected))
+            if (replacement) store.seedWorkbook(store.loadWorkbookBundle().copy(functions = expected))
             else store.updateWorkbook { it.copy(functions = expected) }
         }
         SqliteWorkbookStore(path).use { assertEquals(expected, it.loadWorkbookBundle().functions) }

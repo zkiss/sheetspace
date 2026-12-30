@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { workbookWithSheets } from '@test-support/workbookFactories';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 const deletion = vi.hoisted(() => ({ pending: false, error: undefined as string | undefined }));
 vi.mock('@application/react/useWorkbookController', async (importOriginal) => {
   const original = await importOriginal<typeof import('@application/react/useWorkbookController')>();

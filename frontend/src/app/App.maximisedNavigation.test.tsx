@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, expect, it, vi } from 'vitest';
 import { measuredElementGeometry, virtualGridGeometry } from '@test-support/domGeometry';
 import { sheetDocument, workbookWithLegacyFormulaFixtures } from '@test-support/workbookFactories';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 

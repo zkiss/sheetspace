@@ -98,7 +98,7 @@ class WorkbookApplicationCellPatchValidationTest {
     private fun fixture(): CellPatchFixture {
         val application = DefaultWorkbookApplication(InMemoryWorkbookStore())
         val first = application.createSheet(CreateSheetCommand("First"))
-        val second = application.createSheet(CreateSheetCommand("Second"))
+        val second = application.createSheet(CreateSheetCommand("Second", expectedMembershipRevision = 1))
         return CellPatchFixture(application, first, second, first.cellWrite("A1", "one"))
     }
 

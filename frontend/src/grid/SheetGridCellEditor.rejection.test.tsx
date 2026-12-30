@@ -6,7 +6,7 @@ import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactori
 import { cellTargetAt } from './cellInteraction';
 import { SheetGridCellEditor } from './SheetGridCellEditor';
 import { useCellEditing } from './useCellEditing';
-import { useWorkbookController } from '@application/react/useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 import { cellRawContent } from '@workbook/read/queries';
 
 it('retains and retries a shared cell draft rejected during a model transition', () => {

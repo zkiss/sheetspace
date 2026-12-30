@@ -1,6 +1,6 @@
 package com.sheetspace
 
-import io.ktor.client.request.delete
+import io.ktor.client.request.put
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
@@ -14,7 +14,7 @@ class SheetLifecycleRoutesTest {
     fun `sheet creation endpoint persists sheet for later workbook loads`() =
         testWorkbookApplication { workbookApplication ->
             val response = client.post("/api/sheets") {
-                jsonBody("""{"name":" Inputs ","position":{"x":24.0,"y":48.0}}""")
+                jsonBody("""{"expectedMembershipRevision":0,"name":" Inputs ","position":{"x":24.0,"y":48.0}}""")
             }
 
             assertEquals(HttpStatusCode.Created, response.status)
@@ -30,7 +30,7 @@ class SheetLifecycleRoutesTest {
     fun `sheet creation endpoint rejects client supplied ids`() =
         testWorkbookApplication {
             val response = client.post("/api/sheets") {
-                jsonBody("""{"id":"client-sheet","name":"Inputs"}""")
+                jsonBody("""{"expectedMembershipRevision":0,"id":"client-sheet","name":"Inputs"}""")
             }
 
             assertEquals(HttpStatusCode.BadRequest, response.status)
@@ -43,35 +43,33 @@ class SheetLifecycleRoutesTest {
         testWorkbookApplication { workbookApplication ->
             val sheetId = client.createSheet().id
 
-            val response = client.delete("/api/sheets/$sheetId") {
-                revisionHeader(workbookApplication, sheetId)
-            }
+            val before = workbookApplication.loadWorkbookBundle()
+            val response = client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(before, before.removeSheet(SheetId(sheetId)))) }
 
-            assertEquals(HttpStatusCode.NoContent, response.status)
+            assertEquals(HttpStatusCode.OK, response.status)
             assertEquals(TestWorkbook(), client.loadWorkbook())
         }
 
     @Test
-    fun `sheet deletion endpoint reports missing sheet ids`() =
-        testWorkbookApplication {
-            val response = client.delete("/api/sheets/${UUID.randomUUID()}")
-
-            assertEquals(HttpStatusCode.NotFound, response.status)
-            assertEquals(ErrorResponse(error = "sheet-not-found"), response.decodeBody<ErrorResponse>())
-        }
+    fun `sheet deletion rejects a missing identity`() = testWorkbookApplication { application ->
+        val before = application.loadWorkbookBundle()
+        val request = scopedLifecycleForTest(before, before).copy(deletedSheetIds = listOf(UUID.randomUUID().toString()), sheetIds = emptyList())
+        val response = client.put("/api/workbook/model-lifecycle") { jsonBody(testJson.encodeToString(ScopedLifecycleRequest.serializer(), request)) }
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals(before, application.loadWorkbookBundle())
+    }
 
     @Test
     fun `stale sheet deletion returns conflict without removing newer sheet state`() =
         testWorkbookApplication { workbookApplication ->
             val sheetId = client.createSheet().id
-            val initialRevision = client.loadWorkbook().sheets.single().revision
+            val before = workbookApplication.loadWorkbookBundle()
+            val initialRevision = before.documents.getValue(SheetId(sheetId)).revision
             val firstUpdate = client.patchSingleCell(workbookApplication, sheetId, "A1", "newer value")
             assertEquals(HttpStatusCode.OK, firstUpdate.status)
             val afterNewerWrite = workbookApplication.loadWorkbookBundle()
 
-            val staleDelete = client.delete("/api/sheets/$sheetId") {
-                header("If-Match", initialRevision.toString())
-            }
+            val staleDelete = client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(before, before.removeSheet(SheetId(sheetId)))) }
 
             assertEquals(HttpStatusCode.Conflict, staleDelete.status)
             assertEquals(ErrorResponse("sheet-revision-conflict", sheetId, initialRevision, initialRevision + 1), staleDelete.decodeBody<ErrorResponse>())

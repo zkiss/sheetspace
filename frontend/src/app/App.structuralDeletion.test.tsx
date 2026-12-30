@@ -3,8 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { sheetDocument, workbookWithLegacyFormulaFixtures } from '@test-support/workbookFactories';
 import { deferred, persistedWorkbookClient } from '@test-support/apiClients';
-import { App } from './App';
-import { deleteRow } from '@application/core/deleteRow';
+import { App } from '@test-support/testApp';
 
 async function deleteAxis(user: ReturnType<typeof userEvent.setup>, axis: 'row' | 'column') {
   fireEvent.keyDown(document.activeElement!, { ctrlKey: true, shiftKey: true, key: 'p' });
@@ -29,13 +28,11 @@ describe('structural deletion selection', () => {
     const user = userEvent.setup();
     const sheet = sheetDocument({ id: 'sheet', name: 'Sheet', rowCount: 1, columnCount: 1 });
     const workbook = workbookWithLegacyFormulaFixtures([bound ? { ...sheet, modelId: 'model', modelColumnBindings: { input: sheet.content.columns[0]! } } : sheet]);
-    if (bound) workbook.dataModels = { model: { id: 'model', name: 'Model', columns: [{ id: 'input', name: 'Input', kind: 'manual', type: 'float' }] } };
+    if (bound) {
+      workbook.dataModels = { model: { id: 'model', name: 'Model', columns: [{ id: 'input', name: 'Input', kind: 'manual', type: 'float' }] } };
+      workbook.modelRevisions = { model: 0 };
+    }
     const api = persistedWorkbookClient(workbook);
-    api.deleteRecord.mockImplementation(async (sheetId: string, rowId: string) => {
-      const deleted = deleteRow(workbook, sheetId, rowId);
-      if (!deleted.ok) throw new Error(deleted.reason);
-      return { rowId, workbook: deleted.value };
-    });
     render(<App initialWorkbook={workbook} apiClient={api} />);
     await user.click(screen.getByRole('cell', { name: 'Sheet A1 empty cell' }));
     await deleteAxis(user, 'row');

@@ -11,17 +11,16 @@ class LifecycleReplacementFunctionTest {
     @Test
     fun `replacement adds one authoritative function atomically and retains the function on sheet undo`() = withSqliteStore { store ->
         val existing = CustomFunction("MY_RATE", emptyList(), "=1")
-        val before = extractionWorkbook().copy(functions = listOf(existing))
+        store.seedWorkbook(extractionWorkbook().copy(functions = listOf(existing)))
+        val before = store.loadWorkbookBundle()
         val demo = replacement(before).copy(functions = before.functions + budgetStatus)
-        store.saveWorkbook(before)
         val workbookApplication = DefaultWorkbookApplication(store)
         testApplication {
             application { module(workbookApplication) }
             val payload = lifecycleBody(before, demo)
             val response = client.put("/api/workbook/model-lifecycle") { jsonBody(payload) }
             assertEquals(HttpStatusCode.OK, response.status)
-            val receipt = response.decodeBody<ModelLifecycleResponse>()
-            val saved = receipt.workbook.toLifecycleWorkbook()
+            val saved = store.loadWorkbookBundle()
             assertEquals(demo.manifest.sheetIds, saved.manifest.sheetIds)
             assertEquals(listOf(existing.name, budgetStatus.name), saved.functions.map { it.name })
             val registered = saved.functions.last()

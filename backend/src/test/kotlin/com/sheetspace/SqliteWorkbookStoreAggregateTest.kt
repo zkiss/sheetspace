@@ -22,7 +22,7 @@ class SqliteWorkbookStoreAggregateTest {
         val readEvents = mutableListOf<SheetReadEvent>()
         SqliteWorkbookStore.inMemory(readEvents::add).use { store ->
             val documents = mediumDocuments(6)
-            store.saveWorkbook(testWorkbookOf(*documents.toTypedArray()))
+            store.seedWorkbook(testWorkbookOf(*documents.toTypedArray()))
             val target = documents[3]
 
             readEvents.clear()
@@ -47,7 +47,7 @@ class SqliteWorkbookStoreAggregateTest {
         val readEvents = mutableListOf<SheetReadEvent>()
         SqliteWorkbookStore.inMemory(readEvents::add).use { store ->
             val documents = mediumDocuments(6)
-            store.saveWorkbook(testWorkbookOf(*documents.toTypedArray()))
+            store.seedWorkbook(testWorkbookOf(*documents.toTypedArray()))
             val target = documents[3]
 
             readEvents.clear()
@@ -70,7 +70,7 @@ class SqliteWorkbookStoreAggregateTest {
         val readEvents = mutableListOf<SheetReadEvent>()
         SqliteWorkbookStore.inMemory(readEvents::add).use { store ->
             val documents = mediumDocuments(25)
-            store.saveWorkbook(testWorkbookOf(*documents.toTypedArray()))
+            store.seedWorkbook(testWorkbookOf(*documents.toTypedArray()))
 
             readEvents.clear()
             assertEquals(documents, store.loadWorkbookBundle().sheetsInOrder)
@@ -98,7 +98,7 @@ class SqliteWorkbookStoreAggregateTest {
                 }
                 val sheet = testDocument(TEST_SHEET_1, "Inputs")
                 val initial = testWorkbookOf(sheet)
-                writer.saveWorkbook(initial)
+                writer.seedWorkbook(initial)
 
                 val manifestLoaded = CountDownLatch(1)
                 val mutationFinished = CountDownLatch(1)
@@ -160,7 +160,7 @@ class SqliteWorkbookStoreAggregateTest {
             )
             val workbook = testWorkbookOf(sheet)
 
-            store.saveWorkbook(workbook)
+            store.seedWorkbook(workbook)
 
             assertEquals(workbook, store.loadWorkbookBundle())
             assertEquals(sheet.tabularContent.rows, store.loadSheet(sheet.id)!!.tabularContent.rows)
@@ -171,12 +171,20 @@ class SqliteWorkbookStoreAggregateTest {
     fun `save replaces removed sheet rows`() = withSqliteStore { store ->
         val first = testDocument(TEST_SHEET_1, "Inputs")
         val second = testDocument(TEST_SHEET_2, "Outputs")
-        store.saveWorkbook(testWorkbookOf(first, second))
+        store.seedWorkbook(testWorkbookOf(first, second))
 
-        val renamed = second.rename("Renamed Outputs")
-        store.saveWorkbook(testWorkbookOf(renamed))
-
+        val before = store.loadWorkbookBundle()
+        val result = DefaultWorkbookApplication(store).saveScopedLifecycle(ScopedLifecycleRequest(
+            guards = allResourceGuardsForTest(before),
+            deletedSheetIds = listOf(first.id.value),
+            sheetIds = listOf(second.id.value),
+            sheetDeltas = listOf(ScopedSheetDelta(second.id.value, name = "Renamed Outputs")),
+        ))
+        val renamed = second.rename("Renamed Outputs").copy(revision = second.revision + 1)
+        assertEquals(listOf(SheetRevisionResponse(second.id.value, renamed.revision)), result.sheets)
+        assertEquals(before.manifest.revision + 1, result.membershipRevision)
         assertEquals(listOf(renamed), store.loadWorkbookBundle().sheetsInOrder)
+        assertNull(store.loadSheet(first.id))
     }
 
     @Test
@@ -187,17 +195,17 @@ class SqliteWorkbookStoreAggregateTest {
             revision = 9,
             sheetIds = listOf(second.id, first.id),
         )
-        store.saveWorkbook(
+        store.seedWorkbook(
             WorkbookState(manifest, mapOf(first.id to first, second.id to second)),
         )
 
-        assertEquals(listOf(second.id, first.id), store.loadManifest().sheetIds)
-        assertEquals(9, store.loadManifest().revision)
+        assertEquals(listOf(second.id, first.id), store.loadWorkbookBundle().manifest.sheetIds)
+        assertEquals(9, store.loadWorkbookBundle().manifest.revision)
         store.writeCells(
             listOf(ExpectedSheetRevision(TEST_SHEET_1, 0)),
             listOf(first.cellWrite("A1", "42")),
         )
-        assertEquals(9, store.loadManifest().revision)
+        assertEquals(9, store.loadWorkbookBundle().manifest.revision)
     }
 }
 

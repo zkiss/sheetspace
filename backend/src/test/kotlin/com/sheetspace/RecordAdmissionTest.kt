@@ -19,7 +19,7 @@ class RecordAdmissionTest {
 
     @Test
     fun `admission persists a complete record and rejects stale or duplicate requests`() = withSqliteStore { store ->
-        store.saveWorkbook(workbook())
+        store.seedWorkbook(workbook())
         val app = DefaultWorkbookApplication(store)
         val before = WorkbookReadTransportAdapter.bundle(store.loadWorkbookBundle())
         val row = RowId.generate().value
@@ -39,7 +39,7 @@ class RecordAdmissionTest {
             rejectCalculatedOverrides(current, updated)
             inspections++
         }).use { store ->
-            store.saveWorkbook(workbook())
+            store.seedWorkbook(workbook())
             val app = DefaultWorkbookApplication(store)
             val firstRow = RowId.generate()
             inspections = 0
@@ -68,7 +68,7 @@ class RecordAdmissionTest {
         val row = RowId.generate()
         val column = sheet.tabularContent.columns.single()
         val content = TabularContent(listOf(row), listOf(column), mapOf(CellCoordinate(row, column) to "42"))
-        store.saveWorkbook(initial.replaceSheet(sheet.copy(content = content)))
+        store.seedWorkbook(initial.replaceSheet(sheet.copy(content = content)))
         val app = DefaultWorkbookApplication(store)
         val before = WorkbookReadTransportAdapter.bundle(store.loadWorkbookBundle())
         assertFailsWith<WorkbookApplicationException> { app.admitRecord(sheetId.value, 0, row.value, mapOf(propertyId to "42"), before) }
@@ -87,7 +87,7 @@ class RecordAdmissionTest {
         val values = mapOf(propertyId to "42")
         try {
             val committed = SqliteWorkbookStore(path).use { store ->
-                store.saveWorkbook(original)
+                store.seedWorkbook(original)
                 val result = DefaultWorkbookApplication(store).admitRecord(sheetId.value, 0, noncanonicalRow, values, before)
                 assertEquals(row, result.rowId)
                 assertEquals(listOf(row), result.sheet.tabularContent.rows)
@@ -101,9 +101,9 @@ class RecordAdmissionTest {
                 assertFailsWith<SheetRevisionConflict> { app.admitRecord(sheetId.value, 0, row.value, values, before) }
                 assertEquals(committed.workbook, store.loadWorkbookBundle())
 
-                assertFailsWith<SheetRevisionConflict> {
+                assertEquals(WorkbookApplicationError.INVALID_MODEL_RECORD, assertFailsWith<WorkbookApplicationException> {
                     app.admitRecord(sheetId.value, committed.sheet.revision, noncanonicalRow, values, before)
-                }
+                }.error)
                 assertEquals(committed.workbook, store.loadWorkbookBundle())
             }
         } finally {
@@ -113,7 +113,7 @@ class RecordAdmissionTest {
 
     @Test
     fun `invalid submissions and stale revisions leave the sheet untouched`() = withSqliteStore { store ->
-        store.saveWorkbook(workbook())
+        store.seedWorkbook(workbook())
         val app = DefaultWorkbookApplication(store)
         val before = store.loadSheet(sheetId)!!
         val guard = WorkbookReadTransportAdapter.bundle(store.loadWorkbookBundle())
@@ -141,7 +141,7 @@ class RecordAdmissionTest {
     fun `storage failure leaves the record uncommitted`() {
         var reject = false
         SqliteWorkbookStore.inMemory(calculatedAdmission = { _, _ -> if (reject) error("storage failure") }).use { store ->
-            store.saveWorkbook(workbook())
+            store.seedWorkbook(workbook())
             reject = true
             val app = DefaultWorkbookApplication(store)
             assertRejectedWithoutPersisting<IllegalStateException>(store) {
@@ -156,7 +156,7 @@ class RecordAdmissionTest {
         val app = DefaultWorkbookApplication(store)
         assertFailsWith<WorkbookApplicationException> { app.appendRow(sheetId.value, 0) }
         assertFailsWith<WorkbookApplicationException> { app.appendColumn(sheetId.value, 0) }
-        val unbound = app.createSheet(CreateSheetCommand("Free"))
+        val unbound = app.createSheet(CreateSheetCommand("Free", expectedMembershipRevision = app.loadWorkbookBundle().manifest.revision))
         val row = app.appendRow(unbound.id.value, unbound.revision)
         assertTrue(row.rowId in row.sheet.tabularContent.rows)
         val column = app.appendColumn(unbound.id.value, row.sheet.revision)

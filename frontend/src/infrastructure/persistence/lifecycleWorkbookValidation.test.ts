@@ -8,6 +8,7 @@ it('rejects malformed or internally inconsistent workbook responses before adopt
   const workbook = workbookWithSheets([sheet]);
   expect(validLifecycleWorkbook(workbook)).toBe(true);
   const malformed = [
+    { ...workbook, functions: [{ name: 'F', body: '=1', parameters: [] }] },
     { ...workbook, dataModels: { wrong: { id: 'different', name: 'Model', columns: [] } } },
     { ...workbook, manifest: { ...workbook.manifest, sheetIds: ['s', 's'] } },
     { ...workbook, documents: { s: { ...sheet, id: 'wrong' } } },

@@ -28,7 +28,7 @@ class SqliteModelColumnBindingsTest {
         val column = sheet.tabularContent.columns[2].value
         val named = boundSheet.copy(columnNames = mapOf(column to "Owner's cost"))
         SqliteWorkbookStore.inMemory().use { store ->
-            store.saveWorkbook(workbook.replaceSheet(named))
+            store.seedWorkbook(workbook.replaceSheet(named))
             assertEquals(named.columnNames, store.loadSheet(sheet.id)!!.columnNames)
 
             store.updateWorkbook { current -> current.replaceSheet(current.findSheet(sheet.id)!!.copy(columnNames = mapOf(column to "Cost"))) }
@@ -39,9 +39,9 @@ class SqliteModelColumnBindingsTest {
     @Test
     fun `aggregate save reloads bound identities and sheet reads retain them`() {
         SqliteWorkbookStore.inMemory().use { store ->
-            store.saveWorkbook(workbook)
+            store.seedWorkbook(workbook)
 
-            assertEquals(workbook, store.loadWorkbookBundle())
+            assertEquals(withInitialModelRevisions(workbook), store.loadWorkbookBundle())
             assertEquals(boundSheet, store.loadSheet(sheet.id))
         }
     }
@@ -49,7 +49,7 @@ class SqliteModelColumnBindingsTest {
     @Test
     fun `declaration replacement retains renamed targets and removes deleted targets without binding fresh IDs`() {
         SqliteWorkbookStore.inMemory().use { store ->
-            store.saveWorkbook(workbook)
+            store.seedWorkbook(workbook)
             val application = DefaultWorkbookApplication(store)
             val replacement = model.copy(columns = listOf(
                 ManualModelColumn(freshId, "Revenue", ModelColumnType.FLOAT),
@@ -75,14 +75,14 @@ class SqliteModelColumnBindingsTest {
             boundSheet.copy(modelColumnBindings = mapOf(revenueId to sheet.tabularContent.columns[0], costId to sheet.tabularContent.columns[0])),
         )
         SqliteWorkbookStore.inMemory().use { store ->
-            store.saveWorkbook(workbook)
+            store.seedWorkbook(workbook)
             invalidSheets.forEach { invalid ->
                 val replacement = workbook.replaceSheet(invalid)
 
-                assertFailsWith<IllegalArgumentException> { store.saveWorkbook(replacement) }
-                assertEquals(workbook, store.loadWorkbookBundle())
                 assertFailsWith<IllegalArgumentException> { store.updateWorkbook { replacement } }
-                assertEquals(workbook, store.loadWorkbookBundle())
+                assertEquals(withInitialModelRevisions(workbook), store.loadWorkbookBundle())
+                assertFailsWith<IllegalArgumentException> { store.updateWorkbook { replacement } }
+                assertEquals(withInitialModelRevisions(workbook), store.loadWorkbookBundle())
             }
         }
     }

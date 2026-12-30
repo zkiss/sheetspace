@@ -121,5 +121,5 @@ function normalizeLegacyTestOverrides(sheet: SheetDocument): SheetDocument {
 }
 
 export function creationReceipt(sheet: SheetDocument, workbook: Workbook = workbookWithSheets([])) {
-  return { sheetId: sheet.id, workbook: { ...workbook, manifest: { ...workbook.manifest, sheetIds: [...workbook.manifest.sheetIds, sheet.id] }, documents: { ...workbook.documents, [sheet.id]: sheet } } };
+  return { sheet, membershipRevision: workbook.manifest.revision + 1 };
 }

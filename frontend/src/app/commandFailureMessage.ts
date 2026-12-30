@@ -5,6 +5,7 @@ type CellFailureReason = Extract<CellWriteResult, { ok: false }>['reason'] | Mov
 
 type MutationFailure = NonNullable<WorkbookController['mutationFailure']>;
 const workbookFailureMessages: Record<MutationFailure, string> = {
+  'save-failed': 'The save could not be confirmed. The workbook was reloaded.',
   'pending-model-transition': 'Wait for the pending workbook change to finish, then try again.',
   'pending-axis-creation': 'Wait for row or column creation to finish saving, then try again.',
   'pending-sheet-creation': 'Wait for sheet creation to finish saving, then try again.',
@@ -15,7 +16,7 @@ const workbookFailureMessages: Record<MutationFailure, string> = {
 };
 
 export function workbookMutationFailureMessage(reason: MutationFailure) {
-  return `${workbookFailureMessages[reason]} Your change was not applied.`;
+  return reason === 'save-failed' ? workbookFailureMessages[reason] : `${workbookFailureMessages[reason]} Your change was not applied.`;
 }
 
 const cellFailureMessages: Partial<Record<CellFailureReason, string>> = {

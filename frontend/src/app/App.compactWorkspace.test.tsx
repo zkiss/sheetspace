@@ -1,7 +1,7 @@
 import { activateCellEditor } from '@test-support/appScreen';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { smallSheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { measuredElementGeometry } from '@test-support/domGeometry';
 import { panWorkspace, resetWorkspaceViewport } from '@test-support/workspaceActions';

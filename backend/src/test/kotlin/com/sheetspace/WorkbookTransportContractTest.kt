@@ -9,9 +9,10 @@ class WorkbookTransportContractTest {
     @Test
     fun `sheet command and revision values serialize their public fields`() {
         assertEquals(
-            """{"name":"Inputs","position":{"x":10.0,"y":20.0},"frameSize":{"width":300.0,"height":200.0},"visualScale":1.5,"zIndex":2}""",
+            """{"expectedMembershipRevision":0,"name":"Inputs","position":{"x":10.0,"y":20.0},"frameSize":{"width":300.0,"height":200.0},"visualScale":1.5,"zIndex":2}""",
             testJson.encodeToString(
                 CreateSheetRequest(
+                    expectedMembershipRevision = 0,
                     name = "Inputs",
                     position = WorkspacePosition(10.0, 20.0),
                     frameSize = SheetFrameSize(300.0, 200.0),
@@ -54,8 +55,8 @@ class WorkbookTransportContractTest {
     @Test
     fun `request payloads decode optional fields to their documented defaults`() {
         assertEquals(
-            CreateSheetRequest(name = "Inputs"),
-            testJson.decodeFromString<CreateSheetRequest>("""{"name":"Inputs"}"""),
+            CreateSheetRequest(expectedMembershipRevision = 0, name = "Inputs"),
+            testJson.decodeFromString<CreateSheetRequest>("""{"expectedMembershipRevision":0,"name":"Inputs"}"""),
         )
         assertEquals(
             UpdateSheetRequest(),

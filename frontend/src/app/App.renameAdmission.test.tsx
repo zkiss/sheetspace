@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { openSheetContextMenu } from '@test-support/appScreen';
 import { positionedSheet, workbookWithSheets } from '@test-support/workbookFactories';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 
 const boundary = vi.hoisted(() => ({ reject: true }));
 vi.mock('@application/react/useWorkbookController', async (importOriginal) => {

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { autosaveClient } from '@test-support/apiClients';
 import { openSheetContextMenu } from '@test-support/appScreen';
 import { smallSheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 
 function setup() {
   const apiClient = autosaveClient();

@@ -24,15 +24,13 @@ class GridAxisCreationQueue {
   private deletingSheets = new Set<string>();
   private missingSheets = new Set<string>();
   private running = new Set<string>();
-  private idleWaiters: Array<{ sheetId: string; resolve: () => void }> = [];
 
   snapshot() { return this.entries.map((entry) => ({ ...entry })); }
   hasRunning() { return this.running.size > 0; }
   hasUnsettled() { return this.entries.some((entry) => ['queued', 'running', 'failed'].includes(entry.status)); }
   admitsOwner(operationId: string) {
     const owner = this.entries.find((entry) => entry.operationId === operationId);
-    return !!owner && owner.status === 'running' && this.running.size === 1 && this.running.has(operationId)
-      && !this.entries.some((entry) => entry.operationId !== operationId && (entry.status === 'failed' || (entry.status === 'queued' && entry.sequence < owner.sequence)));
+    return !!owner && owner.status === 'running' && this.running.has(operationId);
   }
   canExecute(entry: AxisCreation) {
     return !this.deletingSheets.has(entry.sheetId) && !this.missingSheets.has(entry.sheetId)
@@ -49,7 +47,7 @@ class GridAxisCreationQueue {
     this.entries.push({ ...entry, sequence: this.nextSequence++, status: 'queued' });
     this.publish();
   }
-  prepareSheetDeletion(sheetId: string): Promise<void> | undefined {
+  prepareSheetDeletion(sheetId: string) {
     this.deletingSheets.add(sheetId);
     let changed = false;
     for (const entry of this.entries) {
@@ -57,9 +55,7 @@ class GridAxisCreationQueue {
       entry.status = 'superseded';
       changed = true;
     }
-    if (changed) this.publish();
-    if (!this.hasRunningSheetEntry(sheetId)) return undefined;
-    return new Promise((resolve) => this.idleWaiters.push({ sheetId, resolve }));
+    if (changed) { this.releaseSuperseded(); this.publish(); }
   }
   confirmSheetMissing(sheetId: string, exceptOperationId?: string) {
     this.missingSheets.add(sheetId);
@@ -71,7 +67,7 @@ class GridAxisCreationQueue {
         changed = true;
       }
     }
-    if (changed) this.publish();
+    if (changed) { this.releaseSuperseded(); this.publish(); }
   }
   admitRecreation(sheetId: string) { this.missingSheets.delete(sheetId); }
   executeAvailable(execute: (entry: AxisCreation) => Promise<void>) {
@@ -93,34 +89,27 @@ class GridAxisCreationQueue {
       ).finally(() => {
         this.running.delete(runningEntry.operationId);
         this.publish();
-        this.resolveIdleWaiters(runningEntry.sheetId);
+        if (runningEntry.status === 'succeeded' || runningEntry.status === 'superseded') {
+          this.entries = this.entries.filter((entry) => entry !== runningEntry);
+          this.publish();
+        }
       }));
       entry = this.nextRunnable();
     }
     return executions;
   }
   private nextRunnable() {
-    if (this.running.size) return undefined;
-    return this.entries.find((candidate) => candidate.status === 'queued'
-      && !this.missingSheets.has(candidate.sheetId)
-      && !this.entries.some((earlier) =>
-      earlier.sequence < candidate.sequence
-      && earlier.sheetId === candidate.sheetId
-      && (earlier.status === 'queued' || earlier.status === 'running' || earlier.status === 'failed')));
+    return this.entries.find((entry) => entry.status === 'queued' && !this.missingSheets.has(entry.sheetId));
   }
   discardUnsettled() {
     for (const entry of this.entries) {
       if (entry.status === 'queued' || entry.status === 'failed') entry.status = 'superseded';
     }
+    this.releaseSuperseded();
     this.publish();
   }
-  private hasRunningSheetEntry(sheetId: string) {
-    return this.entries.some((entry) => entry.sheetId === sheetId && this.running.has(entry.operationId));
-  }
-  private resolveIdleWaiters(sheetId: string) {
-    const ready = this.idleWaiters.filter((waiter) => waiter.sheetId === sheetId);
-    this.idleWaiters = this.idleWaiters.filter((waiter) => waiter.sheetId !== sheetId);
-    ready.forEach(({ resolve }) => resolve());
+  private releaseSuperseded() {
+    this.entries = this.entries.filter((entry) => entry.status !== 'superseded' || this.running.has(entry.operationId));
   }
   private publish() {
     const snapshot = this.snapshot();
@@ -130,10 +119,7 @@ class GridAxisCreationQueue {
 
 /** Backend-authoritative row/column creation, kept separate from replayable workbook operations. */
 export function useGridAxisCreationOperations({
-  autosaveEnabled,
-  beforeCreate,
   createSorted,
-  waitForAxisOrders,
   hasPendingRecreation,
   currentWorkbook,
   persistenceCoordinator,
@@ -141,10 +127,7 @@ export function useGridAxisCreationOperations({
   resolvedApiClient,
   setWorkbook,
 }: {
-  autosaveEnabled: boolean;
-  beforeCreate?: () => Promise<void> | undefined;
   createSorted?: (entry: { operationId: string; sheetId: string; axis: AxisKind }) => boolean | Promise<boolean>;
-  waitForAxisOrders?: (sheetId: string) => Promise<void> | undefined;
   hasPendingRecreation?: (sheetId: string) => boolean;
   currentWorkbook: () => Workbook;
   persistenceCoordinator: WorkbookPersistenceCoordinator;
@@ -178,17 +161,11 @@ export function useGridAxisCreationOperations({
   }, [persistenceCoordinator, setWorkbook]);
 
   const execute = useCallback(async (entry: AxisCreation) => {
-    const wait = beforeCreate?.();
-    if (wait) await wait;
-    const orders = waitForAxisOrders?.(entry.sheetId);
-    if (orders) await orders;
-    const sheet = findSheetById(currentWorkbook(), entry.sheetId);
-    if (!queue.canExecute(entry) || persistenceCoordinator.isSheetMissing(entry.sheetId) || !sheet || sheet.modelId) return;
-    const sorted = createSorted?.(entry);
-    if (typeof sorted === 'boolean' ? sorted : sorted && await sorted) return;
     return persistenceCoordinator.serialize([entry.sheetId], async () => {
       const currentSheet = findSheetById(currentWorkbook(), entry.sheetId);
       if (!queue.canExecute(entry) || persistenceCoordinator.isSheetMissing(entry.sheetId) || !currentSheet || currentSheet.modelId) return;
+      const sorted = persistenceCoordinator.submitInCurrentSlot(() => createSorted?.(entry));
+      if (typeof sorted === 'boolean' ? sorted : sorted && await sorted) return;
       const request = async (revision: number | undefined) => entry.axis === 'row'
         ? (resolvedApiClient.appendRow ?? workbookApi.appendRow)(entry.sheetId, { revision })
         : (resolvedApiClient.appendColumn ?? workbookApi.appendColumn)(entry.sheetId, { revision });
@@ -206,7 +183,7 @@ export function useGridAxisCreationOperations({
       if ('rowId' in response) reconcileRef.current({ kind: 'append-row', sheetId: entry.sheetId, rowId: response.rowId });
       else reconcileRef.current({ kind: 'append-column', sheetId: entry.sheetId, columnId: response.columnId });
     });
-  }, [beforeCreate, createSorted, currentWorkbook, persistenceCoordinator, queue, recordRevision, resolvedApiClient, waitForAxisOrders]);
+  }, [createSorted, currentWorkbook, persistenceCoordinator, queue, recordRevision, resolvedApiClient]);
 
   const pump = useCallback(function pumpAvailable() {
     for (const execution of queue.executeAvailable(execute)) void execution.finally(pumpAvailable);
@@ -214,14 +191,14 @@ export function useGridAxisCreationOperations({
 
   const append = useCallback((sheetId: string, axis: AxisKind) => {
     const sheet = findSheetById(currentWorkbook(), sheetId);
-    if (!autosaveEnabled || !sheet || sheet.modelId) return;
+    if (!sheet || sheet.modelId) return;
     if (persistenceCoordinator.isSheetMissing(sheetId)) {
       if (!hasPendingRecreation?.(sheetId)) return;
     }
     queue.admitRecreation(sheetId);
     queue.enqueue({ operationId: crypto.randomUUID(), sheetId, axis });
     pump();
-  }, [autosaveEnabled, currentWorkbook, hasPendingRecreation, persistenceCoordinator, pump, queue]);
+  }, [currentWorkbook, hasPendingRecreation, persistenceCoordinator, pump, queue]);
 
   const creatingAxes: Record<string, CreatingGridAxes> = {};
   for (const entry of snapshot) {

@@ -10,7 +10,7 @@ class FunctionRecordAuthorityTest {
     fun `custom functions persist as supplied and are not evaluated to admit records`() {
         SqliteWorkbookStore.inMemory().use { store ->
             val workbook = lifecycleBoundWorkbook(lifecycleWorkbook())
-            store.saveWorkbook(workbook)
+            store.seedWorkbook(workbook)
             val app = DefaultWorkbookApplication(store)
             val declaration = CustomFunction("f", emptyList(), "=UNKNOWN(1)/0")
             val saved = app.setFunction(workbook, declaration, null)
@@ -33,7 +33,7 @@ class FunctionRecordAuthorityTest {
         val renamed = app.saveModelLifecycle(saved, saved.replaceSheet(inputs.rename("Renamed")))
         assertEquals(definition, renamed.functions.single())
         app.deleteSheet(inputs.id.value, renamed.documents.getValue(inputs.id).revision)
-        app.createSheet(CreateSheetCommand("Inputs"))
+        app.createSheet(CreateSheetCommand("Inputs", expectedMembershipRevision = app.loadWorkbookBundle().manifest.revision))
         assertEquals(definition, store.loadWorkbookBundle().functions.single())
     }
 
@@ -44,12 +44,13 @@ class FunctionRecordAuthorityTest {
         val definition = CustomFunction("Rate", emptyList(), "=1")
         val created = app.setFunction(initial, definition, null)
 
-        assertEquals(WorkbookApplicationError.INVALID_FUNCTION,
-            assertFailsWith<WorkbookApplicationException> { app.setFunction(created, definition, "Missing") }.error)
-        assertEquals(WorkbookApplicationError.INVALID_FUNCTION,
-            assertFailsWith<WorkbookApplicationException> { app.deleteFunction(created, "Missing") }.error)
+        val version = created.functionRevisions.getValue("Rate")
         assertEquals(WorkbookApplicationError.MODEL_LIFECYCLE_CONFLICT,
-            assertFailsWith<WorkbookApplicationException> { app.deleteFunction(initial, "Rate") }.error)
+            assertFailsWith<WorkbookApplicationException> { app.admitFunctionWrite(FunctionWriteRequest(definition, "Missing", version)) }.error)
+        assertEquals(WorkbookApplicationError.MODEL_LIFECYCLE_CONFLICT,
+            assertFailsWith<WorkbookApplicationException> { app.admitFunctionDelete(FunctionDeleteRequest("Missing", version)) }.error)
+        assertEquals(WorkbookApplicationError.MODEL_LIFECYCLE_CONFLICT,
+            assertFailsWith<WorkbookApplicationException> { app.admitFunctionDelete(FunctionDeleteRequest("Rate", version.copy(revision = version.revision + 1))) }.error)
         assertEquals(created, app.loadWorkbookBundle())
         assertTrue(app.deleteFunction(created, "rate").functions.isEmpty())
     }

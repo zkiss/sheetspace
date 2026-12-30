@@ -2,7 +2,7 @@ import { act, render } from '@testing-library/react';
 import { useRef, useState, type RefObject } from 'react';
 import { vi, type Mock } from 'vitest';
 import { FormulaEditorPanel } from '@application/react/FormulaEditorPanel';
-import { useWorkbookController } from '@application/react/useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 import { sheetDocument, workbookWithLegacyFormulaFixtures } from '@test-support/workbookFactories';
 import { testRect, virtualGridGeometry } from '@test-support/domGeometry';
 import { projectGridAxes } from '@grid/gridAxisProjection';
@@ -160,6 +160,7 @@ export function cellText(surface: HTMLElement, sheetId: string, cellKey: string)
 
 type CompositionApi = {
   publish: (mode: CellSelection['mode'], fromKey: string, toKey: string) => void;
+  settle: () => Promise<unknown> | undefined;
   bumpGeometryRevision: () => void;
   controller: ReturnType<typeof useWorkbookController>;
   documents: () => Readonly<Record<string, SheetDocument>>;
@@ -190,6 +191,7 @@ function ExtractionComposition({
   const sheets = sheetsInOrder(controller.workbook);
   const owner = useExtractionHandoff(sheets.map((sheet) => sheet.id));
   const [geometryRevision, setGeometryRevision] = useState(0);
+  const completionRef = useRef<Promise<unknown> | undefined>(undefined);
   const surfaceRef = useRef<HTMLElement | null>(null);
   const planeRef = useRef<HTMLDivElement | null>(null);
   const bodiesRef = useRef(new Map<string, HTMLElement>());
@@ -232,7 +234,7 @@ function ExtractionComposition({
       return;
     }
     owner.accepted(token);
-    void submission.completion.then((result) => {
+    completionRef.current = submission.completion.then((result) => {
       const error = extractionFeedback(result);
       if (error) {
         owner.cancel(token);
@@ -246,6 +248,7 @@ function ExtractionComposition({
 
   harnessRef.current = {
     publish,
+    settle: () => completionRef.current,
     bumpGeometryRevision: () => setGeometryRevision((revision) => revision + 1),
     controller,
     documents: () => controller.workbook.documents,

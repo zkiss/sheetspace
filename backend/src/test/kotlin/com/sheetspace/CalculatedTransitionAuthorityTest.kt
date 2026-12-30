@@ -22,9 +22,9 @@ class CalculatedTransitionAuthorityTest {
     }
 
     @Test
-    fun `deleted anchored target remains retained through same-state whole save`() = withSqliteStore { store ->
+    fun `deleted anchored target remains retained after lifecycle mutation`() = withSqliteStore { store ->
         val before = transitionWorkbook(anchored = true)
-        store.saveWorkbook(before)
+        store.seedWorkbook(before)
         val sheet = before.sheetsInOrder.first()
         val removed = sheet.tabularContent.rows.first()
         val after = before.replaceSheet(sheet.copy(presentation = SheetPresentation(), content = TabularContent(
@@ -36,8 +36,7 @@ class CalculatedTransitionAuthorityTest {
         val saved = application.saveModelLifecycle(before, after)
 
         assertEquals(after.documents.getValue(sheet.id).tabularContent, saved.documents.getValue(sheet.id).tabularContent)
-        assertFailsWith<WorkbookApplicationException> { application.saveModelLifecycle(before, after) }
-        store.saveWorkbook(saved)
+        assertFailsWith<SheetRevisionConflict> { application.saveModelLifecycle(before, after) }
         assertEquals(saved, store.loadWorkbookBundle())
         assertFalse(calculatedTransitionIsValid(emptyWorkbookState(), saved))
         assertFalse(calculatedTransitionIsValid(before, freshlyInstantiated(after)))
@@ -46,7 +45,7 @@ class CalculatedTransitionAuthorityTest {
     @Test
     fun `appended row uses final positions while every surviving output remains byte identical`() = withSqliteStore { store ->
         val before = transitionWorkbook()
-        store.saveWorkbook(before)
+        store.seedWorkbook(before)
         val sheet = before.sheetsInOrder.first()
         val row = RowId.generate()
         val withRow = before.replaceSheet(sheet.copy(content = TabularContent(
@@ -65,7 +64,7 @@ class CalculatedTransitionAuthorityTest {
     @Test
     fun `batch restoration cannot supply unrelated formulas or calculated columns`() = withSqliteStore { store ->
         val before = transitionWorkbook()
-        store.saveWorkbook(before)
+        store.seedWorkbook(before)
         val sheet = before.sheetsInOrder.first()
         val row = RowId.generate()
         val input = sheet.modelColumnBindings.getValue(LIFECYCLE_INPUT)
@@ -84,16 +83,39 @@ class CalculatedTransitionAuthorityTest {
             )))
             assertEquals(WorkbookApplicationError.CALCULATED_CELL_WRITE,
                 assertFailsWith<WorkbookApplicationException> { application.saveModelLifecycle(before, bad) }.error)
-            assertEquals(before, store.loadWorkbookBundle())
+            assertEquals(withInitialModelRevisions(before), store.loadWorkbookBundle())
         }
         assertEquals(appended.documents.getValue(sheet.id).tabularContent,
             application.saveModelLifecycle(before, appended).documents.getValue(sheet.id).tabularContent)
     }
 
     @Test
+    fun `restored row requires a compatible calculated instance without rewriting existing rows`() {
+        val before = transitionWorkbook()
+        val sheet = before.sheetsInOrder.first()
+        val row = RowId.generate()
+        val output = sheet.modelColumnBindings.getValue(LIFECYCLE_OUTPUT)
+        val appended = freshlyInstantiated(before.replaceSheet(sheet.copy(content = TabularContent(
+            sheet.tabularContent.rows + row, sheet.tabularContent.columns, sheet.tabularContent.cellContents,
+        ))))
+        val savedSheet = appended.documents.getValue(sheet.id)
+        val coordinate = CellCoordinate(row, output)
+        val raw = savedSheet.tabularContent.cellContents.getValue(coordinate)
+        fun withOutput(value: String?) = appended.replaceSheet(savedSheet.copy(content = TabularContent(
+            savedSheet.tabularContent.rows, savedSheet.tabularContent.columns,
+            if (value == null) savedSheet.tabularContent.cellContents - coordinate else savedSheet.tabularContent.cellContents + (coordinate to value),
+        )))
+        rejectCalculatedOverrides(before, appended, allowNewCanonicalInstances = true)
+        for (bad in listOf(null, "=123", raw.replace("*2", "*3"))) {
+            val failure = assertFailsWith<WorkbookApplicationException> { rejectCalculatedOverrides(before, withOutput(bad), allowNewCanonicalInstances = true) }
+            assertEquals(WorkbookApplicationError.CALCULATED_CELL_WRITE, failure.error)
+        }
+    }
+
+    @Test
     fun `template and output cotampering cannot reset an unchanged declaration even with zero output rows`() = withSqliteStore { store ->
         val before = transitionWorkbook()
-        store.saveWorkbook(before)
+        store.seedWorkbook(before)
         val sheet = before.sheetsInOrder.first()
         val template = sheet.modelFormulaBindings!!.getValue(LIFECYCLE_OUTPUT)
         val forged = template.copy(content = template.content.replace(sheet.tabularContent.rows.first().value, sheet.tabularContent.rows.last().value))
@@ -104,7 +126,7 @@ class CalculatedTransitionAuthorityTest {
         ))).forEach { after ->
             assertFalse(calculatedTransitionIsValid(before, after))
             assertRejectedWithoutPersisting<WorkbookApplicationException>(store) { store.updateWorkbook { after } }
-            assertRejectedWithoutPersisting<WorkbookApplicationException>(store) { store.saveWorkbook(after) }
+            assertRejectedWithoutPersisting<WorkbookApplicationException>(store) { store.updateWorkbook { after } }
         }
     }
 
@@ -181,18 +203,16 @@ class CalculatedTransitionAuthorityTest {
                 sheet.tabularContent.rows.reversed(), sheet.tabularContent.columns, sheet.tabularContent.cellContents,
             )))
             val saved = SqliteWorkbookStore(path).use { store ->
-                store.saveWorkbook(before)
+                store.seedWorkbook(before)
                 DefaultWorkbookApplication(store).saveModelLifecycle(before, after)
             }
 
             SqliteWorkbookStore(path).use { store ->
                 assertEquals(saved, store.loadWorkbookBundle())
-                store.saveWorkbook(saved)
-                assertEquals(saved, store.loadWorkbookBundle())
-                assertRejectedWithoutPersisting<WorkbookApplicationException>(store) { store.saveWorkbook(freshlyInstantiated(saved)) }
+                assertRejectedWithoutPersisting<WorkbookApplicationException>(store) { store.updateWorkbook { freshlyInstantiated(saved) } }
             }
             withSqliteStore { store ->
-                assertRejectedWithoutPersisting<WorkbookApplicationException>(store) { store.saveWorkbook(saved) }
+                assertRejectedWithoutPersisting<WorkbookApplicationException>(store) { store.updateWorkbook { saved } }
             }
         } finally {
             Files.deleteIfExists(path)

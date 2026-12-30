@@ -5,7 +5,7 @@ import type { DataModel, Workbook } from '@workbook/core/model';
 import { deferred, persistedWorkbookClient } from '@test-support/apiClients';
 import { openSheetContextMenu } from '@test-support/appScreen';
 import { positionedSheet, sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 
 afterEach(() => {
   cleanup();

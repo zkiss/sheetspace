@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import * as sheetDialogs from './SheetDialogs';
 import { autosaveClient, deferred } from '@test-support/apiClients';
 import { openCellEditor, workspaceSurface } from '@test-support/appScreen';
@@ -75,9 +75,9 @@ describe('viewport-aware sheet creation', () => {
     fireEvent.click(screen.getByRole('button', { name: /^create$/i }));
 
     const expectedScale = 1 / 1.2;
-    expect(apiClient.createSheet).toHaveBeenCalledWith(expect.objectContaining({
+    await waitFor(() => expect(apiClient.createSheet).toHaveBeenCalledWith(expect.objectContaining({
       name: 'Inputs', visualScale: expectedScale, zIndex: 10,
-    }));
+    })));
     const pending = screen.getByTestId('creating-sheet-frame');
     expect(pending).toHaveStyle({ transform: `scale(${expectedScale})`, zIndex: '10' });
 
@@ -136,9 +136,9 @@ describe('viewport-aware sheet creation', () => {
     fireEvent.change(screen.getByLabelText(/sheet name/i), { target: { value: 'Outputs' } });
     fireEvent.click(screen.getByRole('button', { name: /^create$/i }));
 
-    expect(apiClient.createSheet).toHaveBeenCalledWith(expect.objectContaining({
+    await waitFor(() => expect(apiClient.createSheet).toHaveBeenCalledWith(expect.objectContaining({
       name: 'Outputs', position: { x: 356, y: 304.00000000000006 }, visualScale: 1.2, zIndex: 1,
-    }));
+    }))); 
     await waitFor(() => expect(screen.queryByTestId('creating-sheet-frame')).not.toBeInTheDocument());
     expect(screen.queryByRole('article', { name: 'Sheet Outputs' })).not.toBeInTheDocument();
     expect(updateSheetVisualScale).not.toHaveBeenCalled();

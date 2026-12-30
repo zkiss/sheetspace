@@ -1,12 +1,12 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { findSheetById } from '@workbook/read/queries';
-import { useWorkbookController } from '@application/react/useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 import { autosaveClient, deferred } from '@test-support/apiClients';
 import { positionedSheet, sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 
 describe('useWorkbookController frame layout and z-order', () => {
-  it('persists committed frame size and anchored position together', () => {
+  it('persists committed frame size and anchored position together', async () => {
     const apiClient = autosaveClient();
     const sheet = { ...positionedSheet('sheet-inputs', 'Inputs', { x: 120, y: 80 }), revision: 6 };
     const { result } = renderHook(() =>
@@ -26,12 +26,12 @@ describe('useWorkbookController frame layout and z-order', () => {
         position: { x: 180, y: 80 },
       },
     });
-    expect(apiClient.updateSheetFrameLayout).toHaveBeenCalledWith(
+    await waitFor(() => expect(apiClient.updateSheetFrameLayout).toHaveBeenCalledWith(
       'sheet-inputs',
       { x: 180, y: 80 },
       { width: 180, height: 160 },
       { revision: 6 },
-    );
+    ));
   });
 
   it.each(['move-then-resize', 'resize-then-move'] as const)(
@@ -64,8 +64,10 @@ describe('useWorkbookController frame layout and z-order', () => {
         }
       });
 
-      expect(apiClient.updateSheetPosition).toHaveBeenCalledTimes(commandOrder === 'move-then-resize' ? 1 : 0);
-      expect(apiClient.updateSheetFrameLayout).toHaveBeenCalledTimes(commandOrder === 'resize-then-move' ? 1 : 0);
+      await waitFor(() => {
+        expect(apiClient.updateSheetPosition).toHaveBeenCalledTimes(commandOrder === 'move-then-resize' ? 1 : 0);
+        expect(apiClient.updateSheetFrameLayout).toHaveBeenCalledTimes(commandOrder === 'resize-then-move' ? 1 : 0);
+      });
 
       await act(async () => {
         firstSave.resolve({ sheetId: sheet.id, revision: 7 });
@@ -114,7 +116,7 @@ describe('useWorkbookController frame layout and z-order', () => {
       result.current.commands.resizeSheetFrame(sheet.id, { x: 180, y: 80 }, { width: 180, height: 160 });
       result.current.commands.moveSheetFrame(sheet.id, { x: 200, y: 100 });
     });
-    expect(updateSheetPosition).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(updateSheetPosition).toHaveBeenCalledTimes(1));
     expect(updateSheetFrameLayout).not.toHaveBeenCalled();
 
     firstMove.resolve({ sheetId: sheet.id, revision: 7 });
@@ -137,11 +139,13 @@ describe('useWorkbookController frame layout and z-order', () => {
     await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
   });
 
-  it('retains the in-flight resize and persists only the latest queued resize', async () => {
+  it('persists consecutive resize commands in FIFO order', async () => {
     const firstResize = deferred<{ sheetId: string; revision: number }>();
+    const middleResize = deferred<{ sheetId: string; revision: number }>();
     const finalResize = deferred<{ sheetId: string; revision: number }>();
     const updateSheetFrameLayout = vi.fn()
       .mockReturnValueOnce(firstResize.promise)
+      .mockReturnValueOnce(middleResize.promise)
       .mockReturnValueOnce(finalResize.promise);
     const apiClient = autosaveClient({ updateSheetFrameLayout });
     const sheet = { ...positionedSheet('sheet-inputs', 'Inputs', { x: 120, y: 80 }), revision: 6 };
@@ -155,7 +159,7 @@ describe('useWorkbookController frame layout and z-order', () => {
       result.current.commands.resizeSheetFrame(sheet.id, { x: 150, y: 80 }, { width: 180, height: 160 });
     });
 
-    expect(updateSheetFrameLayout).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(updateSheetFrameLayout).toHaveBeenCalledTimes(1));
     expect(updateSheetFrameLayout).toHaveBeenNthCalledWith(
       1,
       sheet.id,
@@ -168,13 +172,13 @@ describe('useWorkbookController frame layout and z-order', () => {
     await waitFor(() => expect(updateSheetFrameLayout).toHaveBeenNthCalledWith(
       2,
       sheet.id,
-      { x: 150, y: 80 },
-      { width: 180, height: 160 },
+      { x: 140, y: 80 },
+      { width: 170, height: 155 },
       { revision: 7 },
     ));
-    expect(updateSheetFrameLayout).toHaveBeenCalledTimes(2);
-
-    finalResize.resolve({ sheetId: sheet.id, revision: 8 });
+    middleResize.resolve({ sheetId: sheet.id, revision: 8 });
+    await waitFor(() => expect(updateSheetFrameLayout).toHaveBeenNthCalledWith(3, sheet.id, { x: 150, y: 80 }, { width: 180, height: 160 }, { revision: 8 }));
+    finalResize.resolve({ sheetId: sheet.id, revision: 9 });
     await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
   });
 
@@ -236,7 +240,7 @@ describe('useWorkbookController frame layout and z-order', () => {
       result.current.commands.changeSheetZOrder('sheet-c', 'up');
     });
 
-    expect(apiClient.updateSheetZOrder).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(apiClient.updateSheetZOrder).toHaveBeenCalledTimes(1));
     expect(apiClient.updateSheetZOrder).toHaveBeenNthCalledWith(1, [
       { sheetId: 'sheet-b', expectedRevision: 0, zIndex: 3 },
       { sheetId: 'sheet-c', expectedRevision: 0, zIndex: 2 },

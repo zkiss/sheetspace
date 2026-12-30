@@ -27,7 +27,7 @@ class WorkbookApplicationSheetFrameValidationTest {
     private fun fixture(): SheetFrameFixture {
         val application = DefaultWorkbookApplication(InMemoryWorkbookStore())
         val inputs = application.createSheet(CreateSheetCommand("Inputs"))
-        application.createSheet(CreateSheetCommand("Outputs"))
+        application.createSheet(CreateSheetCommand("Outputs", expectedMembershipRevision = 1))
         return SheetFrameFixture(application, inputs)
     }
 

@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 data class SheetCreationResult(val sheetId: SheetId, val workbook: WorkbookState)
 
 @Serializable
-data class SheetCreationResponse(val sheetId: String, val workbook: WorkbookBundleResponse)
+data class SheetCreationResponse(val sheet: SheetDocumentResponse, val membershipRevision: Long)
 
 @Serializable
 data class WorkbookManifestResponse(
@@ -20,6 +20,7 @@ data class WorkbookBundleResponse(
     val documents: List<SheetDocumentResponse>,
     val dataModels: List<DataModelResponse>,
     val functions: List<CustomFunction>,
+    val functionRevisions: Map<String, FunctionRevision> = emptyMap(),
 )
 
 @Serializable
@@ -42,6 +43,7 @@ data class DataModelResponse(
     val id: String,
     val name: String,
     val columns: List<ModelColumnResponse>,
+    val revision: Long,
 )
 
 @Serializable
@@ -89,8 +91,9 @@ internal object WorkbookReadTransportAdapter {
     fun bundle(workbook: WorkbookState): WorkbookBundleResponse = WorkbookBundleResponse(
         manifest = manifest(workbook.manifest),
         documents = workbook.sheetsInOrder.map(::sheetDocument),
-        dataModels = workbook.dataModels.values.map(::dataModel),
+        dataModels = workbook.dataModels.values.map { dataModel(it, workbook.modelRevisions[it.id] ?: 0) },
         functions = workbook.functions,
+        functionRevisions = workbook.functionRevisions,
     )
 
     fun sheetDocument(document: SheetDocument): SheetDocumentResponse {
@@ -126,10 +129,11 @@ internal object WorkbookReadTransportAdapter {
         )
     }
 
-    fun dataModel(model: DataModel): DataModelResponse = DataModelResponse(
+    fun dataModel(model: DataModel, revision: Long = 0): DataModelResponse = DataModelResponse(
         id = model.id,
         name = model.name,
         columns = model.columns.map(::modelColumn),
+        revision = revision,
     )
 
     private fun modelColumn(column: ModelColumn): ModelColumnResponse = when (column) {

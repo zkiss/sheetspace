@@ -8,7 +8,7 @@ class SqliteWorkbookWriterCellValidationTest {
     @Test
     fun `writer persists a cell with sheet owned row and column`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
 
         val updated = SqliteDatabase(store.jdbcUrl, null).use { database -> database.transaction { connection ->
             SqliteWorkbookWriter(connection, SqliteWorkbookReader(connection)).writeCells(
@@ -25,7 +25,7 @@ class SqliteWorkbookWriterCellValidationTest {
     @Test
     fun `writer rejects mismatched expected sheets without persisting`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
         assertRejectedWithoutPersisting<IllegalArgumentException>(store) {
             SqliteDatabase(store.jdbcUrl, null).use { database -> database.transaction { connection ->
                 SqliteWorkbookWriter(connection, SqliteWorkbookReader(connection)).writeCells(emptyList(), listOf(sheet.cellWrite("A1", "value")))
@@ -36,7 +36,7 @@ class SqliteWorkbookWriterCellValidationTest {
     @Test
     fun `writer rejects a missing cell sheet without persisting`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
         assertRejectedWithoutPersisting<NoSuchElementException>(store) {
             SqliteDatabase(store.jdbcUrl, null).use { database -> database.transaction { connection ->
                 SqliteWorkbookWriter(connection, SqliteWorkbookReader(connection)).writeCells(
@@ -51,7 +51,7 @@ class SqliteWorkbookWriterCellValidationTest {
     fun `writer rejects a foreign row without persisting`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
         val otherSheet = testDocument(TEST_SHEET_2, "Other")
-        store.saveWorkbook(testWorkbookOf(sheet, otherSheet))
+        store.seedWorkbook(testWorkbookOf(sheet, otherSheet))
         assertRejectedWithoutPersisting<IllegalArgumentException>(store) {
             SqliteDatabase(store.jdbcUrl, null).use { database -> database.transaction { connection ->
                 SqliteWorkbookWriter(connection, SqliteWorkbookReader(connection)).writeCells(
@@ -66,7 +66,7 @@ class SqliteWorkbookWriterCellValidationTest {
     fun `writer rejects a foreign column without persisting`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
         val otherSheet = testDocument(TEST_SHEET_2, "Other")
-        store.saveWorkbook(testWorkbookOf(sheet, otherSheet))
+        store.seedWorkbook(testWorkbookOf(sheet, otherSheet))
         assertRejectedWithoutPersisting<IllegalArgumentException>(store) {
             SqliteDatabase(store.jdbcUrl, null).use { database -> database.transaction { connection ->
                 SqliteWorkbookWriter(connection, SqliteWorkbookReader(connection)).writeCells(

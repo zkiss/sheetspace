@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { measuredElementGeometry, virtualGridGeometry } from '@test-support/domGeometry';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 
 afterEach(() => vi.unstubAllGlobals());
 

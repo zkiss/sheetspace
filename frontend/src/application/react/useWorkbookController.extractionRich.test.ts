@@ -1,3 +1,4 @@
+import { scopedTestLifecycle } from '@test-support/apiClients';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { autosaveClient } from '@test-support/apiClients';
@@ -6,9 +7,9 @@ import { cellIdentityAt, cellIdentityKey } from '@workbook/core/cellIdentity';
 import { prepareUserFormula } from '@workbook/formula/formulaPreparation';
 import { projectStoredFormula } from '@workbook/formula/storedFormulaProjection';
 import type { Workbook } from '@workbook/core/model';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
-const receipt = (_before: unknown, workbook: Workbook) => ({ workbook });
+const receipt = (before: unknown, workbook: Workbook) => scopedTestLifecycle(before as Workbook, workbook);
 
 describe('rich persisted extraction', () => {
   it('round-trips names, formatting and canonical inbound references in lifecycle snapshots', async () => {

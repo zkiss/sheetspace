@@ -120,11 +120,11 @@ class CalculatedTransitionProjectionTest {
                 else document.copy(modelFormulaBindings = mapOf(LIFECYCLE_OUTPUT to BoundModelFormula("=" + StoredFormulaCodec.escape(projected.drop(1)))))
             },
         )
-        store.saveWorkbook(before)
+        store.seedWorkbook(before)
         val application = DefaultWorkbookApplication(store)
-        application.saveModelLifecycle(before, reordered)
+        val reorderedSaved = application.saveModelLifecycle(before, reordered)
         assertTrue(calculatedTransitionIsValid(reordered, renamed))
-        val saved = application.saveModelLifecycle(reordered, renamed)
+        val saved = application.saveModelLifecycle(reorderedSaved, renamed)
         assertEquals(renamed.documents.mapValues { it.value.tabularContent }, saved.documents.mapValues { it.value.tabularContent })
         assertEquals(saved, store.loadWorkbookBundle())
     }
@@ -144,7 +144,7 @@ class CalculatedTransitionProjectionTest {
                 modelFormulaBindings = mapOf(LIFECYCLE_OUTPUT to template),
             ) },
         ))
-        store.saveWorkbook(before)
+        store.seedWorkbook(before)
         val renamed = before.copy(
             dataModels = before.dataModels.mapValues { (_, value) -> value.copy(columns = value.columns.map {
                 when (it) {
@@ -212,10 +212,10 @@ class CalculatedTransitionProjectionTest {
                 val renamed = reordered.copy(dataModels = reordered.dataModels + (renamedModel.id to renamedModel), documents = reordered.documents.mapValues { (_, document) ->
                     document.copy(columnNames = if (ordinary && document.id == sheet.id) mapOf(target.value to "Revenue") else document.columnNames)
                 })
-                store.saveWorkbook(instantiated)
+                store.seedWorkbook(instantiated)
                 val application = DefaultWorkbookApplication(store)
-                application.saveModelLifecycle(instantiated, reordered)
-                val saved = application.saveModelLifecycle(reordered, renamed)
+                val reorderedSaved = application.saveModelLifecycle(instantiated, reordered)
+                val saved = application.saveModelLifecycle(reorderedSaved, renamed)
                 assertEquals(saved, store.loadWorkbookBundle())
                 assertEquals(renamed.documents.mapValues { it.value.tabularContent }, saved.documents.mapValues { it.value.tabularContent })
                 assertFalse(calculatedTransitionIsValid(reordered, freshlyInstantiated(renamed)))

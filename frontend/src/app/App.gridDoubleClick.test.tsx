@@ -4,7 +4,7 @@ import { bindSheetToModel } from '@application/core/modelLifecycle';
 import { autosaveClient } from '@test-support/apiClients';
 import { virtualGridGeometry } from '@test-support/domGeometry';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 
 function pointer(element: Element, type: string, x: number) {
   const event = new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 40 });

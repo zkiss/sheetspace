@@ -1,10 +1,9 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { WorkbookCommands } from './workbookControllerTypes';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 import { deletionFixture, endpointContents } from '@test-support/recordDeletionFixture';
 import { deferred } from '@test-support/apiClients';
-import type { Workbook } from '@workbook/core/model';
 import { WorkbookApiError } from '@infrastructure/persistence/workbookApi';
 
 describe('persisted model record deletion', () => {
@@ -31,11 +30,11 @@ describe('persisted model record deletion', () => {
     await waitFor(() => expect(result.current.canRedo).toBe(true));
     expect(endpointContents(result.current.workbook)).toEqual(endpointContents(initial));
     expect(result.current.canUndo).toBe(false);
-    expect(await api.loadWorkbook()).toEqual(result.current.workbook);
+    expect(endpointContents(await api.loadWorkbook())).toEqual(endpointContents(result.current.workbook));
     act(() => result.current.commands.redo());
     await waitFor(() => expect(endpointContents(result.current.workbook)).toEqual(endpointContents(deleted)));
     expect(result.current.canRedo).toBe(false);
-    expect(await api.loadWorkbook()).toEqual(result.current.workbook);
+    expect(endpointContents(await api.loadWorkbook())).toEqual(endpointContents(result.current.workbook));
     expect(api.admitModelLifecycle.mock.calls.map((call) => call[1].documents.sheet!.content.rows)).toEqual([initial.documents.sheet!.content.rows, deleted.documents.sheet!.content.rows]);
     act(() => result.current.commands.undo());
     await waitFor(() => expect(result.current.canRedo).toBe(true));
@@ -89,17 +88,19 @@ describe('persisted model record deletion', () => {
     expect(result.current.canRedo).toBe(false);
   });
 
-  it('holds the admission fence before authoritative preparation finishes and releases after failure', async () => {
+  it('holds the admission fence through the deletion and releases after failure', async () => {
     const { api, initial, rowId } = deletionFixture();
-    const load = deferred<Workbook>();
-    api.loadWorkbook.mockReturnValueOnce(load.promise);
+    const save = deferred<never>();
+    api.deleteRecord.mockReturnValueOnce(save.promise);
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: initial, apiClient: api }));
     let completion!: ReturnType<WorkbookCommands['deleteRow']>['completion'];
     act(() => { completion = result.current.commands.deleteRow('sheet', rowId).completion; });
     expect(result.current.recordDeletion.pending).toBe(true);
     act(() => expect(result.current.commands.updateCellContent('other', 'A1', '5').ok).toBe(false));
-    await act(async () => { load.reject(new Error('offline')); expect((await completion).ok).toBe(false); });
-    expect(api.deleteRecord).not.toHaveBeenCalled();
+    await waitFor(() => expect(api.deleteRecord).toHaveBeenCalledOnce());
+    await act(async () => { save.reject(new Error('offline')); expect((await completion).ok).toBe(false); });
+    expect(api.loadWorkbook).toHaveBeenCalledOnce();
+    expect(api.deleteRecord).toHaveBeenCalledOnce();
     act(() => expect(result.current.commands.updateCellContent('other', 'A1', '5').ok).toBe(true));
   });
 });

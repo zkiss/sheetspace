@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { openCellEditor } from '@test-support/appScreen';
 import { positionedSheet, workbookWithSheets } from '@test-support/workbookFactories';
 import { prepareCellInput } from '@application/core/cellInputPreparation';

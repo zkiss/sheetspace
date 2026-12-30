@@ -23,7 +23,39 @@ describe('complete workbook reservations', () => {
     expect(events).toEqual(['predecessor', 'capture', 'adopt', 'successor']);
   });
 
-  it('serializes workbook reservations and releases them after failures', async () => {
+  it('reloads once after an uncertain failure and discards queued work without retrying', async () => {
+    const coordinator = new WorkbookPersistenceCoordinator();
+    const workbook = workbookWithSheets([]);
+    const pending = deferred<void>();
+    const loadWorkbook = vi.fn().mockResolvedValue(workbook);
+    const reconcile = vi.fn();
+    coordinator.setRecovery({ currentWorkbook: () => workbook, loadWorkbook, reconcile });
+    const send = vi.fn(async () => { await pending.promise; });
+    const stale = vi.fn();
+    const first = coordinator.serialize(['a'], send);
+    const queued = coordinator.serialize(['b'], async () => { stale(); });
+    pending.reject(new Error('connection lost'));
+    await expect(first).rejects.toThrow('connection lost');
+    await expect(queued).rejects.toThrow('previous save failed');
+    expect(send).toHaveBeenCalledOnce();
+    expect(stale).not.toHaveBeenCalled();
+    expect(loadWorkbook).toHaveBeenCalledOnce();
+    expect(reconcile).toHaveBeenCalledOnce();
+    expect(coordinator.beforeRecovery()).toBeUndefined();
+    await coordinator.serialize(['b'], async () => { stale(); });
+    expect(stale).toHaveBeenCalledOnce();
+  });
+
+  it('releases a requested pre-reload snapshot after its consumer takes it', async () => {
+    const coordinator = new WorkbookPersistenceCoordinator();
+    const workbook = workbookWithSheets([sheetDocument({ id: 'one', name: 'One' })]);
+    coordinator.setRecovery({ currentWorkbook: () => workbook, loadWorkbook: async () => workbook, reconcile: () => {} });
+    await expect(coordinator.serialize(['one'], async () => { throw new Error('offline'); }, true)).rejects.toThrow('offline');
+    expect(coordinator.beforeRecovery()).toBe(workbook);
+    expect(coordinator.beforeRecovery()).toBeUndefined();
+  });
+
+  it('blocks queued mutations after failure until authoritative reload', async () => {
     const coordinator = new WorkbookPersistenceCoordinator();
     const held = deferred<void>();
     const second = vi.fn();
@@ -32,9 +64,12 @@ describe('complete workbook reservations', () => {
     expect(second).not.toHaveBeenCalled();
     held.resolve();
     await expect(first).rejects.toThrow('failed');
-    await next;
+    await expect(next).rejects.toThrow('previous save failed');
+    expect(second).not.toHaveBeenCalled();
+    const workbook = workbookWithSheets([]);
+    await coordinator.transactWorkbook({ currentWorkbook: () => workbook, loadWorkbook: async () => workbook, reconcile: () => {} }, ({ capture }) => capture());
     await coordinator.serializeWorkbook(async () => { second(); });
-    expect(second).toHaveBeenCalledTimes(2);
+    expect(second).toHaveBeenCalledOnce();
   });
 });
 

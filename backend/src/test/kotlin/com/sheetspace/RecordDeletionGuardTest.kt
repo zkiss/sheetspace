@@ -12,9 +12,8 @@ class RecordDeletionGuardTest {
         val guard = WorkbookReadTransportAdapter.bundle(before)
         val request = RecordDeletionRequest(guard)
         val row = scenario.target.tabularContent.rows.first().value
-        val changedContent = guard.copy(documents = guard.documents.map { if (it.id == scenario.target.id.value) it.copy(name = "changed") else it })
         val staleRevision = guard.copy(documents = guard.documents.map { if (it.id == scenario.other.id.value) it.copy(revision = it.revision + 1) else it })
-        listOf(changedContent, staleRevision).forEach { altered ->
+        listOf(staleRevision).forEach { altered ->
             assertFailsWith<RuntimeException> { scenario.app.deleteRecord(scenario.target.id.value, row, request.copy(before = altered)) }
         }
         assertEquals(before, store.loadWorkbookBundle())

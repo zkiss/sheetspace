@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { bindSheetToModel } from '@application/core/modelLifecycle';
 import type { DataModel } from '@workbook/core/model';
 import { sheetDocument, workbookWithLegacyFormulaFixtures, workbookWithSheets } from '@test-support/workbookFactories';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { prepareUserFormula } from '@workbook/formula/formulaPreparation';
 import { cellIdentityAt, cellIdentityKey } from '@workbook/core/cellIdentity';
 

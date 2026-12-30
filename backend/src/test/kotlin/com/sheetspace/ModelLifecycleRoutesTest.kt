@@ -18,7 +18,7 @@ class ModelLifecycleRoutesTest {
     fun `sorting and row order survive lifecycle save and invalid criteria are atomic`() {
         SqliteWorkbookStore.inMemory().use { store ->
             val before = lifecycleWorkbook()
-            store.saveWorkbook(before)
+            store.seedWorkbook(before)
             val sheet = before.sheetsInOrder.first()
             val content = sheet.tabularContent
             val sorted = sheet.copy(
@@ -43,7 +43,7 @@ class ModelLifecycleRoutesTest {
     fun `column names survive lifecycle writes and stale snapshots conflict`() {
         SqliteWorkbookStore.inMemory().use { store ->
             val before = lifecycleWorkbook()
-            store.saveWorkbook(before)
+            store.seedWorkbook(before)
             val sheet = before.sheetsInOrder.first()
             val column = sheet.tabularContent.columns.first().value
             val after = before.replaceSheet(sheet.copy(columnNames = mapOf(column to "Revenue")))
@@ -51,7 +51,7 @@ class ModelLifecycleRoutesTest {
                 application { module(DefaultWorkbookApplication(store)) }
                 val response = client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(before, after)) }
                 assertEquals(HttpStatusCode.OK, response.status)
-                assertEquals(mapOf(column to "Revenue"), response.decodeBody<ModelLifecycleResponse>().workbook.toLifecycleWorkbook().documents.getValue(sheet.id).columnNames)
+                assertEquals(mapOf(column to "Revenue"), store.loadWorkbookBundle().documents.getValue(sheet.id).columnNames)
                 assertEquals(mapOf(column to "Revenue"), store.loadWorkbookBundle().documents.getValue(sheet.id).columnNames)
                 val stale = before.replaceSheet(sheet.copy(columnNames = mapOf(column to "Other")))
                 assertEquals(HttpStatusCode.Conflict, client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(before, stale)) }.status)
@@ -65,7 +65,7 @@ class ModelLifecycleRoutesTest {
             val bound = lifecycleBoundWorkbook(lifecycleWorkbook())
             val empty = bound.copy(documents = bound.documents.mapValues { (_, sheet) -> sheet.copy(content = TabularContent(emptyList(), sheet.tabularContent.columns, emptyMap()), presentation = SheetPresentation()) })
             val before = empty.copy(documents = empty.documents.mapValues { (_, sheet) -> sheet.copy(modelId = null, modelColumnBindings = emptyMap(), modelFormulaBindings = null) })
-            store.saveWorkbook(before)
+            store.seedWorkbook(before)
             testApplication {
                 application { module(DefaultWorkbookApplication(store)) }
                 assertEquals(HttpStatusCode.OK, client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(before, empty)) }.status)
@@ -74,7 +74,7 @@ class ModelLifecycleRoutesTest {
                 val revision = store.loadSheet(id)!!.revision
                 val invalid = client.post("/api/sheets/${id.value}/records") {
                     header("If-Match", revision)
-                    jsonBody(Json.encodeToString(RecordAdmissionRequest(RowId.generate().value, mapOf(LIFECYCLE_INPUT to "invalid"), WorkbookReadTransportAdapter.bundle(store.loadWorkbookBundle()))))
+                    jsonBody(Json.encodeToString(ScopedRecordAdmissionRequest(RowId.generate().value, mapOf(LIFECYCLE_INPUT to "invalid"), allResourceGuardsForTest(store.loadWorkbookBundle()))))
                 }
                 assertEquals(HttpStatusCode.BadRequest, invalid.status)
                 assertEquals(HttpStatusCode.BadRequest, client.post("/api/sheets/${id.value}/rows") { header("If-Match", revision) }.status)
@@ -82,14 +82,14 @@ class ModelLifecycleRoutesTest {
                 repeat(2) { index ->
                     val reloaded = store.loadSheet(id)!!
                     val rowId = RowId.generate().value
-                    val guard = WorkbookReadTransportAdapter.bundle(store.loadWorkbookBundle())
+                    val guard = allResourceGuardsForTest(store.loadWorkbookBundle())
                     val row = client.post("/api/sheets/${id.value}/records") {
                         header("If-Match", reloaded.revision)
-                        jsonBody(Json.encodeToString(RecordAdmissionRequest(rowId, mapOf(LIFECYCLE_INPUT to "5"), guard)))
-                    }.decodeBody<RecordAdmissionResponse>()
+                        jsonBody(Json.encodeToString(ScopedRecordAdmissionRequest(rowId, mapOf(LIFECYCLE_INPUT to "5"), guard)))
+                    }.decodeBody<ScopedRecordResponse>()
                     val retry = client.post("/api/sheets/${id.value}/records") {
                         header("If-Match", reloaded.revision)
-                        jsonBody(Json.encodeToString(RecordAdmissionRequest(rowId, mapOf(LIFECYCLE_INPUT to "5"), guard)))
+                        jsonBody(Json.encodeToString(ScopedRecordAdmissionRequest(rowId, mapOf(LIFECYCLE_INPUT to "5"), guard)))
                     }
                     assertEquals(HttpStatusCode.Conflict, retry.status)
                     val formula = derivedFormulaRaw(empty.documents.getValue(id).modelFormulaBindings!!.getValue(LIFECYCLE_OUTPUT), store.loadWorkbookBundle(), index, "=@A[1]*2", id.value)
@@ -110,14 +110,14 @@ class ModelLifecycleRoutesTest {
         lateinit var frozen: WorkbookState
         try {
             SqliteWorkbookStore(database).use { store ->
-                store.saveWorkbook(before)
+                store.seedWorkbook(before)
                 testApplication {
                     application { module(DefaultWorkbookApplication(store)) }
                     val response = client.put("/api/workbook/model-lifecycle") {
                         jsonBody(lifecycleBody(before, bound))
                     }
                     assertEquals(HttpStatusCode.OK, response.status)
-                    val saved = response.decodeBody<ModelLifecycleResponse>().workbook.toLifecycleWorkbook()
+                    val saved = store.loadWorkbookBundle()
                     assertEquals(bound.documents.mapValues { it.value.content }, saved.documents.mapValues { it.value.content })
                     assertEquals(bound.documents.values.map { it.modelFormulaBindings }, saved.documents.values.map { it.modelFormulaBindings })
                     assertNotEquals(before.documents.values.first().revision, saved.documents.values.first().revision)
@@ -156,7 +156,7 @@ class ModelLifecycleRoutesTest {
     @Test
     fun `concurrent function edit makes lifecycle snapshot stale`() {
         SqliteWorkbookStore.inMemory().use { store ->
-            store.saveWorkbook(lifecycleWorkbook())
+            store.seedWorkbook(lifecycleWorkbook())
             val application = DefaultWorkbookApplication(store)
             val before = application.loadWorkbookBundle()
             val after = lifecycleBoundWorkbook(before)
@@ -176,14 +176,15 @@ class ModelLifecycleRoutesTest {
     fun `stale sheet or model snapshots and malformed writes never partially update durable state`() {
         SqliteWorkbookStore.inMemory().use { store ->
             val before = lifecycleWorkbook()
-            store.saveWorkbook(before)
+            store.seedWorkbook(before)
             val after = lifecycleBoundWorkbook(before)
             testApplication {
                 application { module(DefaultWorkbookApplication(store)) }
                 val changed = store.updateWorkbook { current -> current.replaceSheet(current.sheetsInOrder.last().rename("Concurrent")) }
                 val conflict = client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(before, after)) }
                 assertEquals(HttpStatusCode.Conflict, conflict.status)
-                assertEquals(ErrorResponse("model-lifecycle-conflict", scope = "workbook"), conflict.decodeBody())
+                val concurrent = changed.sheetsInOrder.last()
+                assertEquals(ErrorResponse("sheet-revision-conflict", concurrent.id.value, 0, 1), conflict.decodeBody())
                 assertEquals(changed, store.loadWorkbookBundle())
 
                 val invalid = after.copy(documents = after.documents.mapValues { (_, sheet) -> sheet.copy(name = "Duplicate") })
@@ -204,7 +205,8 @@ class ModelLifecycleRoutesTest {
             val original = before.dataModels.getValue(LIFECYCLE_MODEL)
             val changedModel = original.copy(columns = listOf(original.columns[0], (original.columns[1] as CalculatedModelColumn).copy(formula = "=@A[1]*3")))
             val reconciled = formulaChangedWorkbook(before, changedModel)
-            store.saveWorkbook(before)
+            store.seedWorkbook(before)
+            val persistedBefore = store.loadWorkbookBundle()
             testApplication {
                 application { module(DefaultWorkbookApplication(store)) }
 
@@ -212,7 +214,7 @@ class ModelLifecycleRoutesTest {
                 val rejected = client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(before, incomplete)) }
                 assertEquals(HttpStatusCode.BadRequest, rejected.status)
                 assertEquals(ErrorResponse("invalid-model-lifecycle"), rejected.decodeBody())
-                assertEquals(before, store.loadWorkbookBundle())
+                assertEquals(persistedBefore, store.loadWorkbookBundle())
 
                 val updated = client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(before, reconciled)) }
                 assertEquals(HttpStatusCode.OK, updated.status)
@@ -234,7 +236,8 @@ class ModelLifecycleRoutesTest {
         SqliteWorkbookStore.inMemory().use { store ->
             val bound = lifecycleBoundWorkbook(lifecycleWorkbook())
             val sheet = bound.sheetsInOrder.first()
-            store.saveWorkbook(bound)
+            store.seedWorkbook(bound)
+            val persistedBound = store.loadWorkbookBundle()
 
             assertEquals(
                 WorkbookApplicationError.CALCULATED_CELL_WRITE,
@@ -242,7 +245,7 @@ class ModelLifecycleRoutesTest {
                     store.updateWorkbook { current -> current.replaceSheet(sheet.copy(modelFormulaBindings = null)) }
                 }.error,
             )
-            assertEquals(bound, store.loadWorkbookBundle())
+            assertEquals(persistedBound, store.loadWorkbookBundle())
 
             val output = sheet.modelColumnBindings.getValue(LIFECYCLE_OUTPUT)
             val coordinate = CellCoordinate(sheet.tabularContent.rows.first(), output)
@@ -256,7 +259,7 @@ class ModelLifecycleRoutesTest {
                     }
                 }.error,
             )
-            assertEquals(bound, store.loadWorkbookBundle())
+            assertEquals(persistedBound, store.loadWorkbookBundle())
             assertEquals(sheet.tabularContent.cellContents[coordinate], store.loadWorkbookBundle().documents.getValue(sheet.id).tabularContent.cellContents[coordinate])
         }
     }
@@ -296,4 +299,4 @@ internal fun lifecycleTemplate(sheet: SheetDocument, column: ColumnId, formula: 
     return BoundModelFormula(formula.replace(reference, stored))
 }
 
-internal fun lifecycleBody(before: WorkbookState, after: WorkbookState): String = Json.encodeToString(ModelLifecycleRequest(WorkbookReadTransportAdapter.bundle(before), WorkbookReadTransportAdapter.bundle(after)))
+internal fun lifecycleBody(before: WorkbookState, after: WorkbookState): String = Json.encodeToString(scopedLifecycleForTest(before, after))

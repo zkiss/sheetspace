@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { autosaveClient, deferred } from '@test-support/apiClients';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
 it('replays a pre-creation row order exactly after a queued opposite-axis append', async () => {
   const sheet = sheetDocument({ id: 's', name: 'Source', rowCount: 2, columnCount: 1 });
@@ -13,7 +13,7 @@ it('replays a pre-creation row order exactly after a queued opposite-axis append
   let persisted = sheet;
   const writeAxisOrder = vi.fn(async (_id, _axis, order, revision) => {
     persisted = { ...persisted, revision: revision + 1, content: { ...persisted.content, rows: [...order] } };
-    return structuredClone(persisted);
+    return { sheetId: persisted.id, revision: persisted.revision };
   });
   const api = autosaveClient({ appendColumn, writeAxisOrder, loadSheet: vi.fn(async () => structuredClone(persisted)) });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]), apiClient: api }));
@@ -87,7 +87,7 @@ it.each(['pending', 'failed'] as const)('settles %s order and its successor befo
     }
     expect(revision).toBe(persisted.revision);
     persisted = { ...persisted, revision: revision + 1, content: { ...persisted.content, rows: [...order] } };
-    return structuredClone(persisted);
+    return { sheetId: persisted.id, revision: persisted.revision };
   });
   const appendRow = vi.fn(async () => {
     persisted = { ...persisted, revision: persisted.revision + 1, content: { ...persisted.content, rows: [...persisted.content.rows, 'new'] } };
@@ -102,14 +102,14 @@ it.each(['pending', 'failed'] as const)('settles %s order and its successor befo
     result.current.commands.appendRow('s');
   });
   expect(appendRow).not.toHaveBeenCalled();
-  expect(result.current.workbook.documents.s!.content.rows).toEqual([b, c, a]);
+  expect(result.current.workbook.documents.s!.content.rows).toEqual(state === 'failed' ? [b, a, c] : [b, c, a]);
   if (state === 'failed') {
     await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
+    await waitFor(() => expect(appendRow).toHaveBeenCalledOnce());
+    expect(writeAxisOrder).toHaveBeenCalledTimes(2);
     act(() => result.current.commands.retryFailedSaves());
     await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
-    expect(appendRow).not.toHaveBeenCalled();
-    expect(writeAxisOrder).toHaveBeenCalledTimes(1);
-    expect(result.current.workbook.documents.s!.content.rows).toEqual([a, b, c]);
+    expect(result.current.workbook.documents.s!.content.rows).toEqual([b, a, c, 'new']);
     return;
   }
   await act(async () => pending.resolve());
@@ -125,9 +125,7 @@ it('rejects reorder during same-sheet creation until the appended identity is re
   const [first, second] = sheet.content.rows;
   const response = deferred<{ sheetId: string; revision: number; rowCount: number; rowId: string }>();
   const appendRow = vi.fn(() => response.promise);
-  const writeAxisOrder = vi.fn().mockImplementation(async (_id, _axis, order, revision) => ({
-    ...sheet, revision: revision + 1, content: { ...sheet.content, rows: order },
-  }));
+  const writeAxisOrder = vi.fn().mockImplementation(async (_id, _axis, _order, revision) => ({ sheetId: 's', revision: revision + 1 }));
   const loadSheet = vi.fn().mockResolvedValue({ ...sheet, revision: 1, content: { ...sheet.content, rows: [first, second, 'appended'] } });
   const api = autosaveClient({ appendRow, writeAxisOrder, loadSheet });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]), apiClient: api }));
@@ -157,7 +155,7 @@ it('preserves undo and redo while a same-sheet append is pending', async () => {
     loadSheet: vi.fn(async () => structuredClone(persisted)),
     writeAxisOrder: vi.fn(async (_id, _axis, order, revision) => {
       persisted = { ...persisted, revision: revision + 1, content: { ...persisted.content, rows: [...order] } };
-      return structuredClone(persisted);
+      return { sheetId: persisted.id, revision: persisted.revision };
     }),
   });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]), apiClient: api }));
@@ -187,7 +185,7 @@ it('blocks undo during column creation without blocking another sheet, then pres
     const current = persisted[id as 's' | 't'];
     const updated = { ...current, revision: revision + 1, content: { ...current.content, [axis === 'row' ? 'rows' : 'columns']: [...order] } };
     persisted[id as 's' | 't'] = updated;
-    return structuredClone(updated);
+    return { sheetId: updated.id, revision: updated.revision };
   });
   const api = autosaveClient({
     appendColumn: vi.fn(() => response.promise),
@@ -205,9 +203,10 @@ it('blocks undo during column creation without blocking another sheet, then pres
   expect(result.current.workbook.documents.s!.content.columns).toEqual([second, first]);
   expect(writeAxisOrder).toHaveBeenCalledTimes(1);
   act(() => expect(result.current.commands.shiftAxis('t', 'row', [other.content.rows[0]!], 1).status).toBe('changed'));
-  await waitFor(() => expect(writeAxisOrder).toHaveBeenCalledTimes(2));
+  expect(writeAxisOrder).toHaveBeenCalledTimes(1);
   persisted.s = { ...persisted.s, revision: 2, content: { ...persisted.s.content, columns: [second!, first!, 'appended'] } };
   await act(async () => response.resolve({ sheetId: 's', revision: 2, columnCount: 3, columnId: 'appended' }));
+  await waitFor(() => expect(writeAxisOrder).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(result.current.workbook.documents.s!.content.columns).toEqual([second, first, 'appended']));
   act(() => expect(result.current.commands.shiftAxis('s', 'column', [first!], 1).status).toBe('changed'));
   await waitFor(() => expect(writeAxisOrder).toHaveBeenCalledWith('s', 'column', [second, 'appended', first], 2));

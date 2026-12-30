@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { creationReceipt, smallSheetDocument, sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { measuredElementGeometry } from '@test-support/domGeometry';
 import userEvent from '@testing-library/user-event';
@@ -121,7 +121,7 @@ it('restores the canvas and persists a new active sheet via the toolbar while ma
   const dialog = await restoredCreationDialog(source);
   fireEvent.change(within(dialog).getByLabelText('Sheet name'), { target: { value: 'Budget' } });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
-  expect(apiClient.createSheet).toHaveBeenCalledOnce();
+  await waitFor(() => expect(apiClient.createSheet).toHaveBeenCalledOnce());
   expect(apiClient.createSheet).toHaveBeenCalledWith(expect.objectContaining({ name: 'Budget' }));
 
   const created = await screen.findByRole('article', { name: 'Sheet Budget' });
@@ -203,6 +203,7 @@ it('retains a created sheet without stealing selection when a presentation actio
   fireEvent.change(screen.getByLabelText('Sheet name'), { target: { value: 'Budget' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create' }));
 
+  await waitFor(() => expect(apiClient.createSheet).toHaveBeenCalledOnce());
   // The newer presentation owns the visible editor while the request is in flight.
   fireEvent.click(document.querySelector<HTMLButtonElement>('.sheet-frame-active .sheet-frame-maximise')!, { detail: 1 });
   expect(source).toHaveAttribute('data-presented', 'true');

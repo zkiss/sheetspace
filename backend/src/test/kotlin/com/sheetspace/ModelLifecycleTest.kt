@@ -43,7 +43,7 @@ class ModelLifecycleTest {
             WorkbookApplicationError.INVALID_MODEL_LIFECYCLE,
             assertFailsWith<WorkbookApplicationException> { application.changeModelDeclaration(formulaChanged) }.error,
         )
-        assertEquals(bound.copy(dataModels = bound.dataModels + (original.id to original.copy(name = "Renamed"))), application.loadWorkbookBundle())
+        assertEquals(semanticSnapshot(bound.copy(dataModels = bound.dataModels + (original.id to original.copy(name = "Renamed")))), semanticSnapshot(application.loadWorkbookBundle()))
 
         val before = application.loadWorkbookBundle()
         val reconciled = formulaChangedWorkbook(before, formulaChanged)
@@ -61,16 +61,14 @@ class ModelLifecycleTest {
     }
 
     @Test
-    fun `semantic compare and swap permits prior queued revision changes but rejects concurrent declaration edits`() {
+    fun `resource guards use settled revisions and reject concurrent model edits`() {
         val before = lifecycleWorkbook()
         val after = lifecycleBoundWorkbook(before)
         val newerRevision = before.copy(manifest = before.manifest.copy(revision = 50), documents = before.documents.mapValues { (_, sheet) -> sheet.copy(revision = 42) })
-
-        val updated = reconcileModelLifecycle(newerRevision, before, after)
-
+        val updated = reconcileModelLifecycle(newerRevision, newerRevision, after)
         assertEquals(50, updated.manifest.revision)
         assertEquals(listOf(42L, 42L), updated.sheetsInOrder.map { it.revision })
-        val concurrent = before.copy(dataModels = before.dataModels.mapValues { (_, model) -> model.copy(name = "Concurrent") })
+        val concurrent = before.copy(dataModels = before.dataModels.mapValues { (_, model) -> model.copy(name = "Concurrent") }, modelRevisions = before.dataModels.keys.associateWith { 1L })
         assertEquals(WorkbookApplicationError.MODEL_LIFECYCLE_CONFLICT, assertFailsWith<WorkbookApplicationException> { reconcileModelLifecycle(concurrent, before, after) }.error)
     }
 
@@ -96,8 +94,8 @@ class ModelLifecycleTest {
 
         assertEquals(changedMembership, reconcileModelLifecycle(before, before, changedMembership))
         assertEquals(WorkbookApplicationError.MODEL_LIFECYCLE_CONFLICT, assertFailsWith<WorkbookApplicationException> { reconcileModelLifecycle(changedMembership, before, changedMembership) }.error)
-        val concurrent = before.replaceSheet(sheet.copy(name = "Concurrent"))
-        assertEquals(WorkbookApplicationError.MODEL_LIFECYCLE_CONFLICT, assertFailsWith<WorkbookApplicationException> { reconcileModelLifecycle(concurrent, before, changedMembership) }.error)
+        val concurrent = before.replaceSheet(sheet.copy(name = "Concurrent", revision = sheet.revision + 1))
+        assertFailsWith<SheetRevisionConflict> { reconcileModelLifecycle(concurrent, before, changedMembership) }
         assertEquals(changedModels, reconcileModelLifecycle(before, before, changedModels))
     }
 
@@ -135,8 +133,7 @@ class ModelLifecycleTest {
             assertEquals(WorkbookApplicationError.INVALID_MODEL_LIFECYCLE, assertFailsWith<WorkbookApplicationException> { reconcileModelLifecycle(before, before, invalid) }.error)
         }
         val invalidModel = bound.copy(dataModels = bound.dataModels.mapValues { (_, model) -> model.copy(name = " ") })
-        val invalidVersion = bound.copy(manifest = bound.manifest.copy(version = -1))
-        listOf(invalidModel, invalidVersion).forEach { invalid ->
+        listOf(invalidModel).forEach { invalid ->
             assertEquals(WorkbookApplicationError.INVALID_MODEL_LIFECYCLE, assertFailsWith<WorkbookApplicationException> { reconcileModelLifecycle(before, before, invalid) }.error)
         }
     }
@@ -160,7 +157,7 @@ class ModelLifecycleTest {
         })
 
         assertEquals(changed, reconcileModelLifecycle(before, before, changed))
-        assertEquals(changed, Json.decodeFromString<WorkbookBundleResponse>(Json.encodeToString(WorkbookReadTransportAdapter.bundle(changed))).toLifecycleWorkbook())
+        assertEquals(semanticSnapshot(changed), semanticSnapshot(Json.decodeFromString<WorkbookBundleResponse>(Json.encodeToString(WorkbookReadTransportAdapter.bundle(changed))).toLifecycleWorkbook()))
         val zeroWidth = before.copy(documents = before.documents.mapValues { (_, sheet) -> sheet.copy(content = TabularContent(rowCount = 0, columnCount = 0)) })
         assertEquals(zeroWidth, reconcileModelLifecycle(before, before, zeroWidth))
     }

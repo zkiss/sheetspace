@@ -18,15 +18,6 @@ internal class SqliteWorkbookWriter(
     private val presentationWriter = SqlitePresentationWriter(connection)
     private val cellWriter = SqliteCellWriter(connection)
 
-    fun replaceAll(workbook: WorkbookState) {
-        connection.createStatement().use { it.executeUpdate("DELETE FROM sheet_documents") }
-        connection.createStatement().use { it.executeUpdate("DELETE FROM data_models") }
-        workbook.dataModels.values.forEach(::insertDataModel)
-        workbook.sheetsInOrder.forEach(::insertSheet)
-        replaceManifest(workbook.manifest)
-        replaceFunctions(workbook.functions)
-    }
-
     /**
      * Writes the given cells, reusing the sheets the caller already loaded for its own decisions.
      */
@@ -37,16 +28,10 @@ internal class SqliteWorkbookWriter(
     ): List<SheetDocument> {
         val sheetOrder = writes.map(SheetCellWrite::sheetId).distinct()
         val expectedBySheet = expectedRevisions.associateBy(ExpectedSheetRevision::sheetId)
-        require(expectedBySheet.keys == sheetOrder.toSet()) { "Expected revisions must match written sheets" }
         val currentBySheet = sheetOrder.associateWith { sheetId ->
             loadedSheets[sheetId] ?: reader.loadSheet(SheetId(sheetId)) ?: throw NoSuchElementException("Sheet not found: $sheetId")
         }
-        expectedRevisions.forEach { expected ->
-            val current = currentBySheet.getValue(expected.sheetId)
-            if (current.revision != expected.revision) {
-                throw SheetRevisionConflict(expected.sheetId, expected.revision, current.revision)
-            }
-        }
+        requireSheetRevisions(expectedRevisions, sheetOrder.toSet(), currentBySheet)
         val effectiveWrites = writes.groupBy(SheetCellWrite::sheetId).mapValues { (sheetId, sheetWrites) ->
             val current = currentBySheet.getValue(sheetId)
             sheetWrites.mapNotNull { write ->
@@ -85,7 +70,17 @@ internal class SqliteWorkbookWriter(
     }
 
     fun persistChanges(current: WorkbookState, updated: WorkbookState) {
-        if (current.functions != updated.functions) replaceFunctions(updated.functions)
+        if (current.functions != updated.functions || updated.functionRevisions.isNotEmpty() && current.functionRevisions != updated.functionRevisions) {
+            val revisions = updated.functions.associate { function ->
+                val supplied = updated.functionRevisions[function.name]
+                val previous = current.functionRevisions[function.name]
+                val oldFunction = current.functions.find { it.name == function.name }
+                val revision = supplied ?: previous?.let { it.copy(revision = it.revision + if (oldFunction == function) 0 else 1) }
+                    ?: FunctionRevision(java.util.UUID.randomUUID().toString(), 0)
+                function.name to revision
+            }
+            replaceFunctions(updated.functions, revisions)
+        }
         updated.dataModels.values.forEach { updatedModel ->
             val currentModel = current.dataModels[updatedModel.id]
             when {
@@ -116,10 +111,21 @@ internal class SqliteWorkbookWriter(
         if (current.manifest != updated.manifest) replaceManifest(updated.manifest)
     }
 
-    private fun replaceFunctions(functions: List<CustomFunction>) {
+    private fun replaceFunctions(functions: List<CustomFunction>, revisions: Map<String, FunctionRevision>) {
         connection.prepareStatement("UPDATE workbook_functions SET definitions = ? WHERE singleton_key = 1").use { statement ->
             statement.setString(1, Json.encodeToString(functions))
             statement.executeUpdate()
+        }
+        connection.createStatement().use { it.executeUpdate("DELETE FROM function_revisions") }
+        connection.prepareStatement("INSERT INTO function_revisions (name, id, revision) VALUES (?, ?, ?)").use { statement ->
+            functions.forEach { function ->
+                val version = revisions.getValue(function.name)
+                statement.setString(1, function.name)
+                statement.setString(2, version.id)
+                statement.setLong(3, version.revision)
+                statement.addBatch()
+            }
+            statement.executeBatch()
         }
     }
 
@@ -148,7 +154,7 @@ internal class SqliteWorkbookWriter(
     }
 
     private fun persistDataModelChanges(model: DataModel) {
-        connection.prepareStatement("UPDATE data_models SET name = ? WHERE id = ?").use { statement ->
+        connection.prepareStatement("UPDATE data_models SET name = ?, revision = revision + 1 WHERE id = ?").use { statement ->
             statement.setString(1, model.name)
             statement.setBytes(2, model.id.toUuidBytes())
             statement.executeUpdate()

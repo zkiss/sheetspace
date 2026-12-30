@@ -18,7 +18,10 @@ export function semanticSheet(sheet: SheetDocument): SheetDocument {
 }
 
 export function semantic(workbook: Workbook): Workbook {
-  return { ...workbook, manifest: { ...workbook.manifest, revision: 0 }, documents: Object.fromEntries(Object.entries(workbook.documents).map(([id, sheet]) => [id, semanticSheet(sheet)])) };
+  const { dataModels, ...content } = workbook;
+  delete content.modelRevisions;
+  delete content.functionRevisions;
+  return { ...content, ...(dataModels && Object.keys(dataModels).length ? { dataModels } : {}), manifest: { ...workbook.manifest, revision: 0 }, documents: Object.fromEntries(Object.entries(workbook.documents).map(([id, sheet]) => [id, semanticSheet(sheet)])) };
 }
 
 export function replayDelta(current: unknown, expected: unknown, target: unknown, live: unknown = current, destination: unknown = target): { ok: true; value: unknown } | { ok: false } {

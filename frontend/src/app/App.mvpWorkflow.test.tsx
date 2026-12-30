@@ -1,7 +1,7 @@
 import { activateCellEditor } from '@test-support/appScreen';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { deterministicSheetId, persistedWorkbookClient } from '@test-support/apiClients';
 import { openSheetContextMenu, workspaceSurface } from '@test-support/appScreen';
 import { virtualGridGeometry, workspaceRect } from '@test-support/domGeometry';
@@ -45,7 +45,7 @@ describe('App MVP workflow', () => {
       fireEvent.change(screen.getByLabelText(/sheet name/i), { target: { value: 'Renamed Inputs' } });
       fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
       await waitFor(() =>
-        expect(apiClient.renameSheet).toHaveBeenCalledWith(inputSheetId, 'Renamed Inputs', { revision: 0 }),
+        expect(apiClient.renameSheet).toHaveBeenCalledWith(inputSheetId, 'Renamed Inputs', { revision: 1 }),
       );
       inputFrame = screen.getByRole('article', { name: 'Sheet Renamed Inputs' });
       const outputFrame = screen.getByRole('article', { name: 'Sheet Outputs' });
@@ -70,8 +70,8 @@ describe('App MVP workflow', () => {
       fireEvent.click(within(openSheetContextMenu(inputFrame)).getByRole('menuitem', { name: 'Append column' }));
 
       await waitFor(() => expect(apiClient.writeCells).toHaveBeenCalledTimes(4));
-      await waitFor(() => expect(apiClient.appendRow).toHaveBeenCalledWith(inputSheetId, { revision: 0 }));
-      await waitFor(() => expect(apiClient.appendColumn).toHaveBeenCalledWith(inputSheetId, { revision: 0 }));
+      await waitFor(() => expect(apiClient.appendRow).toHaveBeenCalledWith(inputSheetId, { revision: 5 }));
+      await waitFor(() => expect(apiClient.appendColumn).toHaveBeenCalledWith(inputSheetId, { revision: 6 }));
       expect(cellAt(inputFrame, 'C1')).toHaveTextContent('15');
       expect(cellAt(outputFrame, 'A1')).toHaveTextContent('15');
       cleanup();

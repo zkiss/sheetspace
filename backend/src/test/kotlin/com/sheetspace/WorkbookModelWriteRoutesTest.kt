@@ -27,17 +27,17 @@ class WorkbookModelWriteRoutesTest {
         lateinit var expected: WorkbookState
         try {
             SqliteWorkbookStore(path).use { store ->
-                store.saveWorkbook(before)
+                store.seedWorkbook(before)
                 testApplication {
                     application { module(DefaultWorkbookApplication(store)) }
                     val created = client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(before, bound)) }
                     assertEquals(HttpStatusCode.OK, created.status)
-                    val saved = created.decodeBody<ModelLifecycleResponse>().workbook.toLifecycleWorkbook()
+                    val saved = store.loadWorkbookBundle()
                     val renamed = model.copy(name = "Renamed", columns = model.columns.reversed())
                     val next = saved.copy(dataModels = mapOf(id to renamed)).replaceSheet(saved.documents.getValue(first.id).copy(modelId = null, modelColumnBindings = emptyMap()))
                     val edited = client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(saved, next)) }
                     assertEquals(HttpStatusCode.OK, edited.status)
-                    expected = edited.decodeBody<ModelLifecycleResponse>().workbook.toLifecycleWorkbook()
+                    expected = store.loadWorkbookBundle()
                     assertEquals(renamed, expected.dataModels.getValue(id))
                     assertEquals(first, expected.documents.getValue(first.id).copy(revision = first.revision))
                     assertEquals(bound.documents.getValue(second.id), expected.documents.getValue(second.id).copy(revision = second.revision))
@@ -61,9 +61,9 @@ class WorkbookModelWriteRoutesTest {
             valid.copy(columns = listOf(first, first.copy(name = "Duplicate ID"))),
             valid.copy(columns = listOf(first, valid.columns[1].copy(name = first.name))),
         )
-        val wire = WorkbookReadTransportAdapter.bundle(before)
         for (declaration in invalid) {
-            val response = client.put("/api/workbook/model-lifecycle") { jsonBody(Json.encodeToString(ModelLifecycleRequest(wire, wire.copy(dataModels = listOf(declaration))))) }
+            val patch = scopedLifecycleForTest(before, before).copy(dataModels = listOf(declaration))
+            val response = client.put("/api/workbook/model-lifecycle") { jsonBody(Json.encodeToString(patch)) }
             assertEquals(HttpStatusCode.BadRequest, response.status)
             assertEquals(before, application.loadWorkbookBundle())
         }

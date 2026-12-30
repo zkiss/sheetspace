@@ -117,7 +117,7 @@ export type WorkbookController = {
   orderReplayFailure: 'pending-model-transition' | 'pending-axis-creation' | 'order-conflict' | undefined;
   recordReplay: Readonly<{ pending: boolean; error?: string }>;
   recordDeletion: Readonly<{ pending: boolean; error?: string }>;
-  mutationFailure: 'pending-model-transition' | 'pending-axis-creation' | 'pending-sheet-creation' | 'blocked-persistence-prerequisite' | 'sorting-history-too-large' | 'stale-history' | 'history-save-failed' | undefined;
+  mutationFailure: 'save-failed' | 'pending-model-transition' | 'pending-axis-creation' | 'pending-sheet-creation' | 'blocked-persistence-prerequisite' | 'sorting-history-too-large' | 'stale-history' | 'history-save-failed' | undefined;
   formulaResults: FormulaEvaluationSnapshot;
   retryStartupLoad: () => void;
   creatingFrames: CreatingSheetFrame[];

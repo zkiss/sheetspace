@@ -3,7 +3,7 @@ package com.sheetspace
 class InMemoryWorkbookStore(
     initialWorkbook: WorkbookState = emptyWorkbookState(),
 ) : WorkbookStore {
-    private var workbook = initialWorkbook
+    private var workbook = seedResourceRevisions(initialWorkbook)
 
     override fun mutateLifecycle(transform: (WorkbookState) -> WorkbookState): WorkbookState = synchronized(this) {
         val updated = transform(workbook)
@@ -20,7 +20,6 @@ class InMemoryWorkbookStore(
         workbook
     }
 
-    override fun loadManifest(): WorkbookManifest = synchronized(this) { workbook.manifest }
 
     override fun loadSheet(sheetId: SheetId): SheetDocument? =
         synchronized(this) { workbook.findSheet(sheetId) }
@@ -29,10 +28,10 @@ class InMemoryWorkbookStore(
 
     override fun loadDataModels(): Map<String, DataModel> = synchronized(this) { workbook.dataModels }
 
-    override fun saveWorkbook(workbook: WorkbookState) {
+    fun seedWorkbook(workbook: WorkbookState) {
         require(workbook.manifest.version == WORKBOOK_SCHEMA_VERSION)
         synchronized(this) {
-            this.workbook = workbook
+            this.workbook = seedResourceRevisions(workbook)
         }
     }
 
@@ -124,6 +123,13 @@ class InMemoryWorkbookStore(
             }
         }
         return updated.copy(
+            modelRevisions = updated.dataModels.mapValues { (id, model) ->
+                val old = current.dataModels[id]
+                if (old == null) 0L else (current.modelRevisions[id] ?: 0L) + if (old == model) 0 else 1
+            },
+            functionRevisions = updated.functions.associate { function ->
+                function.name to (updated.functionRevisions[function.name] ?: current.functionRevisions[function.name] ?: FunctionRevision(java.util.UUID.randomUUID().toString(), 0))
+            },
             documents = updated.documents.mapValues { (sheetId, updatedSheet) ->
                 val currentSheet = current.documents[sheetId]
                 if (currentSheet != null && currentSheet != updatedSheet) {
@@ -156,12 +162,126 @@ internal fun SheetDocument.cellWrite(address: String, raw: String): SheetCellWri
     return SheetCellWrite(id.value, coordinate.rowId.value, coordinate.columnId.value, raw)
 }
 
-fun WorkbookApplication.saveModelLifecycle(before: WorkbookState, after: WorkbookState): WorkbookState =
-    saveModelLifecycle(ModelLifecycleRequest(
-        WorkbookReadTransportAdapter.bundle(before), WorkbookReadTransportAdapter.bundle(after),
-    )).workbook.toLifecycleWorkbook()
+fun WorkbookApplication.saveModelLifecycle(before: WorkbookState, after: WorkbookState): WorkbookState {
+    saveScopedLifecycle(scopedLifecycleForTest(before, after))
+    return loadWorkbookBundle()
+}
+
+internal fun WorkbookApplication.setFunction(before: WorkbookState, declaration: CustomFunction, previousName: String?): WorkbookState {
+    val old = previousName?.let { name -> before.functions.find { it.name.equals(name, ignoreCase = true) } }
+    admitFunctionWrite(FunctionWriteRequest(declaration, previousName, old?.let { before.functionRevisions[it.name] }))
+    return loadWorkbookBundle()
+}
+
+internal fun WorkbookApplication.deleteFunction(before: WorkbookState, name: String): WorkbookState {
+    val old = before.functions.first { it.name.equals(name, ignoreCase = true) }
+    admitFunctionDelete(FunctionDeleteRequest(old.name, before.functionRevisions.getValue(old.name)))
+    return loadWorkbookBundle()
+}
+
+internal fun sameWorkbookContent(left: WorkbookState, right: WorkbookState): Boolean = semanticSnapshot(left) == semanticSnapshot(right)
+
+internal fun reconcileModelLifecycle(current: WorkbookState, before: WorkbookState, after: WorkbookState): WorkbookState {
+    val seeded = seedResourceRevisions(current)
+    val expected = before.copy(modelRevisions = before.dataModels.keys.associateWith { before.modelRevisions[it] ?: 0 },
+        functionRevisions = before.functions.associate { function -> function.name to (before.functionRevisions[function.name] ?: seeded.functionRevisions[function.name] ?: FunctionRevision("00000000-0000-0000-0000-000000000000", 0)) })
+    val result = applyScopedLifecycle(seeded, scopedLifecycleForTest(expected, after))
+    return result.copy(modelRevisions = emptyMap(), functionRevisions = emptyMap())
+}
 
 internal fun WorkbookApplication.changeModelDeclaration(model: DataModel): WorkbookState {
     val before = loadWorkbookBundle()
     return saveModelLifecycle(before, before.copy(dataModels = before.dataModels + (model.id to model)))
 }
+
+private fun seedResourceRevisions(workbook: WorkbookState): WorkbookState = workbook.copy(
+    modelRevisions = workbook.dataModels.keys.associateWith { workbook.modelRevisions[it] ?: 0L },
+    functionRevisions = workbook.functions.associate { function -> function.name to (workbook.functionRevisions[function.name] ?: FunctionRevision(java.util.UUID.randomUUID().toString(), 0)) },
+)
+
+internal fun scopedLifecycleForTest(before: WorkbookState, after: WorkbookState): ScopedLifecycleRequest {
+    val changed = after.documents.filter { (id, sheet) -> before.documents[id]?.copy(revision = 0) != sheet.copy(revision = 0) }.values
+    val deltas = mutableListOf<ScopedSheetDelta>()
+    val documents = mutableListOf<SheetDocumentResponse>()
+    changed.forEach { sheet ->
+        val old = before.documents[sheet.id]
+        val canDelta = canUseDelta(old, sheet)
+        if (!canDelta) documents.add(WorkbookReadTransportAdapter.sheetDocument(sheet))
+        else {
+            val oldContent = old!!.tabularContent
+            val newContent = sheet.tabularContent
+            val cells = (oldContent.cellContents.keys + newContent.cellContents.keys).mapNotNull { coordinate ->
+                val oldValue = oldContent.cellContents[coordinate]
+                val newValue = newContent.cellContents[coordinate]
+                if (oldValue == newValue) null else CellContentResponse(coordinate.rowId.value, coordinate.columnId.value, newValue ?: "")
+            }
+            deltas.add(ScopedSheetDelta(sheet.id.value, cells, if (old.name != sheet.name) sheet.name else null,
+                if (old.columnNames != sheet.columnNames) sheet.columnNames else null,
+                if (oldContent.rows != newContent.rows) newContent.rows.map(RowId::value) else null,
+                if (oldContent.columns != newContent.columns) newContent.columns.map(ColumnId::value) else null,
+                if (old.sorting != sheet.sorting) sheet.sorting else null))
+        }
+    }
+    val deletedSheets = before.documents.keys.filterNot(after.documents::containsKey).map(SheetId::value)
+    val models = after.dataModels.filter { (id, model) -> before.dataModels[id] != model }.values
+    val deletedModels = before.dataModels.keys.filterNot(after.dataModels::containsKey)
+    return ScopedLifecycleRequest(
+        guards = allResourceGuardsForTest(before),
+        documents = documents, sheetDeltas = deltas, deletedSheetIds = deletedSheets,
+        dataModels = models.map { WorkbookReadTransportAdapter.dataModel(it, before.modelRevisions[it.id] ?: 0) }, deletedModelIds = deletedModels,
+        sheetIds = if (before.manifest.sheetIds != after.manifest.sheetIds) after.manifest.sheetIds.map(SheetId::value) else null,
+        functions = if (before.functions != after.functions) after.functions else null,
+    )
+}
+
+internal fun allResourceGuardsForTest(before: WorkbookState): ResourceRevisionGuards = ResourceRevisionGuards(
+    sheets = before.documents.values.map { ResourceRevision(it.id.value, it.revision) },
+    models = before.dataModels.keys.map { ResourceRevision(it, before.modelRevisions[it] ?: 0) },
+    functions = before.functionRevisions.map { (name, version) -> ExpectedFunctionRevision(name, version) },
+    membership = before.manifest.revision,
+)
+
+internal fun WorkbookApplication.deleteSheet(sheetId: String, expectedRevision: Long) {
+    val current = loadWorkbookBundle()
+    val id = SheetId(sheetId)
+    val sheet = current.findSheet(id) ?: throw WorkbookApplicationException(WorkbookApplicationError.SHEET_NOT_FOUND)
+    val guarded = current.replaceSheet(sheet.copy(revision = expectedRevision))
+    val after = materializeDerivedContents(current.removeSheet(id))
+    saveScopedLifecycle(scopedLifecycleForTest(guarded, after))
+}
+
+data class RecordAdmissionRequest(val rowId: String, val values: Map<String, String>, val before: WorkbookBundleResponse, val rowOrders: List<RecordRowOrder> = emptyList())
+data class RecordAdmissionResult(val rowId: RowId, val workbook: WorkbookState)
+data class RecordDeletionRequest(val before: WorkbookBundleResponse, val rowOrders: List<RecordRowOrder> = emptyList())
+data class RecordDeletionResult(val rowId: String, val workbook: WorkbookBundleResponse)
+data class PreparedRecordDeletion(val sheetId: SheetId, val rowId: RowId, val guards: ResourceRevisionGuards, val orders: List<RecordRowOrder>)
+
+internal fun WorkbookApplication.admitRecord(sheetId: String, expectedRevision: Long, rowId: String, values: Map<String, String>, before: WorkbookBundleResponse, rowOrders: List<RecordRowOrder> = emptyList()): RecordAdmissionResult {
+    val guards = allResourceGuardsForTest(before.toLifecycleWorkbook())
+    val revised = guards.copy(sheets = guards.sheets.map { if (it.id.equals(sheetId, ignoreCase = true)) it.copy(revision = expectedRevision) else it })
+    val response = admitScopedRecord(sheetId, ScopedRecordAdmissionRequest(rowId, values, revised, rowOrders))
+    return RecordAdmissionResult(RowId(response.rowId), loadWorkbookBundle())
+}
+
+internal fun WorkbookApplication.deleteRecord(sheetId: String, rowId: String, request: RecordDeletionRequest): RecordDeletionResult {
+    val response = deleteScopedRecord(sheetId, rowId, ScopedRecordDeletionRequest(allResourceGuardsForTest(request.before.toLifecycleWorkbook()), request.rowOrders))
+    return RecordDeletionResult(response.rowId, WorkbookReadTransportAdapter.bundle(loadWorkbookBundle()))
+}
+
+internal fun prepareRecordDeletion(sheetId: String, rowId: String, request: RecordDeletionRequest): PreparedRecordDeletion =
+    PreparedRecordDeletion(SheetId(recordIdentity(sheetId)), RowId(recordIdentity(rowId)), allResourceGuardsForTest(request.before.toLifecycleWorkbook()), normalizeRecordOrders(request.rowOrders))
+
+internal fun deleteRecord(current: WorkbookState, request: PreparedRecordDeletion): RecordAdmissionStages {
+    val seeded = seedResourceRevisions(current)
+    val sheet = seeded.findSheet(request.sheetId) ?: throw WorkbookApplicationException(WorkbookApplicationError.SHEET_NOT_FOUND, request.sheetId.value)
+    requireRecordScope(seeded, sheet, request.orders, request.guards)
+    return deleteRecordState(seeded, request.sheetId, request.rowId, request.orders)
+}
+
+private fun canUseDelta(old: SheetDocument?, sheet: SheetDocument): Boolean =
+    old != null && old.tabularContent.rows.toSet() == sheet.tabularContent.rows.toSet() &&
+        old.tabularContent.columns.toSet() == sheet.tabularContent.columns.toSet() &&
+        old.copy(name = sheet.name, columnNames = sheet.columnNames, sorting = sheet.sorting, content = sheet.content, revision = 0) == sheet.copy(revision = 0)
+
+internal fun withInitialModelRevisions(workbook: WorkbookState): WorkbookState =
+    workbook.copy(modelRevisions = workbook.dataModels.keys.associateWith { workbook.modelRevisions[it] ?: 0L })

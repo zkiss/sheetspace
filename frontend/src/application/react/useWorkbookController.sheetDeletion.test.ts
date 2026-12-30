@@ -1,7 +1,14 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { sheetsInOrder } from '@workbook/read/queries';
-import { useWorkbookController } from '@application/react/useWorkbookController';
+import type { Workbook } from '@workbook/core/model';
+
+function deletionReceipt(before: Workbook, after: Workbook) {
+  const deletedSheets = before.manifest.sheetIds.filter((id) => !after.manifest.sheetIds.includes(id));
+  return { workbook: { ...after, manifest: { ...after.manifest, revision: before.manifest.revision + 1 } }, scope: { changedSheets: [], deletedSheets, changedModels: [], deletedModels: [], membershipChanged: true, functionsChanged: false } };
+}
+
+import { useWorkbookController } from '@test-support/testWorkbookController';
 import { autosaveClient, deferred } from '@test-support/apiClients';
 import { positionedSheet, sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 
@@ -10,7 +17,7 @@ describe('useWorkbookController sheet deletion', () => {
     const deletedSheet = { ...positionedSheet('sheet-inputs', 'Inputs', { x: 10, y: 20 }), revision: 4 };
     const remainingSheet = { ...positionedSheet('sheet-outputs', 'Outputs', { x: 300, y: 20 }), revision: 6 };
     const apiClient = autosaveClient({
-      deleteSheet: vi.fn().mockResolvedValue(undefined),
+      admitModelLifecycle: vi.fn(async (before, after) => deletionReceipt(before, after)),
     });
     const { result } = renderHook(() =>
       useWorkbookController({
@@ -25,7 +32,7 @@ describe('useWorkbookController sheet deletion', () => {
     }));
 
     expect(sheetsInOrder(result.current.workbook).map((sheet) => sheet.id)).toEqual(['sheet-outputs']);
-    await waitFor(() => expect(apiClient.deleteSheet).toHaveBeenCalledWith('sheet-inputs', { revision: 4 }));
+    await waitFor(() => expect(apiClient.admitModelLifecycle).toHaveBeenCalledWith(expect.objectContaining({ documents: expect.objectContaining({ 'sheet-inputs': expect.objectContaining({ revision: 4 }) }) }), expect.anything()));
     await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
   });
 
@@ -41,7 +48,7 @@ describe('useWorkbookController sheet deletion', () => {
     });
     const apiClient = autosaveClient({
       writeCells: vi.fn().mockReturnValue(runningSave),
-      deleteSheet: vi.fn().mockReturnValue(deleteSave),
+      admitModelLifecycle: vi.fn(async (before, after) => { await deleteSave; return deletionReceipt(before, after); }),
     });
     const { result } = renderHook(() =>
       useWorkbookController({
@@ -50,22 +57,23 @@ describe('useWorkbookController sheet deletion', () => {
       }),
     );
 
+    act(() => result.current.commands.updateCellContent('sheet-inputs', 'A1', 'first'));
+    await waitFor(() => expect(apiClient.writeCells).toHaveBeenCalledOnce());
     act(() => {
-      result.current.commands.updateCellContent('sheet-inputs', 'A1', 'first');
       result.current.commands.updateCellContent('sheet-inputs', 'A1', 'second');
       result.current.commands.deleteSheet('sheet-inputs');
     });
 
     expect(sheetsInOrder(result.current.workbook)).toHaveLength(0);
     expect(apiClient.writeCells).toHaveBeenCalledTimes(1);
-    expect(apiClient.deleteSheet).not.toHaveBeenCalled();
+    expect(apiClient.admitModelLifecycle).not.toHaveBeenCalled();
 
     await act(async () => {
       resolveRunningSave({ sheets: [{ sheetId: initialSheet.id, revision: 1 }] });
       await runningSave;
     });
 
-    await waitFor(() => expect(apiClient.deleteSheet).toHaveBeenCalledWith('sheet-inputs', { revision: 1 }));
+    await waitFor(() => expect(apiClient.admitModelLifecycle).toHaveBeenCalledWith(expect.objectContaining({ documents: expect.objectContaining({ 'sheet-inputs': expect.objectContaining({ revision: 1 }) }) }), expect.anything()));
     expect(apiClient.writeCells).toHaveBeenCalledTimes(1);
 
     await act(async () => {
@@ -93,7 +101,7 @@ describe('useWorkbookController sheet deletion', () => {
     });
     const apiClient = autosaveClient({
       writeCells: vi.fn().mockReturnValueOnce(firstOutputSave).mockReturnValueOnce(latestOutputSave),
-      deleteSheet: vi.fn().mockReturnValue(deleteSave),
+      admitModelLifecycle: vi.fn(async (before, after) => { await deleteSave; return deletionReceipt(before, after); }),
     });
     const { result } = renderHook(() =>
       useWorkbookController({
@@ -102,35 +110,27 @@ describe('useWorkbookController sheet deletion', () => {
       }),
     );
 
+    act(() => result.current.commands.updateCellContent('sheet-outputs', 'A1', 'first'));
+    await waitFor(() => expect(apiClient.writeCells).toHaveBeenCalledOnce());
     act(() => {
-      result.current.commands.updateCellContent('sheet-outputs', 'A1', 'first');
       result.current.commands.updateCellContent('sheet-outputs', 'A1', 'latest');
       result.current.commands.deleteSheet('sheet-inputs');
     });
 
     expect(sheetsInOrder(result.current.workbook).map((sheet) => sheet.id)).toEqual(['sheet-outputs']);
     expect(apiClient.writeCells).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(apiClient.deleteSheet).toHaveBeenCalledWith('sheet-inputs', { revision: 0 }));
-
-    await act(async () => {
-      resolveDeleteSave();
-      await deleteSave;
-    });
-    expect(result.current.saveStatus).toBe('saving');
-
+    expect(apiClient.admitModelLifecycle).not.toHaveBeenCalled();
     await act(async () => {
       resolveFirstOutputSave({ sheets: [{ sheetId: outputs.id, revision: 1 }] });
       await firstOutputSave;
     });
-    await waitFor(() =>
-      expect(apiClient.writeCells).toHaveBeenCalledTimes(2),
-    );
-
+    await waitFor(() => expect(apiClient.writeCells).toHaveBeenCalledTimes(2));
     await act(async () => {
       resolveLatestOutputSave({ sheets: [{ sheetId: outputs.id, revision: 2 }] });
       await latestOutputSave;
     });
-
+    await waitFor(() => expect(apiClient.admitModelLifecycle).toHaveBeenCalledOnce());
+    await act(async () => { resolveDeleteSave(); await deleteSave; });
     await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
     expect(sheetsInOrder(result.current.workbook)).toEqual([
       sheetDocument({
@@ -145,10 +145,10 @@ describe('useWorkbookController sheet deletion', () => {
 
   it('waits for affected atomic z-order persistence before deleting a sheet', async () => {
     const zOrderSave = deferred<{ sheets: Array<{ sheetId: string; revision: number }> }>();
-    const deleteSheet = vi.fn().mockResolvedValue(undefined);
+    const deleteSheet = vi.fn(async (before: Workbook, after: Workbook) => deletionReceipt(before, after));
     const apiClient = autosaveClient({
       updateSheetZOrder: vi.fn().mockReturnValue(zOrderSave.promise),
-      deleteSheet,
+      admitModelLifecycle: deleteSheet,
     });
     const inputs = sheetDocument({ id: 'sheet-inputs', name: 'Inputs', zIndex: 1 });
     const outputs = sheetDocument({ id: 'sheet-outputs', name: 'Outputs', zIndex: 2 });
@@ -161,7 +161,7 @@ describe('useWorkbookController sheet deletion', () => {
       result.current.commands.deleteSheet(inputs.id);
     });
 
-    expect(apiClient.updateSheetZOrder).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(apiClient.updateSheetZOrder).toHaveBeenCalledTimes(1));
     expect(deleteSheet).not.toHaveBeenCalled();
 
     zOrderSave.resolve({
@@ -170,15 +170,38 @@ describe('useWorkbookController sheet deletion', () => {
         { sheetId: outputs.id, revision: 1 },
       ],
     });
-    await waitFor(() => expect(deleteSheet).toHaveBeenCalledWith(inputs.id, { revision: 1 }));
+    await waitFor(() => expect(deleteSheet).toHaveBeenCalledWith(expect.objectContaining({ documents: expect.objectContaining({ [inputs.id]: expect.objectContaining({ revision: 1 }) }) }), expect.anything()));
     await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+  });
+
+  it('reserves deletion before a later unrelated write while an axis is in flight', async () => {
+    const a = positionedSheet('a', 'A', { x: 0, y: 0 });
+    const b = positionedSheet('b', 'B', { x: 200, y: 0 });
+    const append = deferred<{ sheetId: string; revision: number; rowCount: number; rowId: string }>();
+    const deletion = deferred<void>();
+    const api = autosaveClient({
+      appendRow: vi.fn().mockReturnValue(append.promise),
+      admitModelLifecycle: vi.fn(async (before, after) => { await deletion.promise; return deletionReceipt(before, after); }),
+    });
+    const { result } = renderHook(() => useWorkbookController({ apiClient: api, initialWorkbook: workbookWithSheets([a, b]) }));
+    act(() => result.current.commands.appendRow(a.id));
+    await waitFor(() => expect(api.appendRow).toHaveBeenCalledOnce());
+    act(() => {
+      result.current.commands.deleteSheet(a.id);
+      result.current.commands.updateCellContent(b.id, 'A1', 'later');
+    });
+    await act(async () => { append.resolve({ sheetId: a.id, revision: 1, rowCount: 21, rowId: 'new-row' }); });
+    await waitFor(() => expect(api.admitModelLifecycle).toHaveBeenCalledOnce());
+    expect(api.writeCells).not.toHaveBeenCalled();
+    await act(async () => { deletion.resolve(); });
+    await waitFor(() => expect(api.writeCells).toHaveBeenCalledOnce());
   });
 
   it.each([
     ['row', 'column', 'succeeds'],
     ['column', 'row', 'fails'],
   ] as const)(
-    'waits for a running %s append, drops the queued %s append, and deletes after the append %s',
+    'orders a running %s append and queued %s append when the first %s',
     async (runningAxis, queuedAxis, settlement) => {
       const append = deferred<{ sheetId: string; revision: number; rowCount?: number; rowId?: string; columnCount?: number; columnId?: string }>();
       const deleteSave = deferred<void>();
@@ -190,7 +213,7 @@ describe('useWorkbookController sheet deletion', () => {
       const apiClient = autosaveClient({
         appendRow,
         appendColumn,
-        deleteSheet: vi.fn().mockReturnValue(deleteSave.promise),
+        admitModelLifecycle: vi.fn(async (before, after) => { await deleteSave.promise; return deletionReceipt(before, after); }),
       });
       const sheet = positionedSheet('sheet-inputs', 'Inputs', { x: 0, y: 0 });
       const { result } = renderHook(() => useWorkbookController({
@@ -198,8 +221,9 @@ describe('useWorkbookController sheet deletion', () => {
         initialWorkbook: workbookWithSheets([sheet]),
       }));
 
+      act(() => result.current.commands[runningAxis === 'row' ? 'appendRow' : 'appendColumn'](sheet.id));
+      await waitFor(() => expect(runningAppend).toHaveBeenCalledOnce());
       act(() => {
-        result.current.commands[runningAxis === 'row' ? 'appendRow' : 'appendColumn'](sheet.id);
         result.current.commands[queuedAxis === 'row' ? 'appendRow' : 'appendColumn'](sheet.id);
         result.current.commands.deleteSheet(sheet.id);
       });
@@ -207,7 +231,7 @@ describe('useWorkbookController sheet deletion', () => {
       expect(result.current.workbook.manifest.sheetIds).toEqual([]);
       expect(runningAppend).toHaveBeenCalledTimes(1);
       expect(queuedAppend).not.toHaveBeenCalled();
-      expect(apiClient.deleteSheet).not.toHaveBeenCalled();
+      expect(apiClient.admitModelLifecycle).not.toHaveBeenCalled();
 
       await act(async () => {
         if (settlement === 'succeeds') {
@@ -220,15 +244,17 @@ describe('useWorkbookController sheet deletion', () => {
         await append.promise.catch(() => undefined);
       });
 
-      await waitFor(() => expect(apiClient.deleteSheet).toHaveBeenCalledTimes(1));
-      expect(apiClient.deleteSheet).toHaveBeenCalledWith(sheet.id, {
-        revision: settlement === 'succeeds' ? 1 : 0,
-      });
-      expect(queuedAppend).not.toHaveBeenCalled();
-      expect(result.current.saveStatus).toBe('saving');
-
-      deleteSave.resolve();
-      await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+      if (settlement === 'fails') {
+        await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
+        expect(apiClient.admitModelLifecycle).not.toHaveBeenCalled();
+        expect(queuedAppend).not.toHaveBeenCalled();
+      } else {
+        await waitFor(() => expect(apiClient.admitModelLifecycle).toHaveBeenCalledTimes(1));
+        expect(apiClient.admitModelLifecycle).toHaveBeenCalledWith(expect.objectContaining({ documents: expect.objectContaining({ [sheet.id]: expect.objectContaining({ revision: 1 }) }) }), expect.anything());
+        expect(queuedAppend).not.toHaveBeenCalled();
+        deleteSave.resolve();
+        await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+      }
     },
   );
 

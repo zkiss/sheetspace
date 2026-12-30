@@ -26,7 +26,7 @@ class SqliteWorkbookStorePresentationTest {
         )
         try {
             SqliteWorkbookStore(path).use { store ->
-                store.saveWorkbook(testWorkbookOf(initial))
+                store.seedWorkbook(testWorkbookOf(initial))
                 assertEquals(1, store.writePresentation(ExpectedSheetRevision(TEST_SHEET_1, 0), emptyList(), writes).revision)
             }
             SqliteWorkbookStore(path).use { store ->
@@ -53,7 +53,7 @@ class SqliteWorkbookStorePresentationTest {
         val cell = "$row\u0000$column"
         try {
             SqliteWorkbookStore(path).use { store ->
-                store.saveWorkbook(testWorkbookOf(initial))
+                store.seedWorkbook(testWorkbookOf(initial))
                 store.writePresentation(ExpectedSheetRevision(TEST_SHEET_1, 0), emptyList(), listOf(
                     FormatWrite("row", row, properties = mapOf("fontWeight" to JsonPrimitive("normal"), "fillColor" to JsonPrimitive("none"))),
                     FormatWrite("column", column, properties = mapOf("horizontalAlignment" to JsonPrimitive("left"), "textColor" to JsonPrimitive("automatic"))),
@@ -80,7 +80,7 @@ class SqliteWorkbookStorePresentationTest {
             SqliteWorkbookStore(databasePath).use { store ->
                 val row = initial.tabularContent.rows[0].value
                 val column = initial.tabularContent.columns[0].value
-                store.saveWorkbook(original)
+                store.seedWorkbook(original)
                 DriverManager.getConnection(store.jdbcUrl).use { connection ->
                     connection.createStatement().use { statement ->
                         statement.execute(
@@ -122,7 +122,7 @@ class SqliteWorkbookStorePresentationTest {
         val column = initial.tabularContent.columns[0].value
         try {
             SqliteWorkbookStore(path).use { store ->
-                store.saveWorkbook(testWorkbookOf(initial))
+                store.seedWorkbook(testWorkbookOf(initial))
                 assertEquals(SheetPresentation(), store.loadSheet(initial.id)!!.presentation)
                 val sized = store.writePresentation(ExpectedSheetRevision(TEST_SHEET_1, 0), listOf(AxisSizeWrite("row", row, 40.0), AxisSizeWrite("column", column, 140.0)))
                 assertEquals(1, sized.revision)
@@ -140,7 +140,7 @@ class SqliteWorkbookStorePresentationTest {
                 assertEquals(SheetPresentation(columnWidths = mapOf(column to 140.0)), reopened.presentation)
                 assertEquals(initial.content, reopened.content)
                 assertEquals(initial.frame, reopened.frame)
-                assertEquals(0, store.loadManifest().revision)
+                assertEquals(0, store.loadWorkbookBundle().manifest.revision)
             }
         } finally { Files.deleteIfExists(path) }
     }
@@ -149,7 +149,7 @@ class SqliteWorkbookStorePresentationTest {
     fun `invalid axis batch does not persist its preceding valid write`() = withSqliteStore { store ->
         val initial = testDocument(TEST_SHEET_1, "Sizes")
         val unrelated = testDocument(TEST_SHEET_2, "Other")
-        store.saveWorkbook(testWorkbookOf(initial, unrelated))
+        store.seedWorkbook(testWorkbookOf(initial, unrelated))
         val row = initial.tabularContent.rows[0].value
         val column = initial.tabularContent.columns[0].value
         val valid = AxisSizeWrite("column", column, 150.0)
@@ -163,7 +163,7 @@ class SqliteWorkbookStorePresentationTest {
     fun `stale axis write does not overwrite persisted presentation`() = withSqliteStore { store ->
         val initial = testDocument(TEST_SHEET_1, "Sizes")
         val unrelated = testDocument(TEST_SHEET_2, "Other")
-        store.saveWorkbook(testWorkbookOf(initial, unrelated))
+        store.seedWorkbook(testWorkbookOf(initial, unrelated))
         val row = initial.tabularContent.rows[0].value
         val column = initial.tabularContent.columns[0].value
         val valid = AxisSizeWrite("column", column, 150.0)
@@ -180,7 +180,7 @@ class SqliteWorkbookStorePresentationTest {
     fun `invalid format batch does not persist its preceding valid write`() = withSqliteStore { store ->
         val initial = testDocument(TEST_SHEET_1, "Formats")
         val unrelated = testDocument(TEST_SHEET_2, "Other")
-        store.saveWorkbook(testWorkbookOf(initial, unrelated))
+        store.seedWorkbook(testWorkbookOf(initial, unrelated))
         val row = initial.tabularContent.rows[0].value
         val valid = FormatWrite("row", row, NumberFormat("number", 2))
         val exception = assertRejectedWithoutPersisting<WorkbookApplicationException>(store) {
@@ -197,7 +197,7 @@ class SqliteWorkbookStorePresentationTest {
     fun `stale format removal does not overwrite an existing format`() = withSqliteStore { store ->
         val initial = testDocument(TEST_SHEET_1, "Formats")
         val unrelated = testDocument(TEST_SHEET_2, "Other")
-        store.saveWorkbook(testWorkbookOf(initial, unrelated))
+        store.seedWorkbook(testWorkbookOf(initial, unrelated))
         val row = initial.tabularContent.rows[0].value
         val format = FormatWrite("row", row, NumberFormat("number", 2))
         store.writePresentation(ExpectedSheetRevision(TEST_SHEET_1, 0), emptyList(), listOf(format))
@@ -213,7 +213,7 @@ class SqliteWorkbookStorePresentationTest {
     @Test
     fun `presentation writes touch only their owning records and share revision with cells frame and structure`() = withSqliteStore { store ->
         val initial = testDocument(TEST_SHEET_1, "Sizes", tabular = TabularContent(cells = mapOf("A1" to "3")))
-        store.saveWorkbook(testWorkbookOf(initial))
+        store.seedWorkbook(testWorkbookOf(initial))
         DriverManager.getConnection(store.jdbcUrl).use { conn ->
             conn.createStatement().use { statement ->
                 listOf("frame_state", "sheet_rows", "sheet_columns", "cells", "workbook_sheets").forEach { table ->
@@ -254,7 +254,7 @@ class SqliteWorkbookStorePresentationTest {
             rowHeights = mapOf(row to 1000.0),
             formatOverrides = SheetFormatOverrides(cells = mapOf(cell to CellFormat(NumberFormat("general")))),
         ))
-        store.saveWorkbook(testWorkbookOf(sized))
+        store.seedWorkbook(testWorkbookOf(sized))
         assertEquals(sized, store.loadSheet(initial.id))
         store.updateWorkbook(ExpectedSheetRevision(TEST_SHEET_1, 0)) { workbook -> workbook.replaceSheet(sized.copy(presentation = SheetPresentation())) }
         assertEquals(SheetPresentation(), store.loadSheet(initial.id)!!.presentation)

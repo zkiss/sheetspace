@@ -13,7 +13,6 @@ import io.ktor.server.request.receive
 import io.ktor.server.request.receiveText
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
-import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
@@ -54,10 +53,6 @@ private fun Route.workbookReadRoutes(workbookApplication: WorkbookApplication) {
         call.respond(HealthService().health())
     }
 
-    get("/api/workbook") {
-        call.respond(WorkbookReadTransportAdapter.manifest(workbookApplication.loadManifest()))
-    }
-
     get("/api/workbook/bundle") {
         call.respond(WorkbookReadTransportAdapter.bundle(workbookApplication.loadWorkbookBundle()))
     }
@@ -90,11 +85,12 @@ private fun Route.sheetUpdateRoutes(workbookApplication: WorkbookApplication) {
                     frameSize = request.frameSize,
                     visualScale = request.visualScale,
                     zIndex = request.zIndex,
+                    expectedMembershipRevision = request.expectedMembershipRevision,
                 ),
             )
             call.respond(
                 HttpStatusCode.Created,
-                SheetCreationResponse(result.sheetId.value, WorkbookReadTransportAdapter.bundle(result.workbook)),
+                SheetCreationResponse(WorkbookReadTransportAdapter.sheetDocument(result.workbook.documents.getValue(result.sheetId)), result.workbook.manifest.revision),
             )
         }
     }
@@ -133,17 +129,6 @@ private fun Route.sheetUpdateRoutes(workbookApplication: WorkbookApplication) {
 }
 
 private fun Route.sheetOrderRoutes(workbookApplication: WorkbookApplication) {
-    put("/api/sheets/{sheetId}/sorting") {
-        val sheetId = call.parameters["sheetId"] ?: return@put call.respondError(HttpStatusCode.BadRequest, "sheet-id-required")
-        if (!call.requireExistingSheet(workbookApplication, sheetId)) return@put
-        val expectedRevision = call.expectedSheetRevision() ?: return@put
-        val request = call.receiveRequest<SortingWriteRequest>() ?: return@put
-        call.respondApplicationResult {
-            val sheet = workbookApplication.writeSorting(sheetId, expectedRevision, request.sorting, request.order)
-            call.respond(WorkbookReadTransportAdapter.sheetDocument(sheet))
-        }
-    }
-
     put("/api/sheets/{sheetId}/axis-order") {
         val sheetId = call.parameters["sheetId"] ?: return@put call.respondError(HttpStatusCode.BadRequest, "sheet-id-required")
         if (!call.requireExistingSheet(workbookApplication, sheetId)) return@put
@@ -151,7 +136,7 @@ private fun Route.sheetOrderRoutes(workbookApplication: WorkbookApplication) {
         val request = call.receiveRequest<AxisOrderRequest>() ?: return@put
         call.respondApplicationResult {
             val sheet = workbookApplication.reorderAxis(sheetId, expectedRevision, request.axis, request.order)
-            call.respond(WorkbookReadTransportAdapter.sheetDocument(sheet))
+            call.respond(SheetRevisionResponse(sheet.id.value, sheet.revision))
         }
     }
 
@@ -173,19 +158,6 @@ private fun Route.sheetOrderRoutes(workbookApplication: WorkbookApplication) {
 }
 
 private fun Route.sheetDeleteAndCellWriteRoutes(workbookApplication: WorkbookApplication) {
-    delete("/api/sheets/{sheetId}") {
-        val sheetId = call.parameters["sheetId"] ?: return@delete call.respondError(
-            HttpStatusCode.BadRequest,
-            "sheet-id-required",
-        )
-        if (!call.requireExistingSheet(workbookApplication, sheetId)) return@delete
-        val expectedRevision = call.expectedSheetRevision() ?: return@delete
-        call.respondApplicationResult {
-            workbookApplication.deleteSheet(sheetId, expectedRevision)
-            call.respond(HttpStatusCode.NoContent)
-        }
-    }
-
     patch("/api/cells") {
         val request = call.receiveRequest<CellPatchRequest>() ?: return@patch
         call.respondApplicationResult {
@@ -204,18 +176,14 @@ private fun Route.recordRoutes(workbookApplication: WorkbookApplication) {
     post("/api/sheets/{sheetId}/records/{rowId}/deletions") {
         val sheetId = call.parameters["sheetId"] ?: return@post call.respondError(HttpStatusCode.BadRequest, "sheet-id-required")
         val rowId = call.parameters["rowId"] ?: return@post call.respondError(HttpStatusCode.BadRequest, "invalid-model-record")
-        val request = call.receiveRequest<RecordDeletionRequest>() ?: return@post
-        call.respondApplicationResult { call.respond(workbookApplication.deleteRecord(sheetId, rowId, request)) }
+        val request = call.receiveRequest<ScopedRecordDeletionRequest>() ?: return@post
+        call.respondApplicationResult { call.respond(workbookApplication.deleteScopedRecord(sheetId, rowId, request)) }
     }
 
     post("/api/sheets/{sheetId}/records") {
         val sheetId = call.parameters["sheetId"] ?: return@post call.respondError(HttpStatusCode.BadRequest, "sheet-id-required")
-        val expectedRevision = call.expectedSheetRevision() ?: return@post
-        val request = call.receiveRequest<RecordAdmissionRequest>() ?: return@post
-        call.respondApplicationResult {
-            val result = workbookApplication.admitRecord(sheetId, expectedRevision, request.rowId, request.values, request.before, request.rowOrders)
-            call.respond(RecordAdmissionResponse(result.rowId.value, WorkbookReadTransportAdapter.bundle(result.workbook)))
-        }
+        val request = call.receiveRequest<ScopedRecordAdmissionRequest>() ?: return@post
+        call.respondApplicationResult { call.respond(workbookApplication.admitScopedRecord(sheetId, request)) }
     }
 }
 
@@ -280,10 +248,10 @@ internal suspend fun ApplicationCall.respondApplicationResult(response: suspend 
     } catch (conflict: SheetRevisionConflict) {
         respond(HttpStatusCode.Conflict, ErrorResponse("sheet-revision-conflict", conflict.sheetId, conflict.expectedRevision, conflict.actualRevision))
     } catch (rejection: WorkbookApplicationException) {
-        if (rejection.sheetId != null) {
+        if (rejection.error == WorkbookApplicationError.MODEL_LIFECYCLE_CONFLICT) {
+            respond(HttpStatusCode.Conflict, ErrorResponse("model-lifecycle-conflict", sheetId = rejection.sheetId, scope = "workbook"))
+        } else if (rejection.sheetId != null) {
             respond(HttpStatusCode.NotFound, ErrorResponse("sheet-not-found", sheetId = rejection.sheetId))
-        } else if (rejection.error == WorkbookApplicationError.MODEL_LIFECYCLE_CONFLICT) {
-            respond(HttpStatusCode.Conflict, ErrorResponse("model-lifecycle-conflict", scope = "workbook"))
         } else {
             respondApplicationError(rejection.error)
         }

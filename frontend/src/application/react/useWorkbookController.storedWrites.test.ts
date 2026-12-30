@@ -4,7 +4,7 @@ import { FormulaCalculation } from '@calculation/formulaCalculation';
 import { cellIdentityAt, cellIdentityKey } from '@workbook/core/cellIdentity';
 import { prepareUserFormula } from '@workbook/formula/formulaPreparation';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 import { cellRawContent } from '@workbook/read/queries';
 import { projectStoredFormula } from '@workbook/formula/storedFormulaProjection';
 import { useCellEditing } from '@grid/useCellEditing';

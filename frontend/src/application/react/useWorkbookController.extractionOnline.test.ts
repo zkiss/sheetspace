@@ -1,3 +1,4 @@
+import { scopedTestLifecycle } from '@test-support/apiClients';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { autosaveClient, deferred } from '@test-support/apiClients';
@@ -8,13 +9,17 @@ import { tabularCellsByA1 } from '@workbook/read/queries';
 import type { Workbook } from '@workbook/core/model';
 import { WorkbookApiError } from '@infrastructure/persistence/workbookApi';
 import type { ExtractionRequest } from '@application/core/extractionPreparation';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
-const receipt = (_before: unknown, workbook: Workbook) => ({ workbook });
+const receipt = (before: unknown, workbook: Workbook) => scopedTestLifecycle(before as Workbook, workbook);
 
 function sameContent(left: Workbook, right: Workbook): boolean {
   const strip = (w: Workbook) => JSON.stringify({
     ...w,
+    modelRevisions: undefined,
+    functionRevisions: undefined,
+    dataModels: w.dataModels ?? {},
+    functions: w.functions ?? [],
     manifest: { ...w.manifest, revision: 0 },
     documents: Object.fromEntries(Object.entries(w.documents).map(([id, sheet]) => [id, { ...sheet, revision: 0 }])),
   });
@@ -26,8 +31,9 @@ function committingLifecycleBackend(initial: Workbook) {
   let durable = structuredClone(initial);
   const admitModelLifecycle = vi.fn().mockImplementation((before: Workbook, after: Workbook) => {
     if (!sameContent(durable, before)) return Promise.reject(new WorkbookApiError('conflict', 409, 'model-lifecycle-conflict'));
-    durable = structuredClone(after);
-    return Promise.resolve({ workbook: durable });
+    const result = scopedTestLifecycle(before, after);
+    durable = structuredClone(result.workbook);
+    return Promise.resolve(result);
   });
   return { admitModelLifecycle, durable: () => durable, setDurable: (value: Workbook) => { durable = value; } };
 }

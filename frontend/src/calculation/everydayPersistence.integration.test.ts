@@ -21,7 +21,7 @@ it('reloads bound everyday formulas and recalculates a model property and its ca
   if (!binding.ok) throw new Error(binding.reason);
   const admitted = setCustomFunction(binding.value, { name: 'label', parameters: [], body: '=CONCAT("Total: ",@Inputs!Total[1])' });
   if (!admitted.ok) throw new Error(admitted.error);
-  let workbook = commitCellRawContent(admitted.workbook, 'summary', 'A1', '=label()');
+  let workbook = commitCellRawContent({ ...admitted.workbook, functionRevisions: { label: { id: 'label-id', revision: 0 } } }, 'summary', 'A1', '=label()');
   const propertyRaw = cellRawContent(workbook.documents.inputs, 'B1')!;
   const functionBinding = workbook.functions![0].body;
   expect(projectStoredFormula(propertyRaw, workbook, 'inputs').text).toBe('=ROUND(@Input[1]*2,0)');

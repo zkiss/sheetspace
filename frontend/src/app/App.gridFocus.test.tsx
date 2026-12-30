@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 
 it('keeps focus aligned through navigation, range extension, collapse and editing cancellation', async () => {

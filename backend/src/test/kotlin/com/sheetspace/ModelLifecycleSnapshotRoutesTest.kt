@@ -11,9 +11,9 @@ class ModelLifecycleSnapshotRoutesTest {
     @Test
     fun `lifecycle retains functions and rejects unrelated declaration changes over HTTP`() = withSqliteStore { store ->
         val definition = CustomFunction("example", emptyList(), "=@stable")
-        val before = extractionWorkbook().copy(functions = listOf(definition))
+        store.seedWorkbook(extractionWorkbook().copy(functions = listOf(definition)))
+        val before = store.loadWorkbookBundle()
         val after = extractedFrom(before)
-        store.saveWorkbook(before)
         testApplication {
             application { module(DefaultWorkbookApplication(store)) }
             val forged = after.copy(functions = listOf(definition.copy(body = "=@forged")))
@@ -22,7 +22,7 @@ class ModelLifecycleSnapshotRoutesTest {
             assertEquals(before, store.loadWorkbookBundle())
             val accepted = client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(before, after)) }
             assertEquals(HttpStatusCode.OK, accepted.status)
-            val functions = accepted.decodeBody<ModelLifecycleResponse>().workbook.toLifecycleWorkbook().functions
+            val functions = store.loadWorkbookBundle().functions
             assertEquals(definition, functions.single())
             assertEquals(functions, store.loadWorkbookBundle().functions)
         }
@@ -36,12 +36,12 @@ class ModelLifecycleSnapshotRoutesTest {
         lateinit var redone: WorkbookState
         try {
             SqliteWorkbookStore(database).use { store ->
-                store.saveWorkbook(before)
+                store.seedWorkbook(before)
                 testApplication {
                     application { module(DefaultWorkbookApplication(store)) }
                     val forward = client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(before, after)) }
                     assertEquals(HttpStatusCode.OK, forward.status)
-                    val saved = forward.decodeBody<ModelLifecycleResponse>().workbook.toLifecycleWorkbook()
+                    val saved = store.loadWorkbookBundle()
                     assertEquals(semanticSnapshot(after), semanticSnapshot(saved))
                     assertEquals(4, saved.documents.getValue(SheetId(EXTRACTION_OTHER)).frame.zIndex)
                     assertEquals(saved, store.loadWorkbookBundle())
@@ -64,7 +64,7 @@ class ModelLifecycleSnapshotRoutesTest {
 
                     val inverse = client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(saved, before)) }
                     assertEquals(HttpStatusCode.OK, inverse.status)
-                    val undone = inverse.decodeBody<ModelLifecycleResponse>().workbook.toLifecycleWorkbook()
+                    val undone = store.loadWorkbookBundle()
                     assertEquals(semanticSnapshot(before), semanticSnapshot(undone))
                     assertEquals(3, undone.documents.getValue(SheetId(EXTRACTION_OTHER)).frame.zIndex)
                     assertEquals(saved.manifest.revision + 1, undone.manifest.revision)
@@ -74,7 +74,7 @@ class ModelLifecycleSnapshotRoutesTest {
                         jsonBody(lifecycleBody(undone, withUniformRevision(after, 99)))
                     }
                     assertEquals(HttpStatusCode.OK, redo.status)
-                    redone = redo.decodeBody<ModelLifecycleResponse>().workbook.toLifecycleWorkbook()
+                    redone = store.loadWorkbookBundle()
                     assertEquals(semanticSnapshot(after), semanticSnapshot(redone))
                     assertEquals(0, redone.documents.getValue(SheetId(EXTRACTION_TARGET)).revision)
                     assertEquals(redone, store.loadWorkbookBundle())

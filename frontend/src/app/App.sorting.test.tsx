@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { smallSheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { deferred, persistedWorkbookClient } from '@test-support/apiClients';
 import { cellIdentityKey } from '@workbook/core/cellIdentity';
 import { controlledAxisAnimations } from '@test-support/controlledAxisAnimations';

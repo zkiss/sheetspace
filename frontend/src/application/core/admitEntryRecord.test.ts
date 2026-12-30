@@ -18,14 +18,18 @@ function setup() {
   ]);
   let current = before;
   const coordinator = new WorkbookPersistenceCoordinator();
-  const submission: EntrySubmission = { rowId: 'new', values: { input: '12' } };
+  const submission: EntrySubmission = { rowId: 'new', values: {} };
   const reconcile = vi.fn((workbook: Workbook) => { current = workbook; });
   const options = {
-    sheetId: 'first', submission, coordinator, waitForPredecessors: vi.fn(async () => {}),
+    sheetId: 'first', submission, coordinator,
     currentWorkbook: () => current, loadWorkbook: vi.fn(async () => before),
     prepare: vi.fn(() => [saved.documents.first!, saved.documents.second!].map((sheet) => ({ sheetId: sheet.id, order: sheet.content.rows }))),
-    admit: vi.fn().mockResolvedValue({ rowId: 'new', workbook: saved }), reconcile,
+    admit: vi.fn(async (_sheetId: string, request: { rowOrders: readonly { sheetId: string; order: readonly string[] }[] }) => ({ rowId: 'new', workbook: saved, receipt: { rowId: 'new', cells: [], sheets: [
+      { sheetId: 'first', revision: 1 },
+      ...(request.rowOrders.some((order) => order.sheetId === 'second') ? [{ sheetId: 'second', revision: 1 }] : []),
+    ] } })), reconcile,
   };
+  coordinator.setRecovery(options);
   return { before, saved, options, coordinator, submission, reconcile };
 }
 
@@ -33,52 +37,59 @@ describe('atomic admission', () => {
   it('captures after all predecessors and adopts complete authoritative state and revisions', async () => {
     const { options, saved, coordinator } = setup();
     const drain = deferred<void>();
-    options.waitForPredecessors.mockReturnValue(drain.promise);
+    const previous = coordinator.serialize(['first'], () => drain.promise);
     const pending = admitEntryRecord(options);
     expect(options.loadWorkbook).not.toHaveBeenCalled();
     drain.resolve();
+    await previous;
     await pending;
     expect(options.admit).toHaveBeenCalledWith('first', expect.objectContaining({ rowOrders: options.prepare.mock.results[0]!.value }));
     expect(options.currentWorkbook()).toEqual(saved);
     expect(coordinator.revision('first')).toBe(1);
     expect(coordinator.revision('second')).toBe(1);
-    expect(coordinator.revision('unchanged')).toBe(0);
+    expect(coordinator.revision('unchanged')).toBeUndefined();
   });
 
   it('does not capture or dispatch when a predecessor failed', async () => {
-    const { options } = setup();
-    options.waitForPredecessors.mockRejectedValue(new Error('failed save'));
-    await expect(admitEntryRecord(options)).rejects.toThrow('failed save');
+    const { options, coordinator } = setup();
+    const drain = deferred<void>();
+    const previous = coordinator.serialize(['first'], () => drain.promise);
+    const pending = admitEntryRecord(options);
+    drain.reject(new Error('failed save'));
+    await expect(previous).rejects.toThrow('failed save');
+    await expect(pending).rejects.toThrow('previous save failed');
     expect(options.admit).not.toHaveBeenCalled();
   });
 
   it('reloads authority after a malformed acknowledgement without retry', async () => {
     const { options, before } = setup();
-    options.admit.mockResolvedValue({ rowId: 'other', workbook: before });
+    options.admit.mockResolvedValue({ rowId: 'other', workbook: before, receipt: { rowId: 'other', cells: [], sheets: [] } });
     await expect(admitEntryRecord(options)).rejects.toThrow('did not match');
     expect(options.admit).toHaveBeenCalledOnce();
-    expect(options.reconcile).toHaveBeenCalledTimes(2);
+    expect(options.reconcile).toHaveBeenCalledTimes(1);
   });
 
   it('rejects stale snapshots as a whole instead of mixing old metadata with new sheets', async () => {
     const { options, coordinator, before, saved } = setup();
+    options.submission.values = {};
     options.admit.mockImplementation(async () => {
       coordinator.recordRevision('second', 3);
-      return { rowId: 'new', workbook: saved };
+      return { rowId: 'new', workbook: saved, receipt: { rowId: 'new', cells: [], sheets: [{ sheetId: 'first', revision: 1 }, { sheetId: 'second', revision: 1 }] } };
     });
-    await expect(admitEntryRecord(options)).rejects.toThrow('Could not load the latest workbook.');
+    await expect(admitEntryRecord(options)).rejects.toThrow('Could not save or reload the workbook.');
     expect(options.currentWorkbook()).toEqual(before);
     expect(coordinator.revision('second')).toBe(3);
   });
 
-  it('does not dispatch for a removed initial target or an old manifest', async () => {
+  it('does not dispatch for a locally removed target and reloads a server conflict', async () => {
     const { options, before } = setup();
-    options.loadWorkbook.mockResolvedValue(workbookWithSheets([]));
+    options.reconcile(workbookWithSheets([]));
     await expect(admitEntryRecord(options)).rejects.toThrow('no longer available');
-    before.manifest.revision = 2;
-    options.reconcile(before);
-    await expect(admitEntryRecord(options)).rejects.toThrow('Could not load the latest workbook.');
     expect(options.admit).not.toHaveBeenCalled();
+    options.reconcile(before);
+    options.admit.mockRejectedValueOnce(new Error('conflict'));
+    await expect(admitEntryRecord(options)).rejects.toThrow('conflict');
+    expect(options.loadWorkbook).toHaveBeenCalledOnce();
   });
 
   it('uses ordinary tail admission without guessing sorting when prepare is absent', async () => {
@@ -88,10 +99,9 @@ describe('atomic admission', () => {
   });
 });
 
-it('preserves the current workbook identity when the guarded load returns an identical snapshot', async () => {
-  const { options, before, saved, reconcile } = setup();
-  options.loadWorkbook.mockResolvedValue(structuredClone(before));
+it('does not fetch the workbook on successful admission', async () => {
+  const { options, saved, reconcile } = setup();
   await admitEntryRecord(options);
-  expect(reconcile.mock.calls[0]![0]).toBe(before);
-  expect(reconcile.mock.calls[1]![0]).toBe(saved);
+  expect(options.loadWorkbook).not.toHaveBeenCalled();
+  expect(reconcile).toHaveBeenCalledExactlyOnceWith(saved);
 });

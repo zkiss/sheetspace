@@ -1,3 +1,4 @@
+import { scopedTestLifecycle } from '@test-support/apiClients';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { Workbook } from '@workbook/core/model';
@@ -7,9 +8,9 @@ import { bindSheetToModel } from '@application/core/modelLifecycle';
 import { cellIdentityAt, cellIdentityKey } from '@workbook/core/cellIdentity';
 import { prepareUserFormula } from '@workbook/formula/formulaPreparation';
 import { WorkbookApiError } from '@infrastructure/persistence/workbookApi';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
-const receipt = (_before: unknown, workbook: Workbook) => ({ workbook });
+const receipt = (before: unknown, workbook: Workbook) => scopedTestLifecycle(before as Workbook, workbook);
 
 it('prunes a deleted sort column and replays the structure, criteria and preceding rename exactly', async () => {
   const sheet = sheetDocument({ id: 's', name: 'S', rowCount: 2, columnCount: 2, cells: { A1: '2', A2: '1' } });
@@ -52,7 +53,7 @@ it('returns a sorted rename admission failure without publication or history', a
   });
   expect(rename!).toEqual({ ok: false, reason: 'pending-model-transition' });
   expect(result.current.commands.currentWorkbook().documents.s!.name).toBe('S');
-  expect(api.admitModelLifecycle).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(api.admitModelLifecycle).toHaveBeenCalledTimes(1));
   await act(async () => { pending.resolve(result.current.commands.currentWorkbook()); await pending.promise; });
 });
 
@@ -166,7 +167,7 @@ it('preserves oversized sorted rename rejection without saving or publishing', (
 });
 
 
-it('publishes the same stable cell feedback for undo and redo when a cell edit changes sorted order', () => {
+it('publishes the same stable cell feedback for undo and redo when a cell edit changes sorted order', async () => {
   const base = sheetDocument({ id: 's', name: 'S', rowCount: 2, columnCount: 2, cells: { A1: '1', A2: '2' } });
   const columnId = base.content.columns[0]!;
   const rowId = base.content.rows[0]!;
@@ -175,13 +176,15 @@ it('publishes the same stable cell feedback for undo and redo when a cell edit c
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]) }));
   act(() => result.current.commands.updateCellContent('s', 'A1', '3'));
   expect(result.current.workbook.documents.s!.content.rows).toEqual([...base.content.rows].reverse());
+  await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
   act(() => result.current.commands.undo());
+  await waitFor(() => expect(result.current.canRedo).toBe(true));
   expect(result.current.workbook.documents.s!.content.rows).toEqual(base.content.rows);
   const undo = result.current.contentHistoryFeedback!;
   expect(undo.before).toEqual([{ sheetId: 's', rowId, columnId, raw: '3', display: '300%' }]);
   expect(undo.after).toMatchObject([{ sheetId: 's', rowId, columnId, raw: '1' }]);
   act(() => result.current.commands.redo());
-  expect(result.current.workbook.documents.s!.content.rows).toEqual([...base.content.rows].reverse());
+  await waitFor(() => expect(result.current.workbook.documents.s!.content.rows).toEqual([...base.content.rows].reverse()));
+  await waitFor(() => expect(result.current.contentHistoryFeedback?.after).toMatchObject([{ sheetId: 's', rowId, columnId, raw: '3' }]));
   expect(result.current.contentHistoryFeedback?.identity).not.toBe(undo.identity);
-  expect(result.current.contentHistoryFeedback?.after).toMatchObject([{ sheetId: 's', rowId, columnId, raw: '3' }]);
 });

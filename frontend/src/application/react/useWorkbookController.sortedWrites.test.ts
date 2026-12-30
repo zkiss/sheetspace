@@ -1,14 +1,15 @@
+import { scopedTestLifecycle } from '@test-support/apiClients';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { Workbook } from '@workbook/core/model';
 import { cellIdentityAt, cellIdentityKey } from '@workbook/core/cellIdentity';
 import { prepareUserFormula } from '@workbook/formula/formulaPreparation';
 import { WorkbookApiError } from '@infrastructure/persistence/workbookApi';
-import { autosaveClient } from '@test-support/apiClients';
+import { autosaveClient, deferred } from '@test-support/apiClients';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
-const receipt = (_before: unknown, workbook: Workbook) => ({ workbook });
+const receipt = (before: unknown, workbook: Workbook) => scopedTestLifecycle(before as Workbook, workbook);
 
 function fixture() {
   const a = sheetDocument({ id: 'a', name: 'A', rowCount: 2, columnCount: 1, cells: { A1: '1', A2: '2' } });
@@ -64,16 +65,25 @@ it('rejects an oversized final snapshot without publishing or saving', () => {
   expect(api.admitModelLifecycle).not.toHaveBeenCalled();
 });
 
-it('rejects another write while the sorted transaction is pending', () => {
+it('rejects a second sorted write while pending and reloads after failure without retry', async () => {
   const { a, workbook } = fixture();
-  const api = autosaveClient({ admitModelLifecycle: vi.fn().mockReturnValue(new Promise(() => {})) });
+  const pending = deferred<never>();
+  const save = vi.fn().mockReturnValue(pending.promise);
+  const loadWorkbook = vi.fn().mockResolvedValue(workbook);
+  const api = autosaveClient({ admitModelLifecycle: save, loadWorkbook });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
   const write = { sheetId: 'a', rowId: a.content.rows[0]!, columnId: a.content.columns[0]!, raw: '5' };
   act(() => {
     expect(result.current.commands.writeStoredCells([write])).toEqual({ ok: true, changed: true });
     expect(result.current.commands.writeCells([{ ...write, raw: '6' }])).toEqual({ ok: false, reason: 'pending-model-transition' });
   });
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  await act(async () => { pending.reject(new Error('response lost')); });
+  await waitFor(() => expect(result.current.mutationFailure).toBe('save-failed'));
+  expect(loadWorkbook).toHaveBeenCalledOnce();
+  expect(save).toHaveBeenCalledOnce();
   expect(api.writeCells).not.toHaveBeenCalled();
+  expect(result.current.workbook).toEqual(workbook);
 });
 
 it('replays the recorded write permutation without re-sorting positional keys', async () => {
@@ -98,7 +108,7 @@ it('replays the recorded write permutation without re-sorting positional keys', 
   expect(result.current.workbook.documents.s!.content).toEqual(after);
 });
 
-it('settles synchronous batched writes using the latest optimistic calculated keys and replays exactly', () => {
+it('settles consecutive writes using current calculated keys and replays exactly', async () => {
   const sheet = sheetDocument({ id: 's', name: 'S', rowCount: 2, columnCount: 3, cells: { A1: '1', A2: '2' } });
   let workbook = workbookWithSheets([{ ...sheet, sorting: [{ columnId: sheet.content.columns[1]!, direction: 'ascending' }] }]);
   for (const [cell, formula] of [['B1', '=@A[1]'], ['B2', '=@A[2]']]) {
@@ -109,17 +119,21 @@ it('settles synchronous batched writes using the latest optimistic calculated ke
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook }));
   act(() => {
     expect(result.current.commands.writeCells([{ sheetId: 's', rowId: sheet.content.rows[0]!, columnId: sheet.content.columns[0]!, raw: '5' }]).ok).toBe(true);
-    expect(result.current.commands.writeCells([{ sheetId: 's', rowId: sheet.content.rows[0]!, columnId: sheet.content.columns[2]!, raw: '9' }]).ok).toBe(true);
   });
+  await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+  act(() => expect(result.current.commands.writeCells([{ sheetId: 's', rowId: sheet.content.rows[0]!, columnId: sheet.content.columns[2]!, raw: '9' }]).ok).toBe(true));
+  await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
   const after = structuredClone(result.current.workbook.documents.s!.content);
   expect(after.rows).toEqual([...sheet.content.rows].reverse());
   act(() => result.current.commands.undo());
+  await waitFor(() => expect(result.current.canRedo).toBe(true));
   expect(result.current.workbook.documents.s!.content.rows).toEqual(after.rows);
   act(() => result.current.commands.undo());
-  expect(result.current.workbook.documents.s!.content).toEqual(workbook.documents.s!.content);
+  await waitFor(() => expect(result.current.workbook.documents.s!.content).toEqual(workbook.documents.s!.content));
   act(() => result.current.commands.redo());
+  await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
   act(() => result.current.commands.redo());
-  expect(result.current.workbook.documents.s!.content).toEqual(after);
+  await waitFor(() => expect(result.current.workbook.documents.s!.content).toEqual(after));
 });
 
 it('routes sorted paste through one aggregate history and persistence transaction', async () => {

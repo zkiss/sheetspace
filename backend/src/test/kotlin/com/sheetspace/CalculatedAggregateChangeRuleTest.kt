@@ -11,7 +11,7 @@ class CalculatedAggregateChangeRuleTest {
     @Test
     fun `deleting a referenced sheet succeeds and retains the dependent calculated cell`() = withSqliteStore { store ->
         val workbook = crossSheetWorkbook()
-        store.saveWorkbook(workbook)
+        store.seedWorkbook(workbook)
         val application = DefaultWorkbookApplication(store)
         val source = workbook.sheetsInOrder.first()
 
@@ -32,7 +32,7 @@ class CalculatedAggregateChangeRuleTest {
     @Test
     fun `unbinding a referenced sheet succeeds through the lifecycle transition with the dependent cell retained`() = withSqliteStore { store ->
         val workbook = crossSheetWorkbook()
-        store.saveWorkbook(workbook)
+        store.seedWorkbook(workbook)
         val application = DefaultWorkbookApplication(store)
         val source = workbook.sheetsInOrder.first()
         val target = workbook.sheetsInOrder.last()
@@ -54,7 +54,7 @@ class CalculatedAggregateChangeRuleTest {
     @Test
     fun `a lifecycle transition that adds a row persists a complete state that later operations accept`() = withSqliteStore { store ->
         val workbook = crossSheetWorkbook()
-        store.saveWorkbook(workbook)
+        store.seedWorkbook(workbook)
         val application = DefaultWorkbookApplication(store)
         val source = workbook.sheetsInOrder.first()
         val target = workbook.sheetsInOrder.last()
@@ -98,7 +98,7 @@ class CalculatedAggregateChangeRuleTest {
     @Test
     fun `an aggregate update that changes a calculated cell to an unrelated value is rejected`() = withSqliteStore { store ->
         val workbook = crossSheetWorkbook()
-        store.saveWorkbook(workbook)
+        store.seedWorkbook(workbook)
         val target = workbook.sheetsInOrder.last()
         val output = target.modelColumnBindings.getValue(TARGET_TOTAL)
         val coordinate = CellCoordinate(target.tabularContent.rows.first(), output)
@@ -114,7 +114,7 @@ class CalculatedAggregateChangeRuleTest {
         }
 
         assertEquals(WorkbookApplicationError.CALCULATED_CELL_WRITE, rejected.error)
-        assertEquals(workbook, store.loadWorkbookBundle())
+        assertEquals(withInitialModelRevisions(workbook), store.loadWorkbookBundle())
     }
 
     @Test
@@ -158,7 +158,7 @@ class CalculatedAggregateChangeRuleTest {
     @Test
     fun `an aggregate update that binds a calculated property without its template is rejected`() = withSqliteStore { store ->
         val workbook = crossSheetWorkbook()
-        store.saveWorkbook(workbook)
+        store.seedWorkbook(workbook)
         val target = workbook.sheetsInOrder.last()
 
         val rejected = assertFailsWith<WorkbookApplicationException> {
@@ -180,7 +180,7 @@ class CalculatedAggregateChangeRuleTest {
         }
 
         assertEquals(WorkbookApplicationError.CALCULATED_CELL_WRITE, rejected.error)
-        assertEquals(workbook, store.loadWorkbookBundle())
+        assertEquals(withInitialModelRevisions(workbook), store.loadWorkbookBundle())
     }
 
     @Test

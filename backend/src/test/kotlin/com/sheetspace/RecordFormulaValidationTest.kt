@@ -77,7 +77,7 @@ class RecordFormulaValidationTest {
                 java.nio.file.Files.deleteIfExists(database)
                 val content = if (type == ModelColumnType.DATE) "@date:2026-02-28" else "@datetime:2026-02-28 12:34:56.123456789"
                 SqliteWorkbookStore(database).use { store ->
-                    store.saveWorkbook(workbook(type))
+                    store.seedWorkbook(workbook(type))
                     val app = DefaultWorkbookApplication(store)
                     val before = store.loadWorkbookBundle()
                     val row = RowId.generate()
@@ -101,7 +101,7 @@ class RecordFormulaValidationTest {
             val source = SheetDocument(id = SheetId.generate(), name = "Source", content = TabularContent(rowCount = 1, columnCount = 1))
             val coordinate = CellCoordinate(source.tabularContent.rows.single(), source.tabularContent.columns.single())
             val withValue = source.copy(content = TabularContent(source.tabularContent.rows, source.tabularContent.columns, mapOf(coordinate to "3")))
-            store.saveWorkbook(workbook().addSheet(withValue))
+            store.seedWorkbook(workbook().addSheet(withValue))
             val app = DefaultWorkbookApplication(store)
             val before = store.loadWorkbookBundle()
             val row = RowId.generate()
@@ -124,7 +124,7 @@ class RecordFormulaValidationTest {
     @Test
     fun `admission can depend on an existing calculated property and materializes the new calculated row`() {
         SqliteWorkbookStore.inMemory().use { store ->
-            store.saveWorkbook(lifecycleBoundWorkbook(lifecycleWorkbook()))
+            store.seedWorkbook(lifecycleBoundWorkbook(lifecycleWorkbook()))
             val sheet = store.loadWorkbookBundle().sheetsInOrder.first()
             val output = sheet.modelColumnBindings.getValue(LIFECYCLE_OUTPUT)
             val expression = "=@${output.value}[${sheet.tabularContent.rows.first().value}]"
@@ -139,7 +139,7 @@ class RecordFormulaValidationTest {
     @Test
     fun `direct HTTP rejects known type mismatches but persists unevaluated formulas`() {
         SqliteWorkbookStore.inMemory().use { store ->
-            store.saveWorkbook(workbook())
+            store.seedWorkbook(workbook())
             testApplication {
                 application { module(DefaultWorkbookApplication(store)) }
                 val before = store.loadWorkbookBundle()
@@ -147,14 +147,14 @@ class RecordFormulaValidationTest {
                 for (formula in listOf("text", "=1.5", "=TRUE")) {
                     val response = client.post("/api/sheets/${sheetId.value}/records") {
                         header("If-Match", 0)
-                        jsonBody(Json.encodeToString(RecordAdmissionRequest(row, mapOf(property to formula), WorkbookReadTransportAdapter.bundle(before))))
+                        jsonBody(Json.encodeToString(ScopedRecordAdmissionRequest(row, mapOf(property to formula), allResourceGuardsForTest(before))))
                     }
                     assertEquals(HttpStatusCode.BadRequest, response.status)
                     assertEquals(before, store.loadWorkbookBundle())
                 }
                 val accepted = client.post("/api/sheets/${sheetId.value}/records") {
                     header("If-Match", 0)
-                    jsonBody(Json.encodeToString(RecordAdmissionRequest(row, mapOf(property to "=UNKNOWN(1)/0"), WorkbookReadTransportAdapter.bundle(before))))
+                    jsonBody(Json.encodeToString(ScopedRecordAdmissionRequest(row, mapOf(property to "=UNKNOWN(1)/0"), allResourceGuardsForTest(before))))
                 }
                 assertEquals(HttpStatusCode.OK, accepted.status)
             }

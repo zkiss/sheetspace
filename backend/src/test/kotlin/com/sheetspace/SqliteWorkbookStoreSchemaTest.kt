@@ -13,16 +13,6 @@ import kotlin.test.assertTrue
 
 class SqliteWorkbookStoreSchemaTest {
     @Test
-    fun `store rejects unsupported workbook manifest versions`() = withSqliteStore { store ->
-        val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
-
-        assertRejectedWithoutPersisting<IllegalArgumentException>(store) {
-            store.saveWorkbook(testWorkbookOf(sheet).copy(manifest = WorkbookManifest(version = WORKBOOK_SCHEMA_VERSION + 1, sheetIds = listOf(sheet.id))))
-        }
-    }
-
-    @Test
     fun `loads an empty workbook from an isolated in-memory database`() = withSqliteStore { store ->
         assertEquals(emptyWorkbookState(), store.loadWorkbookBundle())
         assertEquals(WORKBOOK_SCHEMA_VERSION, store.loadStoredSchemaVersion())
@@ -31,7 +21,7 @@ class SqliteWorkbookStoreSchemaTest {
     @Test
     fun `stores UUID ids as blobs and raw formula strings in sparse cell rows`() = withSqliteStore { store ->
         val formula = "= \n SuM ( @B[1] , @B[2] )"
-        store.saveWorkbook(
+        store.seedWorkbook(
             testWorkbookOf(
                 testDocument(
                     TEST_SHEET_1,
@@ -89,8 +79,8 @@ class SqliteWorkbookStoreSchemaTest {
         val first = testDocument(TEST_SHEET_1, "Inputs").copy(modelId = modelId)
         val second = testDocument(TEST_SHEET_2, "Other")
         val workbook = testWorkbookOf(first, second).copy(dataModels = mapOf(modelId to model))
-        store.saveWorkbook(workbook)
-        assertEquals(workbook, store.loadWorkbookBundle())
+        store.seedWorkbook(workbook)
+        assertEquals(withInitialModelRevisions(workbook), store.loadWorkbookBundle())
     }
 
     @Test
@@ -99,7 +89,7 @@ class SqliteWorkbookStoreSchemaTest {
         val columnId = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
         val model = DataModel(modelId, "Invoice", listOf(ManualModelColumn(columnId, "Amount", ModelColumnType.FLOAT)))
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
 
         listOf(
             testWorkbookOf(sheet).copy(dataModels = mapOf("not-a-uuid" to model)),
@@ -119,7 +109,7 @@ class SqliteWorkbookStoreSchemaTest {
             testWorkbookOf(sheet.copy(modelId = modelId)),
             testWorkbookOf(sheet).copy(dataModels = mapOf(modelId to model.copy(columns = listOf(CalculatedModelColumn(columnId, "Amount", ModelColumnType.FLOAT, " "))))),
         ).forEach { invalid ->
-            assertRejectedWithoutPersisting<IllegalArgumentException>(store) { store.saveWorkbook(invalid) }
+            assertRejectedWithoutPersisting<IllegalArgumentException>(store) { store.updateWorkbook { invalid } }
         }
     }
 
@@ -150,7 +140,7 @@ class SqliteWorkbookStoreSchemaTest {
     @Test
     fun `schema rejects duplicate grid order without changing the persisted bundle`() = withSqliteStore { store ->
         val first = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(first))
+        store.seedWorkbook(testWorkbookOf(first))
         val before = store.loadWorkbookBundle()
 
         DriverManager.getConnection(store.jdbcUrl).use { connection ->
@@ -164,14 +154,14 @@ class SqliteWorkbookStoreSchemaTest {
                 }
             }
         }
-        assertEquals(before, store.loadWorkbookBundle())
+        assertEquals(withInitialModelRevisions(before), store.loadWorkbookBundle())
     }
 
     @Test
     fun `schema rejects cross-sheet cell ownership without changing the persisted bundle`() = withSqliteStore { store ->
         val first = testDocument(TEST_SHEET_1, "Inputs")
         val second = testDocument(TEST_SHEET_2, "Outputs")
-        store.saveWorkbook(testWorkbookOf(first, second))
+        store.seedWorkbook(testWorkbookOf(first, second))
         val before = store.loadWorkbookBundle()
 
         DriverManager.getConnection(store.jdbcUrl).use { connection ->
@@ -197,7 +187,7 @@ class SqliteWorkbookStoreSchemaTest {
                 }
             }
         }
-        assertEquals(before, store.loadWorkbookBundle())
+        assertEquals(withInitialModelRevisions(before), store.loadWorkbookBundle())
     }
 }
 

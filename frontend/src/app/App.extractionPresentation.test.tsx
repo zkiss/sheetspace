@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { deferred, persistedWorkbookClient } from '@test-support/apiClients';
 import { WorkbookApiError } from '@infrastructure/persistence/workbookApi';
 import { measuredElementGeometry, testRect } from '@test-support/domGeometry';
@@ -9,7 +9,7 @@ import * as workbookController from '@application/react/useWorkbookController';
 
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-it.each([[false, 'move'], [true, 'move'], [true, 'resize'], [true, 'scale']] as const)('yields to same-batch edits (maximised: %s, edit: %s)', async (maximised, edit) => {
+it.each([[false, 'move'], [true, 'move'], [true, 'resize'], [true, 'scale']] as const)('yields to edits after persistence (maximised: %s, edit: %s)', async (maximised, edit) => {
   const useController = workbookController.useWorkbookController;
   let edited = false;
   let latest: ReturnType<typeof useController> | undefined;
@@ -17,20 +17,21 @@ it.each([[false, 'move'], [true, 'move'], [true, 'resize'], [true, 'scale']] as 
   vi.spyOn(workbookController, 'useWorkbookController').mockImplementation((options) => {
     const controller = useController(options);
     latest = controller;
-    return { ...controller, commands: { ...controller.commands, extractSelection: (request) => {
-      const submission = controller.commands.extractSelection(request);
-      expect(screen.queryByRole('article', { name: 'Sheet Sheet 1', hidden: true })).toBeNull();
-      if (submission.result.ok) {
-        targetId = request.targetSheetId;
-        const result = edit === 'move'
-          ? controller.commands.moveSheetFrame(request.targetSheetId, { x: 410, y: 320 })
-          : edit === 'resize'
-            ? controller.commands.resizeSheetFrame(request.targetSheetId, { x: 410, y: 320 }, { width: 350, height: 260 })
-            : controller.commands.setSheetVisualScale(request.targetSheetId, 1.4);
-        expect(result.ok).toBe(true);
-        edited = true;
-      }
-      return submission;
+    return { ...controller, commands: { ...controller.commands, extractSelection: (request, publication) => {
+      const submission = controller.commands.extractSelection(request, publication);
+      return { ...submission, completion: submission.completion.then((settled) => {
+        if (settled.ok) {
+          targetId = request.targetSheetId;
+          const result = edit === 'move'
+            ? controller.commands.moveSheetFrame(request.targetSheetId, { x: 410, y: 320 })
+            : edit === 'resize'
+              ? controller.commands.resizeSheetFrame(request.targetSheetId, { x: 410, y: 320 }, { width: 350, height: 260 })
+              : controller.commands.setSheetVisualScale(request.targetSheetId, 1.4);
+          expect(result.ok).toBe(true);
+          edited = true;
+        }
+        return settled;
+      }) };
     } } };
   });
   vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
@@ -43,7 +44,7 @@ it.each([[false, 'move'], [true, 'move'], [true, 'resize'], [true, 'scale']] as 
   fireEvent.click(screen.getByRole('button', { name: 'Command palette' }));
   fireEvent.click(screen.getByRole('button', { name: /Extract to new sheet/ }));
   const target = await screen.findByRole('article', { name: 'Sheet Sheet 1', hidden: true });
-  expect(edited).toBe(true);
+  await waitFor(() => expect(edited).toBe(true));
   expect(target).not.toHaveAttribute('data-presented');
   expect(target).not.toHaveClass('sheet-frame-extraction-handoff');
   if (edit !== 'scale') expect(target).toHaveAttribute('data-position-x', '410');

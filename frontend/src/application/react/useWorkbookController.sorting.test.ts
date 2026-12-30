@@ -1,3 +1,4 @@
+import { scopedTestLifecycle } from '@test-support/apiClients';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { Workbook } from '@workbook/core/model';
@@ -6,9 +7,9 @@ import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactori
 import { cellIdentityAt, cellIdentityKey } from '@workbook/core/cellIdentity';
 import { WorkbookApiError } from '@infrastructure/persistence/workbookApi';
 import { prepareUserFormula } from '@workbook/formula/formulaPreparation';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
-const receipt = (_before: unknown, workbook: Workbook) => ({ workbook });
+const receipt = (before: unknown, workbook: Workbook) => scopedTestLifecycle(before as Workbook, workbook);
 
 it('applies and clears sorting as exact undoable aggregate transactions', async () => {
   const sheet = sheetDocument({ id: 's', name: 'S', rowCount: 2, columnCount: 1, cells: { A1: '2', A2: '1' } });
@@ -218,9 +219,9 @@ it('rejects sorted axis moves and sheet deletion while an unrelated axis creatio
   act(() => {
     result.current.commands.appendRow('o');
     expect(result.current.commands.shiftAxis('s', 'column', [sorted.content.columns[0]!], 1)).toMatchObject({ status: 'rejected', reason: 'pending-axis-creation' });
-    expect(result.current.commands.deleteSheet('s')).toEqual({ ok: false, reason: 'pending-model-transition' });
+    expect(result.current.commands.deleteSheet('s')).toEqual({ ok: false, reason: 'pending-axis-creation' });
   });
-  expect(result.current.mutationFailure).toBe('pending-model-transition');
+  expect(result.current.mutationFailure).toBe('pending-axis-creation');
   expect(result.current.commands.currentWorkbook().documents.s).toBeDefined();
   expect(api.writeAxisOrder).not.toHaveBeenCalled();
 });

@@ -1,7 +1,7 @@
 import { activateCellEditor } from '@test-support/appScreen';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { resetWorkspaceViewport } from '@test-support/workspaceActions';
 import { persistedWorkbookClient } from '@test-support/apiClients';
 import { openSheetContextMenu, workspaceSurface } from '@test-support/appScreen';

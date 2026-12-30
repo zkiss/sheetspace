@@ -1,13 +1,13 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { cellAddressOf, cellIdentityAt, cellIdentityKey } from '@workbook/core/cellIdentity';
 import { prepareUserFormula } from '@workbook/formula/formulaPreparation';
 import { inspectStoredFormula } from '../../reference-navigation/formulaInspection';
 import { useReferenceNavigation } from '../../reference-navigation/useReferenceNavigation';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
-it('inspects and navigates a stable reference at its final position after a sorted edit and replay', () => {
+it('inspects and navigates a stable reference at its final position after a sorted edit and replay', async () => {
   const sheet = sheetDocument({ id: 's', name: 'S', rowCount: 2, columnCount: 2, cells: { A1: '1', A2: '2' } });
   const target = cellIdentityAt(sheet.content, 'A1')!;
   const formulaCell = cellIdentityAt(sheet.content, 'B1')!;
@@ -39,8 +39,11 @@ it('inspects and navigates a stable reference at its final position after a sort
   expectReferenceAt(0);
   act(() => { result.current.controller.commands.updateCellContent('s', 'A1', '5'); });
   expectReferenceAt(1);
+  await waitFor(() => expect(result.current.controller.saveStatus).toBe('saved'));
   act(() => result.current.controller.commands.undo());
+  await waitFor(() => expect(result.current.controller.canRedo).toBe(true));
   expectReferenceAt(0);
   act(() => result.current.controller.commands.redo());
+  await waitFor(() => expect(result.current.controller.workbook.documents.s!.content.rows).toEqual([...sheet.content.rows].reverse()));
   expectReferenceAt(1);
 });

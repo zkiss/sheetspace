@@ -2,11 +2,18 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { deletionFixture, endpointContents } from '@test-support/recordDeletionFixture';
 import { calculatedDeletionScenario, settle } from '@test-support/calculatedDeletionScenario';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
+import type { Workbook } from '@workbook/core/model';
+
+function comparable(workbook: Workbook) {
+  const result = { ...workbook };
+  if (!Object.keys(result.functionRevisions ?? {}).length) delete result.functionRevisions;
+  return result;
+}
 
 it.each([false, true])('restores calculated deletion-era endpoints without settling replay (persisted=%s)', async (persisted) => {
-  const { initial, admissionAfter, rowId, formulaKey, formula } = calculatedDeletionScenario();
-  const { api } = deletionFixture(false, initial);
+  const { initial: rawInitial, admissionAfter, rowId, formulaKey, formula } = calculatedDeletionScenario();
+  const { api, initial } = deletionFixture(false, rawInitial);
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: initial, apiClient: persisted ? api : undefined }));
   const before = structuredClone(result.current.workbook);
   expect(before.documents.sheet!.content.rows).toEqual([rowId, 'sheet:row:2', 'sheet:row:1', 'later-record']);
@@ -19,7 +26,7 @@ it.each([false, true])('restores calculated deletion-era endpoints without settl
   expect(deleted.documents.sheet!.presentation.rowHeights[rowId]).toBeUndefined();
   expect(deleted.documents.sheet!.presentation.formatOverrides!.cells[formulaKey]).toBeUndefined();
   expect(settle(deleted).documents.other!.content.rows).not.toEqual(deleted.documents.other!.content.rows);
-  if (persisted) expect(await api.loadWorkbook()).toEqual(deleted);
+  if (persisted) expect(comparable(await api.loadWorkbook())).toEqual(comparable(deleted));
   act(() => result.current.commands.undo());
   await waitFor(() => expect(endpointContents(result.current.workbook)).toEqual(endpointContents(before)));
   const undone = result.current.workbook;
@@ -27,11 +34,11 @@ it.each([false, true])('restores calculated deletion-era endpoints without settl
   expect(undone.documents.sheet!.content.cells[formulaKey]).toBe(formula);
   expect(undone.documents.sheet!.presentation.rowHeights[rowId]).toBe(48);
   expect(undone.documents.sheet!.presentation.formatOverrides!.cells[formulaKey]).toEqual({ fontWeight: 'bold' });
-  if (persisted) await waitFor(async () => expect(await api.loadWorkbook()).toEqual(result.current.workbook));
+  if (persisted) await waitFor(async () => expect(comparable(await api.loadWorkbook())).toEqual(comparable(result.current.workbook)));
   act(() => result.current.commands.redo());
   await waitFor(() => expect(endpointContents(result.current.workbook)).toEqual(endpointContents(deleted)));
   if (persisted) {
-    await waitFor(async () => expect(await api.loadWorkbook()).toEqual(result.current.workbook));
+    await waitFor(async () => expect(comparable(await api.loadWorkbook())).toEqual(comparable(result.current.workbook)));
     expect(api.deleteRecord).toHaveBeenCalledOnce();
     expect(api.admitModelLifecycle).toHaveBeenCalledTimes(2);
   } else expect(api.deleteRecord).not.toHaveBeenCalled();
@@ -45,14 +52,14 @@ it.each([false, true])('keeps cell, configuration, deletion and semantic edit ch
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: initial, apiClient: persisted ? api : undefined }));
   const endpoints = [structuredClone(initial)];
   act(() => expect(result.current.commands.updateCellContent('other', 'A1', '8').ok).toBe(true));
-  await waitFor(async () => { if (persisted) expect(await api.loadWorkbook()).toEqual(result.current.workbook); });
+  await waitFor(async () => { if (persisted) expect(comparable(await api.loadWorkbook())).toEqual(comparable(result.current.workbook)); });
   endpoints.push(structuredClone(result.current.workbook));
   await act(async () => expect((await result.current.commands.configureSorting('sheet', [{ columnId: initial.documents.sheet!.content.columns[0]!, direction: 'ascending' }]).completion).ok).toBe(true));
   endpoints.push(structuredClone(result.current.workbook));
   await act(async () => expect((await result.current.commands.deleteRow('sheet', rowId).completion).ok).toBe(true));
   endpoints.push(structuredClone(result.current.workbook));
   act(() => expect(result.current.commands.updateCellContent('other', 'A1', '11').ok).toBe(true));
-  await waitFor(async () => { if (persisted) expect(await api.loadWorkbook()).toEqual(result.current.workbook); });
+  await waitFor(async () => { if (persisted) expect(comparable(await api.loadWorkbook())).toEqual(comparable(result.current.workbook)); });
   endpoints.push(structuredClone(result.current.workbook));
   for (const [direction, indices] of [['undo', [3, 2, 1, 0]], ['redo', [1, 2, 3, 4]]] as const) {
     for (const index of indices) {
@@ -62,13 +69,13 @@ it.each([false, true])('keeps cell, configuration, deletion and semantic edit ch
       if (persisted) {
         await waitFor(async () => {
           expect(api.admitModelLifecycle.mock.calls.length).toBeGreaterThanOrEqual(replayCount);
-          expect(await api.loadWorkbook()).toEqual(result.current.workbook);
+          expect(comparable(await api.loadWorkbook())).toEqual(comparable(result.current.workbook));
         });
       }
     }
   }
   expect(result.current.canRedo).toBe(false);
-  expect(result.current.canUndo).toBe(true);
+  await waitFor(() => expect(result.current.canUndo).toBe(true));
 });
 
 it('installs the deletion replay endpoint only after its committed receipt arrives', async () => {
@@ -90,7 +97,7 @@ it('installs the deletion replay endpoint only after its committed receipt arriv
   expect(endpointContents(stored)).not.toEqual(endpointContents(result.current.workbook));
   expect(stored).not.toEqual(result.current.workbook);
   await act(async () => release());
-  await waitFor(async () => expect(await api.loadWorkbook()).toEqual(result.current.workbook));
+  await waitFor(async () => expect(comparable(await api.loadWorkbook())).toEqual(comparable(result.current.workbook)));
   expect(api.admitModelLifecycle).toHaveBeenCalledOnce();
 });
 
@@ -98,7 +105,7 @@ it('reconciles an optimistic cell undo with the revision from its delayed write 
   const { api, initial } = deletionFixture();
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: initial, apiClient: api }));
   act(() => expect(result.current.commands.updateCellContent('other', 'A1', '8').ok).toBe(true));
-  await waitFor(async () => expect(await api.loadWorkbook()).toEqual(result.current.workbook));
+  await waitFor(async () => expect(comparable(await api.loadWorkbook())).toEqual(comparable(result.current.workbook)));
   const write = api.writeCells.getMockImplementation()!;
   let release!: () => void;
   const receiptGate = new Promise<void>((resolve) => { release = resolve; });
@@ -113,16 +120,16 @@ it('reconciles an optimistic cell undo with the revision from its delayed write 
   expect(endpointContents(stored)).toEqual(endpointContents(result.current.workbook));
   expect(stored.documents.other!.revision).toBe(result.current.workbook.documents.other!.revision + 1);
   await act(async () => release());
-  await waitFor(async () => expect(await api.loadWorkbook()).toEqual(result.current.workbook));
+  await waitFor(async () => expect(comparable(await api.loadWorkbook())).toEqual(comparable(result.current.workbook)));
   expect(api.writeCells).toHaveBeenCalledTimes(2);
   expect(api.admitModelLifecycle).not.toHaveBeenCalled();
 });
 
-it('preflights unsorted local deletion history capacity before changing the workbook', async () => {
+it('keeps sparse record deletion undoable in a large workbook', async () => {
   const { initial, rowId } = deletionFixture();
   const large = { ...initial, documents: { ...initial.documents, sheet: { ...initial.documents.sheet!, name: 'x'.repeat(9 * 1024 * 1024) } } };
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: large }));
-  await act(async () => expect((await result.current.commands.deleteRow('sheet', rowId).completion).ok).toBe(false));
-  expect(result.current.commands.currentWorkbook()).toBe(large);
-  expect(result.current.canUndo).toBe(false);
+  await act(async () => expect((await result.current.commands.deleteRow('sheet', rowId).completion).ok).toBe(true));
+  expect(result.current.workbook.documents.sheet!.content.rows).not.toContain(rowId);
+  expect(result.current.canUndo).toBe(true);
 });

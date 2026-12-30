@@ -1,3 +1,4 @@
+import { scopedTestLifecycle } from '@test-support/apiClients';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { autosaveClient, deferred } from '@test-support/apiClients';
@@ -5,9 +6,9 @@ import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactori
 import { cellIdentityAt } from '@workbook/core/cellIdentity';
 import { cellRawContent } from '@workbook/read/queries';
 import type { Workbook } from '@workbook/core/model';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
-const receipt = (_before: unknown, workbook: Workbook) => ({ workbook });
+const receipt = (before: unknown, workbook: Workbook) => scopedTestLifecycle(before as Workbook, workbook);
 
 describe('persisted extraction chronology', () => {
   it('replays edits, a multi-row reorder and extraction in chronological order', async () => {
@@ -29,15 +30,15 @@ describe('persisted extraction chronology', () => {
     const persistedSheet = structuredClone(sheet);
     const api = autosaveClient({
       loadSheet: vi.fn().mockImplementation(async () => structuredClone(persistedSheet)),
-      writeAxisOrder: vi.fn().mockImplementation(async (_id, _axis, order: string[]) => {
+      writeAxisOrder: vi.fn().mockImplementation(async (_id, _axis, order: string[], revision: number) => {
         persistedSheet.content.rows = [...order];
-        return structuredClone(persistedSheet);
+        persistedSheet.revision = revision + 1;
+        return { sheetId: persistedSheet.id, revision: persistedSheet.revision };
       }),
       writeCells: vi.fn().mockImplementation(async (revisions: { sheetId: string; revision: number }[]) => ({ sheets: revisions })),
       admitModelLifecycle: vi.fn().mockImplementation(async (before: Workbook, after: Workbook) => {
         const copy = structuredClone(after);
-        if (first) { first = false; copy.documents[target]!.revision = 9; return receipt(before, copy); }
-        if (copy.documents[target]) copy.documents[target]!.revision = 1;
+        if (first) { first = false; return receipt(before, copy); }
         const pending = deferred<Workbook>();
         replaySaves.push({ pending, response: copy });
         return receipt(before, await pending.promise);
@@ -66,7 +67,7 @@ describe('persisted extraction chronology', () => {
     await act(async () => { expect((await submission.completion).ok).toBe(true); });
     expect(content(target)).toBe('1');
     expect(result.current.workbook.documents.s!.content.rows).toEqual(movedRows);
-    expect(result.current.workbook.documents[target]!.revision).toBe(9);
+    expect(result.current.workbook.documents[target]!.revision).toBe(0);
     act(() => result.current.commands.updateCellContent(target, 'A1', '2'));
     await saved();
     act(() => result.current.commands.undo());
@@ -98,7 +99,7 @@ describe('persisted extraction chronology', () => {
     expect(content(target)).toBeUndefined();
     act(() => result.current.commands.redo());
     await settleReplay(1);
-    expect(result.current.workbook.documents[target]?.revision).toBe(1);
+    expect(result.current.workbook.documents[target]?.revision).toBe(0);
     expect(result.current.canUndo).toBe(true);
     expect(result.current.canRedo).toBe(true);
     expect(result.current.extractionReplayFailure).toBeUndefined();
@@ -108,6 +109,6 @@ describe('persisted extraction chronology', () => {
     await saved();
     expect(content(target)).toBe('2');
     const writes = vi.mocked(api.writeCells).mock.calls;
-    expect(writes[writes.length - 1]![0]).toEqual([{ sheetId: target, revision: 1 }]);
+    expect(writes[writes.length - 1]![0]).toEqual([{ sheetId: target, revision: 0 }]);
   });
 });

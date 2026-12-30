@@ -35,14 +35,10 @@ class WorkbookApplicationException(
 interface WorkbookApplication {
     fun admitFunctionWrite(request: FunctionWriteRequest): FunctionMutationResponse
     fun admitFunctionDelete(request: FunctionDeleteRequest): FunctionMutationResponse
-    fun setFunction(before: WorkbookState, declaration: CustomFunction, previousName: String?): WorkbookState
-    fun deleteFunction(before: WorkbookState, name: String): WorkbookState
-    fun deleteRecord(sheetId: String, rowId: String, request: RecordDeletionRequest): RecordDeletionResult
-    fun writeSorting(sheetId: String, expectedRevision: Long, sorting: List<SortCriterion>, order: List<String>): SheetDocument
+    fun deleteScopedRecord(sheetId: String, rowId: String, request: ScopedRecordDeletionRequest): ScopedRecordResponse
+    fun admitScopedRecord(sheetId: String, request: ScopedRecordAdmissionRequest): ScopedRecordResponse
     fun reorderAxis(sheetId: String, expectedRevision: Long, axis: String, order: List<String>): SheetDocument
-    fun saveModelLifecycle(request: ModelLifecycleRequest): ModelLifecycleResponse
-    fun loadManifest(): WorkbookManifest
-
+    fun saveScopedLifecycle(request: ScopedLifecycleRequest): ScopedLifecycleResponse
     fun loadWorkbookBundle(): WorkbookState
 
     fun loadSheet(sheetId: String): SheetDocument
@@ -57,7 +53,6 @@ interface WorkbookApplication {
 
     fun updateSheetZOrder(updates: List<SheetZOrderUpdate>): List<SheetDocument>
 
-    fun deleteSheet(sheetId: String, expectedRevision: Long)
 
     /** Ordinary content editing; a target owned by a calculated property is rejected before any write. */
     fun writeCells(command: CellPatchCommand): List<SheetDocument>
@@ -66,7 +61,6 @@ interface WorkbookApplication {
 
     fun appendColumn(sheetId: String, expectedRevision: Long): ColumnAppendResult
 
-    fun admitRecord(sheetId: String, expectedRevision: Long, rowId: String, values: Map<String, String>, before: WorkbookBundleResponse, rowOrders: List<RecordRowOrder> = emptyList()): RecordAdmissionResult
 
 }
 
@@ -76,22 +70,6 @@ class DefaultWorkbookApplication(
     private val functionMutations = FunctionMutations(store)
     override fun admitFunctionWrite(request: FunctionWriteRequest) = functionMutations.admitFunctionWrite(request)
     override fun admitFunctionDelete(request: FunctionDeleteRequest) = functionMutations.admitFunctionDelete(request)
-    override fun setFunction(before: WorkbookState, declaration: CustomFunction, previousName: String?) = functionMutations.setFunction(before, declaration, previousName)
-    override fun deleteFunction(before: WorkbookState, name: String) = functionMutations.deleteFunction(before, name)
-    override fun writeSorting(sheetId: String, expectedRevision: Long, sorting: List<SortCriterion>, order: List<String>): SheetDocument =
-        updateExistingSheet(sheetId, expectedRevision) { workbook, sheet ->
-            val content = sheet.tabularContent
-            val columns = content.columns.map(ColumnId::value).toSet()
-            if (sorting.map { it.columnId }.distinct().size != sorting.size ||
-                sorting.any { it.columnId !in columns || it.direction !in setOf("ascending", "descending") }
-            ) throw WorkbookApplicationException(WorkbookApplicationError.INVALID_SORTING)
-            val rows = content.rows.map(RowId::value)
-            if (order.size != rows.size || order.toSet() != rows.toSet()) {
-                throw WorkbookApplicationException(WorkbookApplicationError.INVALID_AXIS_ORDER)
-            }
-            if (sorting == sheet.sorting && order == rows) return@updateExistingSheet workbook
-            workbook.replaceSheet(sheet.copy(sorting = sorting, content = TabularContent(order.map(::RowId), content.columns, content.cellContents)))
-        }
     override fun reorderAxis(sheetId: String, expectedRevision: Long, axis: String, order: List<String>): SheetDocument =
         updateExistingSheet(sheetId, expectedRevision) { workbook, sheet ->
             val content = sheet.tabularContent
@@ -114,17 +92,17 @@ class DefaultWorkbookApplication(
             }
             workbook.replaceSheet(sheet.copy(content = updated))
         }
-    override fun saveModelLifecycle(request: ModelLifecycleRequest): ModelLifecycleResponse {
-        val (before, after) = try {
-            normalizeRecordGuard(request.before) to normalizeRecordGuard(request.after)
-        } catch (_: WorkbookApplicationException) {
-            throw WorkbookApplicationException(WorkbookApplicationError.INVALID_MODEL_LIFECYCLE)
-        }
-        val result = store.mutateLifecycle { current -> reconcileModelLifecycle(current, before, after) }
-        return ModelLifecycleResponse(WorkbookReadTransportAdapter.bundle(result))
+    override fun saveScopedLifecycle(request: ScopedLifecycleRequest): ScopedLifecycleResponse {
+        val result = store.mutateLifecycle { current -> applyScopedLifecycle(current, request) }
+        return ScopedLifecycleResponse(
+            sheets = (request.documents.map { it.id } + request.sheetDeltas.map { it.sheetId }).map { id -> SheetRevisionResponse(id, result.documents.getValue(SheetId(id)).revision) },
+            deletedSheetIds = request.deletedSheetIds,
+            modelRevisions = request.dataModels.associate { it.id to result.modelRevisions.getValue(it.id) },
+            deletedModelIds = request.deletedModelIds,
+            membershipRevision = if (request.sheetIds == null) null else result.manifest.revision,
+            functionRevisions = if (request.functions == null) null else result.functionRevisions,
+        )
     }
-    override fun loadManifest(): WorkbookManifest = store.loadManifest()
-
     override fun loadWorkbookBundle(): WorkbookState = store.loadWorkbookBundle()
 
     override fun loadSheet(sheetId: String): SheetDocument =
@@ -141,6 +119,9 @@ class DefaultWorkbookApplication(
 
         lateinit var createdSheet: SheetDocument
         val updated = store.updateWorkbook { workbook ->
+            if (command.expectedMembershipRevision != workbook.manifest.revision) {
+                throw WorkbookApplicationException(WorkbookApplicationError.MODEL_LIFECYCLE_CONFLICT)
+            }
             createdSheet = when (
                 val result = createSheetDocument(
                     name = command.name,
@@ -226,19 +207,6 @@ class DefaultWorkbookApplication(
         )
     }
 
-    override fun deleteSheet(sheetId: String, expectedRevision: Long) {
-        val id = SheetId(sheetId)
-        store.updateWorkbook(ExpectedSheetRevision(sheetId, expectedRevision)) { workbook ->
-            if (workbook.findSheet(id) == null) {
-                throw WorkbookApplicationException(WorkbookApplicationError.SHEET_NOT_FOUND)
-            }
-            // Removing a sheet invalidates the derived instances that reference it, so the
-            // dependent sheets are materialized in the same operation.
-            val removed = workbook.removeSheet(id)
-            materializeDerivedContents(removed)
-        }
-    }
-
     override fun writeCells(command: CellPatchCommand): List<SheetDocument> {
         validateCellPatch(command)
         val sheetsById = command.cells.map(SheetCellWrite::sheetId).distinct().associateWith { sheetId -> loadSheet(sheetId) }
@@ -277,41 +245,34 @@ class DefaultWorkbookApplication(
         return ColumnAppendResult(sheet, sheet.tabularContent.columns.last())
     }
 
-    override fun deleteRecord(sheetId: String, rowId: String, request: RecordDeletionRequest): RecordDeletionResult {
-        val prepared = prepareRecordDeletion(sheetId, rowId, request)
-        val result = store.mutateRecord { deleteRecord(it, prepared) }
-        return RecordDeletionResult(prepared.rowId.value, WorkbookReadTransportAdapter.bundle(result))
+    override fun admitScopedRecord(sheetId: String, request: ScopedRecordAdmissionRequest): ScopedRecordResponse {
+        val id = SheetId(recordIdentity(sheetId))
+        val row = RowId(recordIdentity(request.rowId))
+        val values = request.values.entries.associate { recordIdentity(it.key) to it.value }
+        if (values.size != request.values.size) throw WorkbookApplicationException(WorkbookApplicationError.INVALID_MODEL_RECORD)
+        val orders = normalizeRecordOrders(request.rowOrders)
+        lateinit var before: WorkbookState
+        val after = store.mutateRecord { current ->
+            before = current
+            val sheet = current.findSheet(id) ?: throw WorkbookApplicationException(WorkbookApplicationError.SHEET_NOT_FOUND, id.value)
+            val model = requireRecordScope(current, sheet, orders, request.guards)
+            applyRecordAdmission(current, sheet, model, row, values, orders)
+        }
+        return scopedRecordResponse(before, after, id, row, true)
     }
 
-    override fun admitRecord(sheetId: String, expectedRevision: Long, rowId: String, values: Map<String, String>, before: WorkbookBundleResponse, rowOrders: List<RecordRowOrder>): RecordAdmissionResult {
-        if (rowId.toUuidBytesOrNull() == null || expectedRevision < 0) throw WorkbookApplicationException(WorkbookApplicationError.INVALID_MODEL_RECORD)
-        if (sheetId.toUuidBytesOrNull() == null) throw WorkbookApplicationException(WorkbookApplicationError.SHEET_NOT_FOUND, sheetId)
+    override fun deleteScopedRecord(sheetId: String, rowId: String, request: ScopedRecordDeletionRequest): ScopedRecordResponse {
         val id = SheetId(recordIdentity(sheetId))
         val row = RowId(recordIdentity(rowId))
-        val prepared = prepareRecordAdmission(expectedRevision, values, before, rowOrders)
-        val updated = store.mutateRecord { workbook ->
-            val sheet = workbook.findSheet(id) ?: throw WorkbookApplicationException(WorkbookApplicationError.SHEET_NOT_FOUND, id.value)
-            if (sheet.revision != expectedRevision) throw SheetRevisionConflict(id.value, expectedRevision, sheet.revision)
-            guardRecordWorkbook(workbook, prepared.before)
-            val values = prepared.values
-            val model = sheet.modelId?.let(workbook.dataModels::get) ?: throw WorkbookApplicationException(WorkbookApplicationError.INVALID_MODEL_RECORD)
-            val manual = model.columns.filterIsInstance<ManualModelColumn>()
-            if (values.keys != manual.map { it.id }.toSet() || model.columns.any { sheet.modelColumnBindings[it.id] !in sheet.tabularContent.columns } ||
-                manual.any { !matchesStaticType(values.getValue(it.id), it.type) }) {
-                throw WorkbookApplicationException(WorkbookApplicationError.INVALID_MODEL_RECORD)
-            }
-            val contents = sheet.tabularContent.cellContents
-            if (row in sheet.tabularContent.rows) throw WorkbookApplicationException(WorkbookApplicationError.INVALID_MODEL_RECORD)
-            val writes = manual.mapNotNull { property ->
-                values.getValue(property.id).takeIf(String::isNotEmpty)?.let { CellCoordinate(row, sheet.modelColumnBindings.getValue(property.id)) to it }
-            }.toMap()
-            val content = TabularContent(sheet.tabularContent.rows + row, sheet.tabularContent.columns, contents + writes)
-            val appended = sheet.copy(content = content)
-            val provisional = workbook.replaceSheet(appended)
-            val materialized = provisional.replaceSheet(materializeCalculatedRow(provisional, appended, row))
-            RecordAdmissionStages(materialized, applyRecordOrders(materialized, prepared.orders))
+        val orders = normalizeRecordOrders(request.rowOrders)
+        lateinit var before: WorkbookState
+        val after = store.mutateRecord { current ->
+            before = current
+            val sheet = current.findSheet(id) ?: throw WorkbookApplicationException(WorkbookApplicationError.SHEET_NOT_FOUND, id.value)
+            requireRecordScope(current, sheet, orders, request.guards)
+            deleteRecordState(current, id, row, orders)
         }
-        return RecordAdmissionResult(row, updated)
+        return scopedRecordResponse(before, after, id, row, false)
     }
 
     private fun updateExistingSheet(

@@ -1,3 +1,4 @@
+import { settleScopedLifecycle } from '@application/core/settleScopedLifecycle';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SaveStatus } from '@application/core/state';
 import { findSheetById } from '@workbook/read/queries';
@@ -31,13 +32,11 @@ function removeSheets(workbook: Workbook, sheetIds: readonly SheetId[]): Workboo
 
 /** React integration for the framework-independent, data-only saved-sheet outbox. */
 export function useSavedSheetAutosave({
-  autosaveEnabled,
   resolvedApiClient,
   persistenceCoordinator,
   setWorkbook,
   workbook,
 }: {
-  autosaveEnabled: boolean;
   resolvedApiClient: Partial<WorkbookApi>;
   persistenceCoordinator?: WorkbookPersistenceCoordinator;
   setWorkbook: SetWorkbook;
@@ -59,6 +58,7 @@ export function useSavedSheetAutosave({
     coordinator,
   ), [coordinator, resolvedApiClient]);
 
+  coordinator.seedMembershipRevision(workbook.manifest.revision);
   for (const sheet of Object.values(workbook.documents)) {
     coordinator.seedRevision(sheet.id, sheet.revision);
   }
@@ -92,7 +92,10 @@ export function useSavedSheetAutosave({
       for (const sheetId of result.missingSheetIds ?? []) {
         coordinator.confirmSheetMissing(sheetId, { savedOperationId: operationId });
       }
-      if (intent.kind === 'delete-sheet') outbox.supersedeMissingSheetOperations(intent.sheetId, operationId);
+      if (intent.kind === 'delete-sheet') {
+        if (result.receipt) setWorkbook((current) => settleScopedLifecycle(current, intent.before, result.receipt!), { kind: 'structure' });
+        outbox.supersedeMissingSheetOperations(intent.sheetId, operationId);
+      }
       return;
     }
     if (result.kind === 'missing-sheet') {
@@ -104,12 +107,10 @@ export function useSavedSheetAutosave({
 
   const persistenceTransport = useMemo<PersistenceTransport>(() => ({
     execute: async (entry) => {
-      const result = await transport.execute(entry);
-      // The payload is transport-only here: reconciliation never reapplies the operation locally.
-      reconcileResult(result, entry.intent, entry.operationId);
-      return result;
+      return transport.execute(entry, (result) => reconcileResult(result, entry.intent, entry.operationId),
+        () => outbox.inspect(entry.operationId)?.status === 'superseded');
     },
-  }), [reconcileResult, transport]);
+  }), [outbox, reconcileResult, transport]);
 
   const pump = useCallback(function pumpAvailable() {
     if (reloading.current) return;
@@ -119,10 +120,10 @@ export function useSavedSheetAutosave({
   }, [outbox, persistenceTransport]);
 
   const enqueue = useCallback((operationId: WorkbookOperationId, intent: WorkbookPersistenceIntent | undefined) => {
-    if (!autosaveEnabled || !intent) return;
+    if (!intent) return;
     outbox.enqueue(operationId, intent);
     pump();
-  }, [autosaveEnabled, outbox, pump]);
+  }, [outbox, pump]);
 
   const retryFailedSaves = useCallback(async () => {
     if (reloading.current) return false;
@@ -146,7 +147,6 @@ export function useSavedSheetAutosave({
     outbox.supersedeSheetOperations(sheetId);
   }, [outbox]);
 
-  const subscribeOutbox = useCallback((listener: (snapshot: OutboxSnapshot) => void) => outbox.subscribe(listener), [outbox]);
   const revision = useCallback((sheetId: SheetId) => coordinator.revision(sheetId), [coordinator]);
   const discard = useCallback((operationId: string) => { outbox.remove(operationId); pump(); }, [outbox, pump]);
 
@@ -157,23 +157,22 @@ export function useSavedSheetAutosave({
   return {
     enqueue,
     reloading: () => reloading.current,
+    recoveryFailed: () => coordinator.recoveryFailed(),
+    beforeRecovery: () => coordinator.beforeRecovery(),
     hasPendingSaves,
     hasRetryableFailures,
+    hasFailedSaves: () => outbox.snapshot().some((entry) => entry.status === 'failed' || entry.status === 'blocked'),
     markSaved: useCallback(() => undefined, []),
     outboxSnapshot: snapshot,
-    currentOutboxSnapshot: () => outbox.snapshot(),
     hasModelTransition: () => outbox.hasModelTransition(),
     hasPendingRecreation: (sheetId: SheetId) => outbox.hasPendingRecreation(sheetId),
     hasFailedPrerequisiteForModelTransition: () => outbox.hasFailedPrerequisiteForModelTransition(),
     modelTransitionIsBlockedByFailedPrerequisite: (operationId: string) => outbox.modelTransitionIsBlockedByFailedPrerequisite(operationId),
     discard,
     waitFor: (operationId: string) => outbox.waitFor(operationId),
-    waitForModelTransitions: () => outbox.waitForModelTransitions(),
-    waitForAxisOrders: (sheetId: SheetId) => outbox.waitForAxisOrders(sheetId),
     retryFailedSaves,
     saveStatus,
     supersedeSheetOperations,
-    subscribeOutbox,
     revision,
   };
 }

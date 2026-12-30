@@ -25,7 +25,7 @@ class WorkbookApplicationCalculatedWriteAdmissionTest {
 
         assertEquals(WorkbookApplicationError.CALCULATED_CELL_WRITE, rejection.error)
         assertEquals(0, fixture.store.cellWrites)
-        assertEquals(fixture.workbook, fixture.application.loadWorkbookBundle())
+        assertEquals(withInitialModelRevisions(fixture.workbook), fixture.application.loadWorkbookBundle())
     }
 
     @Test
@@ -67,7 +67,7 @@ class WorkbookApplicationCalculatedWriteAdmissionTest {
 
         assertEquals(WorkbookApplicationError.CALCULATED_CELL_WRITE, rejection.error)
         assertEquals(0, fixture.store.cellWrites)
-        assertEquals(fixture.workbook, fixture.application.loadWorkbookBundle())
+        assertEquals(withInitialModelRevisions(fixture.workbook), fixture.application.loadWorkbookBundle())
     }
 
     private class AdmissionFixture {

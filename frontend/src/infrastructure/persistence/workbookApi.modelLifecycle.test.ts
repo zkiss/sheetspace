@@ -11,6 +11,8 @@ import { cellRawContent } from '@workbook/read/queries';
 import type { ModelMutationResult } from '@workbook/mutations/dataModel';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { decodeWorkbookBundle, encodeWorkbookBundle, workbookApi } from './workbookApi';
+import { scopedLifecycleRequest } from './scopedLifecycle';
+import { validLifecycleWorkbook } from './lifecycleWorkbookValidation';
 
 function successful(result: ModelMutationResult): Workbook {
   if (!result.ok) throw new Error(result.reason);
@@ -52,7 +54,7 @@ describe('lifecycle HTTP mapping', () => {
     expect(new FormulaCalculation().update(calculationProjection(reloaded), { kind: 'structure' }).sheet).toEqual({});
   });
 
-  it('sends complete compare-and-swap snapshots and keeps frozen errors and formula-looking text non-executable on reload', async () => {
+  it('sends a scoped patch and keeps frozen errors and formula-looking text non-executable', async () => {
     const sheet = sheetDocument({ id: 'sheet', name: 'Sheet', rowCount: 1, columnCount: 2, cells: { A1: '1' } });
     const model: DataModel = { id: 'model', name: 'Model', columns: [
       { id: 'text', name: 'Text', kind: 'calculated', type: 'string', formula: '="=1+2"' },
@@ -61,13 +63,15 @@ describe('lifecycle HTTP mapping', () => {
     const before: Workbook = { ...workbookWithSheets([sheet]), dataModels: { model } };
     const bound = successful(bindSheetToModel(before, sheet.id, model.id, () => 'new'));
     const after = successful(unbindSheetFromModel(bound, sheet.id));
-    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ workbook: encodeWorkbookBundle(after) }), { status: 200 }));
+    const patch = scopedLifecycleRequest(encodeWorkbookBundle(bound), encodeWorkbookBundle(after));
+    const response = { sheets: [...patch.documents.map(({ id }) => id), ...patch.sheetDeltas.map(({ sheetId }) => sheetId)].map((id) => ({ sheetId: id, revision: patch.guards.sheets.find((item) => item.id === id)!.revision + 1 })), deletedSheetIds: [], modelRevisions: {}, deletedModelIds: [] };
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(response), { status: 200 }));
     vi.stubGlobal('fetch', fetch);
 
     const reloaded = (await workbookApi.admitModelLifecycle(bound, after)).workbook;
 
     expect(fetch).toHaveBeenCalledWith('/api/workbook/model-lifecycle', expect.objectContaining({ method: 'PUT' }));
-    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ before: encodeWorkbookBundle(bound), after: encodeWorkbookBundle(after) });
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual(patch);
     expect(decodeCellTextLiteral(cellRawContent(reloaded.documents.sheet!, 'A1')!)).toBe('=1+2');
     expect(decodeCellTextLiteral(cellRawContent(reloaded.documents.sheet!, 'B1')!)).toBe('#DIV/0!');
     expect(new FormulaCalculation().update(calculationProjection(reloaded), { kind: 'structure' }).sheet).toEqual({});
@@ -117,12 +121,44 @@ describe('sorting persistence mapping', () => {
 
 it('rejects a successful HTTP status without a valid persisted workbook', async () => {
   const before = workbookWithSheets([sheetDocument({ id: 'sheet', name: 'Sheet' })]);
-  const bundle = encodeWorkbookBundle(before);
-  const invalidRevision = { ...bundle, manifest: { ...bundle.manifest, revision: -1 } };
   const fetch = vi.fn().mockResolvedValueOnce(new Response('{}', { status: 200 }))
-    .mockResolvedValueOnce(new Response(JSON.stringify({ workbook: invalidRevision }), { status: 200 }));
+    .mockResolvedValueOnce(new Response(JSON.stringify({ sheets: [{ sheetId: 'sheet', revision: -1 }], deletedSheetIds: [], modelRevisions: {}, deletedModelIds: [] }), { status: 200 }));
   vi.stubGlobal('fetch', fetch);
 
-  await expect(workbookApi.admitModelLifecycle(before, before)).rejects.toThrow('Invalid workbook mutation response');
-  await expect(workbookApi.admitModelLifecycle(before, before)).rejects.toThrow('Invalid workbook mutation response');
+  await expect(workbookApi.admitModelLifecycle(before, before)).rejects.toThrow('Invalid scoped lifecycle response');
+  await expect(workbookApi.admitModelLifecycle(before, before)).rejects.toThrow('Invalid scoped lifecycle response');
+});
+
+it('settles compact demo replacements while retaining unchanged function identity', async () => {
+  const { buildStudioDemoWorkbook } = await import('@application/core/studioDemo');
+  const { buildUkTaxDemoWorkbook } = await import('@application/core/ukTaxDemo');
+  const before = workbookWithSheets([sheetDocument({ id: 'original', name: 'Original' })]);
+  const fetch = vi.fn().mockImplementation(async (_url: string, init: RequestInit) => {
+    const patch = JSON.parse(String(init.body));
+    const response = {
+      sheets: [...patch.documents.map(({ id }: { id: string }) => id), ...patch.sheetDeltas.map(({ sheetId }: { sheetId: string }) => sheetId)]
+        .map((id: string) => ({ sheetId: id, revision: (patch.guards.sheets.find((guard: { id: string }) => guard.id === id)?.revision ?? -1) + 1 })),
+      deletedSheetIds: patch.deletedSheetIds,
+      modelRevisions: Object.fromEntries(patch.dataModels.map(({ id }: { id: string }) => [id, (patch.guards.models.find((guard: { id: string }) => guard.id === id)?.revision ?? -1) + 1])),
+      deletedModelIds: patch.deletedModelIds,
+      ...(patch.sheetIds ? { membershipRevision: patch.guards.membership + 1 } : {}),
+      ...(patch.functions ? { functionRevisions: Object.fromEntries(patch.functions.map(({ name }: { name: string }) => [name, { id: `id-${name}`, revision: 0 }])) } : {}),
+    };
+    return new Response(JSON.stringify(response), { status: 200 });
+  });
+  vi.stubGlobal('fetch', fetch);
+
+  const studio = (await workbookApi.admitModelLifecycle(before, buildStudioDemoWorkbook(before.functions))).workbook;
+  const version = studio.functionRevisions!.BUDGET_STATUS;
+  expect(version).toEqual({ id: 'id-BUDGET_STATUS', revision: 0 });
+  const repeated = (await workbookApi.admitModelLifecycle(studio, buildStudioDemoWorkbook(studio.functions))).workbook;
+  const tax = (await workbookApi.admitModelLifecycle(repeated, buildUkTaxDemoWorkbook(repeated.functions))).workbook;
+
+  expect(JSON.parse(fetch.mock.calls[1][1].body).functions).toBeUndefined();
+  expect(JSON.parse(fetch.mock.calls[2][1].body).functions).toBeUndefined();
+  expect(repeated.functionRevisions!.BUDGET_STATUS).toEqual(version);
+  expect(validLifecycleWorkbook(repeated)).toBe(true);
+  expect(validLifecycleWorkbook(tax)).toBe(true);
+  expect(tax.functionRevisions!.BUDGET_STATUS).toEqual(version);
+  expect(decodeWorkbookBundle(encodeWorkbookBundle(tax)).functionRevisions).toEqual(tax.functionRevisions);
 });

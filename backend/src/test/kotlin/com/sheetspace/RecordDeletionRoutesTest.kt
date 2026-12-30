@@ -16,21 +16,21 @@ class RecordDeletionRoutesTest {
         val scenario = AtomicAdmissionScenario(store)
         scenario.admit()
         val before = store.loadWorkbookBundle()
-        val request = RecordDeletionRequest(WorkbookReadTransportAdapter.bundle(before))
+        val request = ScopedRecordDeletionRequest(allResourceGuardsForTest(before))
         testApplication {
             application { module(scenario.app) }
             val path = "/api/sheets/${scenario.target.id.value}/records/${scenario.row.value}/deletions"
             val response = client.post(path) { jsonBody(Json.encodeToString(request)) }
             assertEquals(HttpStatusCode.OK, response.status)
-            val deleted = response.decodeBody<RecordDeletionResult>()
+            val deleted = response.decodeBody<ScopedRecordResponse>()
             assertEquals(scenario.row.value, deleted.rowId)
-            val current = deleted.workbook.toLifecycleWorkbook()
+            val current = store.loadWorkbookBundle()
             assertEquals(store.loadWorkbookBundle(), current)
             val stale = client.post(path) { jsonBody(Json.encodeToString(request)) }
             assertEquals(HttpStatusCode.Conflict, stale.status)
             val inverse = client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(current, before)) }
             assertEquals(HttpStatusCode.OK, inverse.status)
-            val restored = inverse.decodeBody<ModelLifecycleResponse>().workbook.toLifecycleWorkbook()
+            val restored = store.loadWorkbookBundle()
             assertTrue(sameWorkbookContent(before, restored))
             assertEquals(restored, store.loadWorkbookBundle())
             val redo = client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(restored, current)) }
@@ -44,7 +44,7 @@ class RecordDeletionRoutesTest {
         val scenario = AtomicAdmissionScenario(store)
         scenario.admit()
         val before = store.loadWorkbookBundle()
-        val request = RecordDeletionRequest(WorkbookReadTransportAdapter.bundle(before))
+        val request = ScopedRecordDeletionRequest(allResourceGuardsForTest(before))
         testApplication {
             application { module(scenario.app) }
             val path = "/api/sheets/${scenario.target.id.value}/records/${scenario.row.value}/deletions"

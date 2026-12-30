@@ -1,11 +1,11 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { autosaveClient } from '@test-support/apiClients';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { cellIdentityAt } from '@workbook/core/cellIdentity';
 import { extractSelection } from '@application/core/extractSelection';
 import { ContentHistory } from '@application/core/contentHistory';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
 function fixture(size: number) {
   const sheet = sheetDocument({ id: 's', name: 'Source', rowCount: 1, columnCount: 2, cells: { A1: 'x'.repeat(size) } });
@@ -24,16 +24,17 @@ function fixture(size: number) {
 }
 
 describe('extraction history capacity', () => {
-  it('records and replays snapshots larger than the cell history limit', () => {
+  it('records and replays snapshots larger than the cell history limit', async () => {
     const { workbook, request, bytes } = fixture(70000);
     expect(bytes).toBeGreaterThan(64 * 1024);
     expect(bytes).toBeLessThan(16 * 1024 * 1024);
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook }));
-    act(() => { expect(result.current.commands.extractSelection(request).result.ok).toBe(true); });
+    await act(async () => { expect((await result.current.commands.extractSelection(request).completion).ok).toBe(true); });
     act(() => result.current.commands.undo());
-    expect(result.current.workbook.documents[request.targetSheetId]).toBeUndefined();
+    await waitFor(() => expect(result.current.workbook.documents[request.targetSheetId]).toBeUndefined());
+    await waitFor(() => expect(result.current.canRedo).toBe(true));
     act(() => result.current.commands.redo());
-    expect(result.current.workbook.documents[request.targetSheetId]).toBeDefined();
+    await waitFor(() => expect(result.current.workbook.documents[request.targetSheetId]).toBeDefined());
   });
 
   it('rejects oversized snapshots before persistence without consuming redo', async () => {

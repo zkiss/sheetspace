@@ -3,33 +3,47 @@ package com.sheetspace
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class FunctionMutationResponse(val workbook: WorkbookBundleResponse)
+data class FunctionMutationResponse(val declaration: CustomFunction?, val version: FunctionRevision)
 
 internal class FunctionMutations(private val store: WorkbookStore) {
-    fun admitFunctionWrite(request: FunctionWriteRequest) =
-        FunctionMutationResponse(WorkbookReadTransportAdapter.bundle(setFunction(normalizeRecordGuard(request.before), request.declaration, request.previousName)))
-
-    fun admitFunctionDelete(request: FunctionDeleteRequest) =
-        FunctionMutationResponse(WorkbookReadTransportAdapter.bundle(deleteFunction(normalizeRecordGuard(request.before), request.name)))
-
-    fun setFunction(before: WorkbookState, declaration: CustomFunction, previousName: String?): WorkbookState =
-        store.updateWorkbook { current -> applyFunctionWrite(current, before, declaration, previousName) }
-
-    private fun applyFunctionWrite(current: WorkbookState, before: WorkbookState, declaration: CustomFunction, previousName: String?): WorkbookState {
-        if (!sameWorkbookContent(current, before)) throw WorkbookApplicationException(WorkbookApplicationError.MODEL_LIFECYCLE_CONFLICT)
-        if (previousName != null && current.functions.none { it.name.equals(previousName, ignoreCase = true) }) {
-            throw WorkbookApplicationException(WorkbookApplicationError.INVALID_FUNCTION)
+    fun admitFunctionWrite(request: FunctionWriteRequest): FunctionMutationResponse {
+        lateinit var version: FunctionRevision
+        val updated = store.updateWorkbook { current ->
+            val previous = request.previousName?.let { name -> current.functions.find { it.name.equals(name, ignoreCase = true) } }
+            if ((previous == null) != (request.expected == null) || (request.previousName != null && previous == null)) conflict()
+            if (previous != null && current.functionRevisions[previous.name] != request.expected) conflict()
+            applyFunctionWrite(current, request.declaration, previous).also {
+                version = it.functionRevisions.getValue(request.declaration.name)
+            }
         }
-        val retained = current.functions.filterNot { it.name.equals(previousName, ignoreCase = true) }
+        return FunctionMutationResponse(updated.functions.first { it.name == request.declaration.name }, version)
+    }
+
+    fun admitFunctionDelete(request: FunctionDeleteRequest): FunctionMutationResponse {
+        lateinit var version: FunctionRevision
+        store.updateWorkbook { current ->
+            val existing = current.functions.find { it.name.equals(request.name, ignoreCase = true) } ?: conflict()
+            version = current.functionRevisions[existing.name] ?: conflict()
+            if (version != request.expected) conflict()
+            applyFunctionDelete(current, existing)
+        }
+        return FunctionMutationResponse(null, version)
+    }
+
+    private fun applyFunctionWrite(current: WorkbookState, declaration: CustomFunction, previous: CustomFunction?): WorkbookState {
+        val retained = current.functions.filterNot { it == previous }
         if (retained.any { it.name.equals(declaration.name, ignoreCase = true) }) throw WorkbookApplicationException(WorkbookApplicationError.INVALID_FUNCTION)
-        return current.copy(functions = retained + declaration)
+        val previousRevision = previous?.let { current.functionRevisions[it.name] }
+        val nextRevision = if (previousRevision == null) FunctionRevision(java.util.UUID.randomUUID().toString(), 0)
+            else previousRevision.copy(revision = previousRevision.revision + if (previous == declaration) 0 else 1)
+        return current.copy(
+            functions = retained + declaration,
+            functionRevisions = (current.functionRevisions - listOfNotNull(previous?.name).toSet()) + (declaration.name to nextRevision),
+        )
     }
 
-    fun deleteFunction(before: WorkbookState, name: String): WorkbookState = store.updateWorkbook { current -> applyFunctionDelete(current, before, name) }
+    private fun applyFunctionDelete(current: WorkbookState, existing: CustomFunction): WorkbookState =
+        current.copy(functions = current.functions.filterNot { it == existing }, functionRevisions = current.functionRevisions - existing.name)
 
-    private fun applyFunctionDelete(current: WorkbookState, before: WorkbookState, name: String): WorkbookState {
-        if (!sameWorkbookContent(current, before)) throw WorkbookApplicationException(WorkbookApplicationError.MODEL_LIFECYCLE_CONFLICT)
-        if (current.functions.none { it.name.equals(name, ignoreCase = true) }) throw WorkbookApplicationException(WorkbookApplicationError.INVALID_FUNCTION)
-        return current.copy(functions = current.functions.filterNot { it.name.equals(name, ignoreCase = true) })
-    }
+    private fun conflict(): Nothing = throw WorkbookApplicationException(WorkbookApplicationError.MODEL_LIFECYCLE_CONFLICT)
 }

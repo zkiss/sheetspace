@@ -4,9 +4,9 @@ import { bindSheetToModel } from '@application/core/modelLifecycle';
 import { workbookApi } from '@infrastructure/persistence/workbookApi';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import type { DataModel } from '@workbook/core/model';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
-it('replays local admissions through controller history without any API call', async () => {
+it('replays admission through an injected adapter without HTTP', async () => {
   const model: DataModel = { id: 'model', name: 'Model', columns: [
     { id: 'input', name: 'Input', kind: 'manual', type: 'float' },
     { id: 'output', name: 'Output', kind: 'calculated', type: 'float', formula: '=SUM(@A[1])' },
@@ -34,7 +34,7 @@ it('replays local admissions through controller history without any API call', a
   vi.restoreAllMocks();
 });
 
-it('records local admission before an intervening edit even when submission is not awaited', async () => {
+it('holds an intervening edit until admission settles and preserves history order', async () => {
   const model: DataModel = { id: 'model', name: 'Model', columns: [
     { id: 'input', name: 'Input', kind: 'manual', type: 'float' },
   ] };
@@ -48,9 +48,10 @@ it('records local admission before an intervening edit even when submission is n
   let submission!: ReturnType<typeof result.current.commands.submitEntryDraft>;
   act(() => {
     submission = result.current.commands.submitEntryDraft('sheet');
-    expect(result.current.commands.updateCellContent('other', 'A1', '7')).toMatchObject({ ok: true });
+    expect(result.current.commands.updateCellContent('other', 'A1', '7')).toMatchObject({ ok: false, reason: 'pending-model-transition' });
   });
   await act(async () => { await submission; });
+  act(() => expect(result.current.commands.updateCellContent('other', 'A1', '7')).toMatchObject({ ok: true }));
   const admittedRows = structuredClone(result.current.workbook.documents.sheet!.content.rows);
   expect(admittedRows).toHaveLength(bound.value.documents.sheet!.content.rows.length + 1);
   act(() => result.current.commands.undo());

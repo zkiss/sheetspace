@@ -13,7 +13,7 @@ class SqliteModelLifecycleSnapshotTest {
         val after = extractedFrom(initial)
         try {
             val saved = SqliteWorkbookStore(database).use { store ->
-                store.saveWorkbook(initial)
+                store.seedWorkbook(initial)
                 DefaultWorkbookApplication(store).saveModelLifecycle(initial, after)
             }
             SqliteWorkbookStore(database).use { store ->
@@ -61,7 +61,7 @@ class SqliteModelLifecycleSnapshotTest {
             val application = DefaultWorkbookApplication(store)
             val idle = SheetDocument(SheetId("40000000-0000-0000-0000-000000000004"), name = "Idle")
             val initial = extractionWorkbook().addSheet(idle)
-            store.saveWorkbook(initial)
+            store.seedWorkbook(initial)
 
             val saved = application.saveModelLifecycle(initial, extractedFrom(initial))
 
@@ -77,7 +77,7 @@ class SqliteModelLifecycleSnapshotTest {
         withSqliteStore { store ->
             val application = DefaultWorkbookApplication(store)
             val initial = extractionWorkbook()
-            store.saveWorkbook(initial)
+            store.seedWorkbook(initial)
             val extracted = application.saveModelLifecycle(initial, extractedFrom(initial))
 
             val undone = application.saveModelLifecycle(extracted, initial)
@@ -97,7 +97,7 @@ class SqliteModelLifecycleSnapshotTest {
         withSqliteStore { store ->
             val application = DefaultWorkbookApplication(store)
             val initial = extractionWorkbook()
-            store.saveWorkbook(initial)
+            store.seedWorkbook(initial)
             val extracted = application.saveModelLifecycle(initial, extractedFrom(initial))
             val undone = application.saveModelLifecycle(extracted, initial)
             val historical = withUniformRevision(extractedFrom(initial), 99)
@@ -114,7 +114,7 @@ class SqliteModelLifecycleSnapshotTest {
         withSqliteStore { store ->
             val application = DefaultWorkbookApplication(store)
             val initial = extractionWorkbook()
-            store.saveWorkbook(initial)
+            store.seedWorkbook(initial)
             val after = extractedFrom(initial)
 
             val saved = application.saveModelLifecycle(initial, after)
@@ -122,7 +122,7 @@ class SqliteModelLifecycleSnapshotTest {
             val semanticReplay = application.saveModelLifecycle(saved, after)
 
             assertEquals(saved, semanticReplay)
-            assertEquals(listOf(EXTRACTION_TARGET), store.loadManifest().sheetIds.map { it.value }.filter { it == EXTRACTION_TARGET })
+            assertEquals(listOf(EXTRACTION_TARGET), store.loadWorkbookBundle().manifest.sheetIds.map { it.value }.filter { it == EXTRACTION_TARGET })
         }
 
     @Test
@@ -130,7 +130,7 @@ class SqliteModelLifecycleSnapshotTest {
         withSqliteStore { store ->
             val application = DefaultWorkbookApplication(store)
             val initial = extractionWorkbook()
-            store.saveWorkbook(initial)
+            store.seedWorkbook(initial)
             val after = extractedFrom(initial)
             val saved = application.saveModelLifecycle(initial, after)
             val source = saved.documents.getValue(SheetId(EXTRACTION_SOURCE))
@@ -159,7 +159,7 @@ class SqliteModelLifecycleSnapshotTest {
         withSqliteStore { store ->
             val application = DefaultWorkbookApplication(store)
             val initial = extractionWorkbook()
-            store.saveWorkbook(initial)
+            store.seedWorkbook(initial)
             val extracted = extractedFrom(initial)
             val duplicateName = extracted.replaceSheet(
                 extracted.documents.getValue(SheetId(EXTRACTION_TARGET)).rename("Source"),
@@ -180,10 +180,7 @@ class SqliteModelLifecycleSnapshotTest {
                     current.documents.getValue(SheetId(EXTRACTION_SOURCE)).rename("Concurrent"),
                 )
             }
-            assertEquals(
-                WorkbookApplicationError.MODEL_LIFECYCLE_CONFLICT,
-                assertFailsWith<WorkbookApplicationException> { application.saveModelLifecycle(initial, extracted) }.error,
-            )
+            assertFailsWith<SheetRevisionConflict> { application.saveModelLifecycle(initial, extracted) }
             assertEquals(concurrent, store.loadWorkbookBundle())
         }
 
@@ -192,7 +189,7 @@ class SqliteModelLifecycleSnapshotTest {
         withSqliteStore { store ->
             val application = DefaultWorkbookApplication(store)
             val initial = extractionWorkbook()
-            store.saveWorkbook(initial)
+            store.seedWorkbook(initial)
             val extracted = extractedFrom(initial)
             val after = extracted
                 .replaceSheet(extracted.documents.getValue(SheetId(EXTRACTION_OTHER)).rename("Source"))
@@ -211,7 +208,7 @@ class SqliteModelLifecycleSnapshotTest {
         withSqliteStore { store ->
             val application = DefaultWorkbookApplication(store)
             val bound = lifecycleBoundWorkbook(lifecycleWorkbook())
-            store.saveWorkbook(bound)
+            store.seedWorkbook(bound)
             val target = bound.sheetsInOrder.first()
             val survivor = bound.sheetsInOrder.last()
 

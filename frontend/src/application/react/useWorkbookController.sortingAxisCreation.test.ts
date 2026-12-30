@@ -1,3 +1,4 @@
+import { scopedTestLifecycle } from '@test-support/apiClients';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { Workbook } from '@workbook/core/model';
@@ -6,9 +7,9 @@ import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactori
 import { cellIdentityAt, cellIdentityKey } from '@workbook/core/cellIdentity';
 import { WorkbookApiError } from '@infrastructure/persistence/workbookApi';
 import { prepareUserFormula } from '@workbook/formula/formulaPreparation';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
-const receipt = (_before: unknown, workbook: Workbook) => ({ workbook });
+const receipt = (before: unknown, workbook: Workbook) => scopedTestLifecycle(before as Workbook, workbook);
 
 it('atomically appends a blank sorted row and replays its stable identity', async () => {
   const base = sheetDocument({ id: 's', name: 'S', rowCount: 2, columnCount: 1, cells: { A1: '2', A2: '1' } });
@@ -104,7 +105,7 @@ it('serializes queued axis creations behind an aggregate and admits its queued s
   await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
   const successorBefore = save.mock.calls[1]![0] as Workbook;
   expect(successorBefore.documents.a!.content).toEqual(after.documents.a!.content);
-  expect(successorBefore.documents.a!.revision).toEqual(after.documents.a!.revision);
+  expect(successorBefore.documents.a!.revision).toEqual(after.documents.a!.revision + 1);
   await waitFor(() => expect(result.current.creatingAxes).toEqual({}));
   expect(result.current.workbook.documents.a!.content.rows).toHaveLength(2);
   expect(result.current.workbook.documents.b!.content.columns).toHaveLength(2);

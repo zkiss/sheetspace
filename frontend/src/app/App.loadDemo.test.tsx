@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { deferred, persistedWorkbookClient } from '@test-support/apiClients';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { WorkbookApiError } from '@infrastructure/persistence/workbookApi';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import type { Workbook } from '@workbook/core/model';
 import { cellIdentityAt, cellIdentityKey } from '@workbook/core/cellIdentity';
 

@@ -6,7 +6,7 @@ import { prepareUserFormula } from '@workbook/formula/formulaPreparation';
 import { bindSheetToModel } from '@application/core/modelLifecycle';
 import { persistedWorkbookClient } from '@test-support/apiClients';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
 function fixture(sorting = true) {
   const model: DataModel = { id: 'model', name: 'Model', columns: [
@@ -62,7 +62,6 @@ function assertNoSubstituteWrites(api: ReturnType<typeof persistedWorkbookClient
   expect(api.admitRecord).toHaveBeenCalledOnce();
   expect(api.writeCells).not.toHaveBeenCalled();
   expect(api.admitModelLifecycle).toHaveBeenCalledTimes(3);
-  expect(api.writeSorting).not.toHaveBeenCalled();
   expect(api.writeAxisOrder).not.toHaveBeenCalled();
 }
 

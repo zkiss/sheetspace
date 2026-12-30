@@ -1,7 +1,7 @@
 import { activateCellEditor } from '@test-support/appScreen';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { persistedWorkbookClient } from '@test-support/apiClients';
 import { sheetDocument, workbookWithLegacyFormulaFixtures } from '@test-support/workbookFactories';
 import { virtualGridGeometry } from '@test-support/domGeometry';

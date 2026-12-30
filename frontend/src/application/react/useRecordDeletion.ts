@@ -7,7 +7,7 @@ import type { LifecyclePublication, WorkbookCommands } from './workbookControlle
 type Result = Awaited<ReturnType<typeof deleteEntryRecord>>;
 
 export function useRecordDeletion(options: {
-  capture: Omit<RecordDeletionOptions, 'waitForPredecessors'>;
+  capture: RecordDeletionOptions;
   run: (execute: () => Promise<Result>) => Promise<Result>;
   confirmed: (delta: LocalRecordDelta) => void;
 }) {
@@ -16,7 +16,7 @@ export function useRecordDeletion(options: {
   function start(sheetId: string, rowId: string, before: Workbook, publication?: LifecyclePublication): ReturnType<WorkbookCommands['deleteRow']>['completion'] {
     pending.current = true;
     setState({ pending: true });
-    return options.run(() => deleteEntryRecord(sheetId, rowId, { ...options.capture, waitForPredecessors: async () => {} })).then((result) => {
+    return options.run(() => deleteEntryRecord(sheetId, rowId, options.capture)).then((result) => {
       options.confirmed(result.delta);
       publication?.(before, result.workbook, 'optimistic');
       return { ok: true as const, value: result.workbook };

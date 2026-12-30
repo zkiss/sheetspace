@@ -15,17 +15,17 @@ class AtomicAdmissionRoutesTest {
         val scenario = AtomicAdmissionScenario(store)
         testApplication {
             application { module(scenario.app) }
-            val payload = Json.encodeToString(scenario.request)
+            val payload = Json.encodeToString(ScopedRecordAdmissionRequest(scenario.row.value, scenario.request.values, allResourceGuardsForTest(scenario.before), scenario.request.rowOrders))
             suspend fun submit() = client.post("/api/sheets/${scenario.target.id.value}/records") {
                 header("If-Match", scenario.target.revision)
                 jsonBody(payload)
             }
             val response = submit()
             assertEquals(HttpStatusCode.OK, response.status)
-            val result = response.decodeBody<RecordAdmissionResponse>()
+            val result = response.decodeBody<ScopedRecordResponse>()
             assertEquals(scenario.row.value, result.rowId)
-            assertEquals(store.loadWorkbookBundle(), result.workbook.toLifecycleWorkbook())
-            assertEquals(3, result.workbook.documents.size)
+            assertEquals(2, result.sheets.size)
+            assertEquals(3, store.loadWorkbookBundle().documents.size)
             assertEquals(HttpStatusCode.Conflict, submit().status)
             scenario.app.deleteSheet(scenario.target.id.value, store.loadSheet(scenario.target.id)!!.revision)
             assertEquals(HttpStatusCode.NotFound, submit().status)
@@ -37,7 +37,7 @@ class AtomicAdmissionRoutesTest {
         val scenario = AtomicAdmissionScenario(store)
         testApplication {
             application { module(scenario.app) }
-            suspend fun submit(request: RecordAdmissionRequest = scenario.request) = client.post("/api/sheets/${scenario.target.id.value}/records") {
+            suspend fun submit(request: ScopedRecordAdmissionRequest = ScopedRecordAdmissionRequest(scenario.row.value, scenario.request.values, allResourceGuardsForTest(scenario.before), scenario.request.rowOrders)) = client.post("/api/sheets/${scenario.target.id.value}/records") {
                 header("If-Match", scenario.target.revision)
                 jsonBody(Json.encodeToString(request))
             }
@@ -46,17 +46,17 @@ class AtomicAdmissionRoutesTest {
             val stale = submit()
             assertEquals(HttpStatusCode.Conflict, stale.status)
             assertEquals(ErrorResponse("sheet-revision-conflict", other.id.value, other.revision, other.revision + 1), stale.decodeBody())
-            val guard = WorkbookReadTransportAdapter.bundle(store.loadWorkbookBundle())
+            val guard = allResourceGuardsForTest(store.loadWorkbookBundle())
             val model = scenario.app.loadWorkbookBundle().dataModels.getValue(LIFECYCLE_MODEL)
             scenario.app.changeModelDeclaration(model.copy(name = "Changed"))
-            val conflict = submit(scenario.request.copy(before = guard))
+            val conflict = submit(ScopedRecordAdmissionRequest(scenario.row.value, scenario.request.values, guard, scenario.request.rowOrders))
             assertEquals(HttpStatusCode.Conflict, conflict.status)
             assertEquals(ErrorResponse("model-lifecycle-conflict", scope = "workbook"), conflict.decodeBody())
-            val currentGuard = WorkbookReadTransportAdapter.bundle(store.loadWorkbookBundle())
+            val currentGuard = allResourceGuardsForTest(store.loadWorkbookBundle())
             scenario.app.deleteSheet(scenario.untouched.id.value, scenario.untouched.revision)
-            val missing = submit(scenario.request.copy(before = currentGuard))
-            assertEquals(HttpStatusCode.NotFound, missing.status)
-            assertEquals(ErrorResponse("sheet-not-found", sheetId = scenario.untouched.id.value), missing.decodeBody())
+            val missing = submit(ScopedRecordAdmissionRequest(scenario.row.value, scenario.request.values, currentGuard, scenario.request.rowOrders))
+            assertEquals(HttpStatusCode.Conflict, missing.status)
+            assertEquals(ErrorResponse("model-lifecycle-conflict", sheetId = scenario.untouched.id.value, scope = "workbook"), missing.decodeBody())
         }
     }
 
@@ -67,8 +67,8 @@ class AtomicAdmissionRoutesTest {
             application { module(scenario.app) }
             val malformed = listOf(
                 """{"rowId":"${scenario.row.value}","values":{}}""",
-                Json.encodeToString(scenario.request.copy(rowOrders = listOf(RecordRowOrder("bad", emptyList())))),
-                Json.encodeToString(scenario.request.copy(values = mapOf(LIFECYCLE_OUTPUT to "3"))),
+                Json.encodeToString(ScopedRecordAdmissionRequest(scenario.row.value, scenario.request.values, allResourceGuardsForTest(scenario.before), listOf(RecordRowOrder("bad", emptyList())))),
+                Json.encodeToString(ScopedRecordAdmissionRequest(scenario.row.value, mapOf(LIFECYCLE_OUTPUT to "3"), allResourceGuardsForTest(scenario.before), scenario.request.rowOrders)),
             )
             malformed.forEach { body ->
                 val response = client.post("/api/sheets/${scenario.target.id.value}/records") {

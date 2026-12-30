@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { smallSheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 
 it('restores deliberate mouse destinations and treats consecutive arrows as one stroke', async () => {

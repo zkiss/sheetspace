@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { autosaveClient, persistedWorkbookClient } from '@test-support/apiClients';
 import { sheetDocument, smallSheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
 describe('structural deletion controller', () => {
   it.each(['row', 'column'] as const)('applies %s deletion and clears cell history', async (axis) => {

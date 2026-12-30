@@ -72,11 +72,10 @@ describe('presentation persistence', () => {
     while (await outbox.executeNext(transport)) { /* drain in order */ }
     expect(received.slice(0, 3).map((args) => (args as unknown[])[1])).toEqual([writes, [{ axis: 'column', axisId: column, size: 140 }], [{ ...writes[0], size: null }]]);
     expect(outbox.snapshot().every((entry) => entry.status === 'succeeded')).toBe(true);
-    expect(outbox.snapshot().slice(0, 3).every((entry) => entry.policy === 'append')).toBe(true);
     expect(transport.revision(document.id)).toBe(10);
   });
 
-  it('serializes presentation with structural requests and allows unrelated sheets to proceed', async () => {
+  it('serializes presentation before all later structural requests', async () => {
     const coordinator = new WorkbookPersistenceCoordinator();
     coordinator.recordRevision(document.id, 1);
     const pending = deferred<{ sheetId: string; revision: number }>();
@@ -86,31 +85,32 @@ describe('presentation persistence', () => {
     const append = vi.fn(async () => { expect(coordinator.revision(document.id)).toBe(2); coordinator.recordRevision(document.id, 3); });
     const structure = coordinator.serialize([document.id], append);
     const unrelated = vi.fn(async () => undefined);
-    await coordinator.serialize(['other'], unrelated);
+    const later = coordinator.serialize(['other'], unrelated);
+    await Promise.resolve();
     expect(size).toHaveBeenCalledTimes(1);
     expect(append).not.toHaveBeenCalled();
-    expect(unrelated).toHaveBeenCalledTimes(1);
+    expect(unrelated).not.toHaveBeenCalled();
     pending.resolve({ sheetId: document.id, revision: 2 });
-    await Promise.all([presentation, structure]);
+    await Promise.all([presentation, structure, later]);
     expect(append).toHaveBeenCalledTimes(1);
+    expect(unrelated).toHaveBeenCalledTimes(1);
   });
 });
 
 
 describe('shared persistence serialization', () => {
-  it('reserves intersecting sheet groups together and releases them after failure', async () => {
+  it('blocks later sheet groups after failure', async () => {
     const coordinator = new WorkbookPersistenceCoordinator();
     const first = deferred<void>();
     const calls: string[] = [];
-    const failed = coordinator.serialize(['a', 'b', 'a'], async () => { calls.push('first'); await first.promise; throw new Error('offline'); }).catch(() => undefined);
+    const failed = coordinator.serialize(['a', 'b'], async () => { calls.push('first'); await first.promise; throw new Error('offline'); });
     const second = coordinator.serialize(['b', 'c'], async () => { calls.push('second'); });
-    const third = coordinator.serialize(['a', 'c'], async () => { calls.push('third'); });
-    expect(calls).toEqual(['first']);
+    const third = coordinator.serialize(['other'], async () => { calls.push('third'); });
     first.resolve();
-    await Promise.all([failed, second, third]);
-    expect(calls).toEqual(['first', 'second', 'third']);
-    await coordinator.serialize(['a', 'b', 'c'], async () => { calls.push('released'); });
-    expect(calls[calls.length - 1]).toBe('released');
+    await expect(failed).rejects.toThrow('offline');
+    await expect(second).rejects.toThrow('previous save failed');
+    await expect(third).rejects.toThrow('previous save failed');
+    expect(calls).toEqual(['first']);
   });
 
   it('skips confirmed missing presentation work while preserving surviving z-order targets', async () => {

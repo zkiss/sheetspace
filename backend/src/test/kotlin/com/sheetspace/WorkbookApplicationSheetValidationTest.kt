@@ -6,10 +6,10 @@ import kotlin.test.assertFailsWith
 
 class WorkbookApplicationSheetValidationTest {
     @Test
-    fun `sheet creation rejects a blank name without mutation`() = fixture().assertRejected(WorkbookApplicationError.SHEET_NAME_REQUIRED) { createSheet(CreateSheetCommand(" ")) }
+    fun `sheet creation rejects a blank name without mutation`() = fixture().assertRejected(WorkbookApplicationError.SHEET_NAME_REQUIRED) { createSheet(CreateSheetCommand(" ", expectedMembershipRevision = 2)) }
 
     @Test
-    fun `sheet creation rejects a duplicate name without mutation`() = fixture().assertRejected(WorkbookApplicationError.SHEET_NAME_DUPLICATE) { createSheet(CreateSheetCommand("Inputs")) }
+    fun `sheet creation rejects a duplicate name without mutation`() = fixture().assertRejected(WorkbookApplicationError.SHEET_NAME_DUPLICATE) { createSheet(CreateSheetCommand("Inputs", expectedMembershipRevision = 2)) }
 
     @Test
     fun `sheet update requires a change without mutation`() = fixture().let { fixture -> fixture.assertRejected(WorkbookApplicationError.SHEET_UPDATE_REQUIRED) { updateSheet(fixture.inputs.id.value, fixture.inputs.revision, UpdateSheetCommand()) } }
@@ -23,7 +23,7 @@ class WorkbookApplicationSheetValidationTest {
     private fun fixture(): SheetFixture {
         val application = DefaultWorkbookApplication(InMemoryWorkbookStore())
         val inputs = application.createSheet(CreateSheetCommand("Inputs"))
-        application.createSheet(CreateSheetCommand("Outputs"))
+        application.createSheet(CreateSheetCommand("Outputs", expectedMembershipRevision = 1))
         return SheetFixture(application, inputs)
     }
 

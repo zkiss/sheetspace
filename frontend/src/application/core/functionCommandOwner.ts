@@ -1,5 +1,5 @@
 import type { Workbook } from '@workbook/core/model';
-import type { WorkbookSnapshotContext, WorkbookTransactionCoordinator } from './workbookTransaction';
+import { MutationRejected, type WorkbookSnapshotContext, type WorkbookTransactionCoordinator } from './workbookTransaction';
 import { deleteFunction, setFunction, type FunctionDeclaration } from './functionCommands';
 
 export type FunctionIntent = { kind: 'set'; declaration: FunctionDeclaration; previousName?: string } | { kind: 'delete'; name: string };
@@ -10,14 +10,16 @@ export type FunctionCommandOptions = WorkbookSnapshotContext & {
 };
 
 export function persistFunctionCommand(intent: FunctionIntent, options: FunctionCommandOptions): Promise<Workbook> {
-  return options.coordinator.transactWorkbook(options, async ({ capture, adopt, dispatch }) => {
-    const before = await capture();
+  return options.coordinator.serializeWorkbook(async () => {
+    const before = options.currentWorkbook();
     const result = intent.kind === 'set' ? setFunction(before, intent.declaration, intent.previousName) : deleteFunction(before, intent.name);
-    if (!result.ok) throw new Error(`Function declaration rejected: ${result.reason}`);
-    const workbook = await dispatch(() => intent.kind === 'set'
-      ? options.setFunction(before, result.value.functions!.find((fn) => fn.name.toUpperCase() === intent.declaration.name.toUpperCase())!, intent.previousName)
-      : options.deleteFunction(before, intent.name));
-    adopt(workbook);
+    if (!result.ok) throw new MutationRejected(`Function declaration rejected: ${result.reason}`);
+    const saved = intent.kind === 'set'
+      ? await options.setFunction(before, result.value.functions!.find((fn) => fn.name.toUpperCase() === intent.declaration.name.toUpperCase())!, intent.previousName)
+      : await options.deleteFunction(before, intent.name);
+    const latest = options.currentWorkbook();
+    const workbook = { ...latest, functions: saved.functions, functionRevisions: saved.functionRevisions };
+    options.reconcile(workbook);
     return workbook;
   });
 }

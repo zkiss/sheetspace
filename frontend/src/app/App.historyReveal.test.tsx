@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { measuredElementGeometry, testRect, virtualGridGeometry } from '@test-support/domGeometry';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { panWorkspace, resetWorkspaceViewport } from '@test-support/workspaceActions';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 
 afterEach(() => vi.useRealTimers());
 

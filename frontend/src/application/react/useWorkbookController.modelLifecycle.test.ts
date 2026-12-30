@@ -1,3 +1,4 @@
+import { scopedTestLifecycle } from '@test-support/apiClients';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { DataModel, Workbook } from '@workbook/core/model';
@@ -8,9 +9,9 @@ import { bindSheetToModel } from '@application/core/modelLifecycle';
 import { decodeWorkbookBundle, encodeWorkbookBundle, WorkbookApiError } from '@infrastructure/persistence/workbookApi';
 import { autosaveClient, deferred, persistedWorkbookClient } from '@test-support/apiClients';
 import { creationReceipt, sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
-const receipt = (_before: unknown, workbook: Workbook) => ({ workbook });
+const receipt = (before: unknown, workbook: Workbook) => scopedTestLifecycle(before as Workbook, workbook);
 
 const model: DataModel = { id: 'model', name: 'Invoice', columns: [
   { id: 'input', name: 'Input', kind: 'manual', type: 'float' },
@@ -83,7 +84,7 @@ describe('model lifecycle controller wiring', () => {
     await act(async () => ordinarySave.reject(new Error('offline')));
     await expect(submission!.completion).resolves.toEqual({ ok: false, reason: 'blocked-persistence-prerequisite' });
     await waitFor(() => expect(result.current.workbook.dataModels).toBeUndefined());
-    expect(cellRawContent(result.current.workbook.documents.one!, 'A1')).toBe('9');
+    expect(cellRawContent(result.current.workbook.documents.one!, 'A1')).toBeUndefined();
     expect(api.admitModelLifecycle).not.toHaveBeenCalled();
     expect(result.current.canRetryFailedSaves).toBe(true);
   });
@@ -139,7 +140,7 @@ describe('model lifecycle controller wiring', () => {
       expect(result.current.commands.moveSheetFrame('one', { x: 3, y: 4 })).toEqual({ ok: false, reason: 'pending-model-transition' });
       result.current.commands.undo();
     });
-    expect(calls).toEqual(['old']);
+    await waitFor(() => expect(calls).toEqual(['old']));
     expect(cellRawContent(result.current.workbook.documents.one!, 'B1')).toBe('18');
     await act(async () => oldSave.resolve({ sheets: [{ sheetId: 'one', revision: 1 }] }));
     await waitFor(() => expect(calls).toEqual(['old', 'frame', 'atomic']));
@@ -179,7 +180,6 @@ describe('model lifecycle controller wiring', () => {
     expect(result.current.mutationFailure).toBe('pending-model-transition');
     expect(result.current.workbook.documents.one).toBeDefined();
     expect(result.current.workbook.documents.one!.modelId).toBeUndefined();
-    expect(api.deleteSheet).not.toHaveBeenCalled();
 
     await act(async () => save.reject(new Error('offline')));
     await waitFor(() => expect(result.current.workbook).toEqual(workbook));
@@ -247,7 +247,7 @@ describe('model lifecycle controller wiring', () => {
     expect(second.result.current.workbook.documents.empty!.content.rows).toEqual([]);
   });
 
-  it('preserves history for no-ops and rejected commands and freezes literal text and errors on unbind', () => {
+  it('preserves history for no-ops and rejected commands and freezes literal text and errors on unbind', async () => {
     const workbook = initialWorkbook();
     workbook.dataModels = { model: { ...model, columns: [model.columns[0]!, { ...model.columns[1]!, kind: 'calculated', type: 'string', formula: '="=literal"' }] } };
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook }));
@@ -258,12 +258,12 @@ describe('model lifecycle controller wiring', () => {
       result.current.commands.unbindSheetFromModel('one');
     });
     expect(result.current.canUndo).toBe(true);
-    act(() => result.current.commands.bindSheetToModel('one', 'model'));
+    await act(async () => { await result.current.commands.bindSheetToModel('one', 'model').completion; });
     expect(result.current.canUndo).toBe(false);
     act(() => result.current.commands.updateCellContent('one', 'A1', '9'));
     act(() => result.current.commands.bindSheetToModel('one', 'model'));
     expect(result.current.canUndo).toBe(true);
-    act(() => result.current.commands.unbindSheetFromModel('one'));
+    await act(async () => { await result.current.commands.unbindSheetFromModel('one').completion; });
     expect(decodeCellTextLiteral(cellRawContent(result.current.workbook.documents.one!, 'B1')!)).toBe('=literal');
     expect(result.current.formulaResults.one.B1).toBeUndefined();
     const envelope = encodeCellTextLiteral('user envelope');

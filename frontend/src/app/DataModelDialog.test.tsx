@@ -5,9 +5,9 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { DataModel } from '@workbook/core/model';
 import type { LifecycleResult } from '@infrastructure/persistence/workbookApi';
-import { autosaveClient, deferred } from '@test-support/apiClients';
+import { autosaveClient, deferred, scopedTestLifecycle } from '@test-support/apiClients';
 import { DataModelDialog } from './DataModelDialog';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { SheetGridCellEditor } from '@grid/SheetGridCellEditor';
 import { smallSheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 
@@ -228,8 +228,8 @@ describe('DataModelDialog', () => {
     await user.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(apiClient.admitModelLifecycle).toHaveBeenCalledOnce());
 
-    const [, workbook] = vi.mocked(apiClient.admitModelLifecycle!).mock.calls[0]!;
-    persisted.resolve({ workbook });
+    const [before, workbook] = vi.mocked(apiClient.admitModelLifecycle!).mock.calls[0]!;
+    persisted.resolve(scopedTestLifecycle(before, workbook));
 
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Data models' })).not.toBeInTheDocument());
   });

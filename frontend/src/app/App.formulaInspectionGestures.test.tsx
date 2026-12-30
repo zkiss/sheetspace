@@ -2,7 +2,7 @@ import { activateCellEditor } from '@test-support/appScreen';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { smallSheetDocument, workbookWithLegacyFormulaFixtures } from '@test-support/workbookFactories';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 
 function setup() {
   render(<App initialWorkbook={workbookWithLegacyFormulaFixtures([

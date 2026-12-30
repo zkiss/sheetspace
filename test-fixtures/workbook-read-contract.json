@@ -80,6 +80,7 @@
     {
       "id": "30000000-0000-0000-0000-000000000001",
       "name": "Invoice",
+      "revision": 0,
       "columns": [
         { "id": "31000000-0000-0000-0000-000000000001", "name": "Description", "kind": "manual", "type": "string" },
         { "id": "31000000-0000-0000-0000-000000000002", "name": "Quantity", "kind": "manual", "type": "int" },

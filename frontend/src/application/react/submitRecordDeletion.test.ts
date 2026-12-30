@@ -6,7 +6,7 @@ import { submitRecordDeletion } from './submitRecordDeletion';
 function submissionOptions(sorting = false) {
   const { initial, rowId } = deletionFixture(sorting);
   return {
-    sheetId: 'sheet', rowId, before: initial, enabled: true, calculator: new FormulaCalculation(),
+    sheetId: 'sheet', rowId, before: initial, calculator: new FormulaCalculation(),
     local: vi.fn(), blocked: () => false, hasUnfinishedEntries: () => false,
     validate: vi.fn().mockReturnValue(undefined),
     capture: {
@@ -43,11 +43,10 @@ describe('record deletion admission', () => {
     expect(options.capture.start).not.toHaveBeenCalled();
   });
 
-  it('preserves the ordinary-row and API-free routes', () => {
+  it('routes ordinary-row deletions to the lifecycle owner', () => {
     const options = submissionOptions();
-    submitRecordDeletion({ ...options, enabled: false });
     submitRecordDeletion({ ...options, sheetId: 'other' });
-    expect(options.local.mock.calls).toEqual([['sheet', options.rowId, undefined], ['other', options.rowId, undefined]]);
+    expect(options.local.mock.calls).toEqual([['other', options.rowId, undefined]]);
     expect(options.capture.start).not.toHaveBeenCalled();
   });
 });

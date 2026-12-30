@@ -1,34 +1,27 @@
+import { scopedTestLifecycle } from '@test-support/apiClients';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { WorkbookApiError } from '@infrastructure/persistence/workbookApi';
 import { describe, expect, it, vi } from 'vitest';
 import type { Workbook } from '@workbook/core/model';
-import { autosaveClient, deferred } from '@test-support/apiClients';
+import { autosaveClient, deferred, persistedWorkbookClient } from '@test-support/apiClients';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
-const receipt = (_before: unknown, workbook: Workbook) => ({ workbook });
+const receipt = (before: unknown, workbook: Workbook) => scopedTestLifecycle(before as Workbook, workbook);
 
 describe('lifecycle settlement', () => {
-  it('installs and returns the authoritative lifecycle receipt workbook', async () => {
-    const sheet = sheetDocument({ id: 'one', name: 'One', cells: { A1: '=ServerFunction()' } });
+  it('settles a scoped model addition without replacing unrelated sheets', async () => {
+    const sheet = sheetDocument({ id: 'one', name: 'One', cells: { A1: '42' } });
     const workbook = workbookWithSheets([sheet]);
-    const committed: Workbook = {
-      ...workbook,
-      manifest: { ...workbook.manifest, revision: 42 },
-      documents: { one: { ...sheet, revision: 17, modelId: 'server', modelColumnBindings: { input: sheet.content.columns[0]! } } },
-      dataModels: { server: { id: 'server', name: 'Server', columns: [{ id: 'input', name: 'Input', kind: 'manual', type: 'int' }] } },
-      functions: [{ name: 'ServerFunction', parameters: [], body: '=42' }],
-    };
-    const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async () => ({ workbook: committed })) });
+    const api = persistedWorkbookClient(workbook);
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
     let submission: ReturnType<typeof result.current.commands.addDataModel>;
     act(() => { submission = result.current.commands.addDataModel({ id: 'm', name: 'Model', columns: [] }); });
     let completion: Awaited<typeof submission.completion>;
     await act(async () => { completion = await submission!.completion; });
-    expect(completion!).toEqual({ ok: true, value: committed });
-    expect(result.current.commands.currentWorkbook()).toEqual(committed);
-    expect(result.current.workbook).toEqual(committed);
-    expect(result.current.formulaResults.one.A1?.display).toBe('42');
+    expect(completion!).toMatchObject({ ok: true, value: { dataModels: { m: { name: 'Model' } }, modelRevisions: { m: 0 } } });
+    expect(result.current.workbook.documents.one).toEqual(sheet);
+    expect(result.current.workbook.manifest.revision).toBe(workbook.manifest.revision);
   });
   it('rolls back an invalid response and reloads without recording success history', async () => {
     const workbook = workbookWithSheets([sheetDocument({ id: 'one', name: 'One' })]);
@@ -41,6 +34,20 @@ describe('lifecycle settlement', () => {
     expect(result.current.canUndo).toBe(false);
     expect(api.loadWorkbook).toHaveBeenCalledOnce();
     expect(api.admitModelLifecycle).toHaveBeenCalledOnce();
+  });
+  it('keeps the failure visible when authoritative reload also fails', async () => {
+    const workbook = workbookWithSheets([sheetDocument({ id: 'one', name: 'One' })]);
+    const save = vi.fn().mockRejectedValue(new Error('response lost'));
+    const loadWorkbook = vi.fn().mockRejectedValue(new Error('offline'));
+    const api = autosaveClient({ admitModelLifecycle: save, loadWorkbook });
+    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
+    let submission: ReturnType<typeof result.current.commands.addDataModel>;
+    act(() => { submission = result.current.commands.addDataModel({ id: 'm', name: 'Model', columns: [] }); });
+    await act(async () => { expect((await submission!.completion).ok).toBe(false); });
+    expect(save).toHaveBeenCalledOnce();
+    expect(loadWorkbook).toHaveBeenCalledOnce();
+    expect(result.current.saveStatus).toBe('failed');
+    expect(result.current.canRetryFailedSaves).toBe(true);
   });
   it('does not publish or save an unchanged unbind', async () => {
     const sheet = sheetDocument({ id: 'one', name: 'One' });
@@ -108,7 +115,7 @@ describe('lifecycle settlement', () => {
     const workbook = workbookWithSheets([sheet]);
     const write = deferred<{ sheets: { sheetId: string; revision: number }[] }>();
     const save = deferred<Workbook>();
-    const persisted = workbookWithSheets([sheetDocument({ id: 'one', name: 'One', rowCount: 2, columnCount: 2, revision: 7, cells: { A1: '1' } })]);
+    const persisted = workbookWithSheets([sheetDocument({ id: 'one', name: 'One', rowCount: 2, columnCount: 2, revision: 1, cells: { A1: '1' } })]);
     const api = autosaveClient({ loadWorkbook: vi.fn().mockResolvedValue(persisted), writeCells: vi.fn().mockReturnValue(write.promise), admitModelLifecycle: vi.fn().mockImplementation(async (id: Workbook) => receipt(id, await save.promise)) });
     const { result, rerender } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
     const publications: { before: Workbook; after: Workbook; phase: string }[] = [];
@@ -126,7 +133,7 @@ describe('lifecycle settlement', () => {
     });
     rerender();
     expect(publications).toHaveLength(1);
-    await act(async () => write.resolve({ sheets: [{ sheetId: 'one', revision: 7 }] }));
+    await act(async () => write.resolve({ sheets: [{ sheetId: 'one', revision: 1 }] }));
     await waitFor(() => expect(api.admitModelLifecycle).toHaveBeenCalledOnce());
     await act(async () => {
       save.reject(new Error('offline'));
@@ -134,8 +141,8 @@ describe('lifecycle settlement', () => {
       completed = true;
     });
     expect(publications.map(({ phase }) => phase)).toEqual(['optimistic', 'rollback']);
-    expect(publications[1]!.before.documents.one!.revision).toBe(7);
-    expect(publications[1]!.after.documents.one!.revision).toBe(7);
+    expect(publications[1]!.before.documents.one!.revision).toBe(1);
+    expect(publications[1]!.after.documents.one!.revision).toBe(1);
     expect(publications[1]!.after.documents.one!.content.rows).toEqual(sheet.content.rows);
     expect(result.current.commands.currentWorkbook()).toEqual(publications[1]!.after);
     expect(result.current.workbook).toEqual(publications[1]!.after);

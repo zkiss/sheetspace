@@ -8,7 +8,7 @@ class SqliteWorkbookStoreCellBatchTest {
     @Test
     fun `cell batches reject empty expected revisions without persisting`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
         val write = sheet.cellWrite("A1", "value")
 
         assertRejectedWithoutPersisting<IllegalArgumentException>(store) { store.writeCells(emptyList(), listOf(write)) }
@@ -17,7 +17,7 @@ class SqliteWorkbookStoreCellBatchTest {
     @Test
     fun `cell batches reject duplicate writes without persisting`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
         val write = sheet.cellWrite("A1", "value")
         assertRejectedWithoutPersisting<IllegalArgumentException>(store) {
             store.writeCells(listOf(ExpectedSheetRevision(TEST_SHEET_1, 0)), listOf(write, write))
@@ -27,7 +27,7 @@ class SqliteWorkbookStoreCellBatchTest {
     @Test
     fun `clearing an empty cell returns and persists a no op`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
         val unchanged = store.writeCells(listOf(ExpectedSheetRevision(TEST_SHEET_1, 0)), listOf(sheet.cellWrite("A1", ""))).single()
         assertEquals(0, unchanged.revision)
         assertEquals(emptyMap(), unchanged.tabularContent.cells)
@@ -37,7 +37,7 @@ class SqliteWorkbookStoreCellBatchTest {
     @Test
     fun `cell batches require writes without mutating persisted state`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
         store.writeCells(listOf(ExpectedSheetRevision(TEST_SHEET_1, 0)), listOf(sheet.cellWrite("A1", "saved")))
 
         assertRejectedWithoutPersisting<IllegalArgumentException>(store) {
@@ -49,7 +49,7 @@ class SqliteWorkbookStoreCellBatchTest {
     @Test
     fun `cell batches require distinct expected revisions without mutating persisted state`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
         val write = sheet.cellWrite("A1", "saved")
 
         assertRejectedWithoutPersisting<IllegalArgumentException>(store) {
@@ -64,7 +64,7 @@ class SqliteWorkbookStoreCellBatchTest {
     @Test
     fun `cell batches apply upserts deletions and idempotent writes`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
         val first = sheet.cellWrite("A1", "before")
         val second = sheet.cellWrite("B1", "remove")
         val afterUpsert = store.writeCells(listOf(ExpectedSheetRevision(sheet.id.value, 0)), listOf(first, second)).single()

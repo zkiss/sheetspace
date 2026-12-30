@@ -1,31 +1,13 @@
 package com.sheetspace
 
 import io.ktor.client.request.get
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 
 class WorkbookReadRoutesTest {
-    @Test
-    fun `workbook endpoint returns manifest without sheet payloads`() =
-        testWorkbookApplication { application ->
-            val sheet = client.createSheet()
-
-            val response = client.get("/api/workbook")
-
-            assertEquals(HttpStatusCode.OK, response.status)
-            assertEquals(
-                WorkbookReadTransportAdapter.manifest(application.loadManifest()),
-                response.decodeBody<WorkbookManifestResponse>(),
-            )
-            assertEquals(listOf(sheet.id), response.decodeBody<WorkbookManifestResponse>().sheetIds)
-            assertFalse(response.bodyAsText().contains("cells"))
-        }
-
     @Test
     fun `targeted sheet endpoint returns one full sheet and reports missing sheets`() =
         testWorkbookApplication { application ->
@@ -57,7 +39,6 @@ class WorkbookReadRoutesTest {
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals(listOf(TEST_SHEET_1, TEST_SHEET_2), response.decodeBody<WorkbookBundleResponse>().manifest.sheetIds)
         assertEquals(1, countingApplication.bundleLoads)
-        assertEquals(0, countingApplication.manifestLoads)
         assertEquals(0, countingApplication.sheetLoads)
     }
 
@@ -98,14 +79,8 @@ class WorkbookReadRoutesTest {
 private class CountingReadApplication(
     private val delegate: WorkbookApplication,
 ) : WorkbookApplication by delegate {
-    var manifestLoads = 0
     var bundleLoads = 0
     var sheetLoads = 0
-
-    override fun loadManifest(): WorkbookManifest {
-        manifestLoads++
-        return delegate.loadManifest()
-    }
 
     override fun loadWorkbookBundle(): WorkbookState {
         bundleLoads++

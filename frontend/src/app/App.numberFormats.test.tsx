@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { persistedWorkbookClient } from '@test-support/apiClients';
 import { sheetDocument, workbookWithLegacyFormulaFixtures } from '@test-support/workbookFactories';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { applyCustomColour } from '@test-support/workspaceActions';
 import { cellIdentityKey } from '@workbook/core/cellIdentity';
 

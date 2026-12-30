@@ -8,14 +8,14 @@ import type { LifecyclePublication, TransitionFailure, WorkbookCommands } from '
 
 export function submitRecordDeletion(options: {
   sheetId: string; rowId: string; publication?: LifecyclePublication;
-  before: Workbook; enabled: boolean; capture: ReturnType<typeof useRecordDeletion>;
+  before: Workbook; capture: ReturnType<typeof useRecordDeletion>;
   local: WorkbookCommands['deleteRow']; blocked: () => boolean;
   calculator: FormulaCalculation; hasUnfinishedEntries: () => boolean;
   validate: (before: Workbook, after: Workbook, protectContents: boolean) => TransitionFailure | undefined;
 }): ReturnType<WorkbookCommands['deleteRow']> {
   const { sheetId, rowId, before, capture, publication } = options;
   const sheet = before.documents[sheetId];
-  if (!options.enabled || !sheet?.modelId) return options.local(sheetId, rowId, publication);
+  if (!sheet?.modelId) return options.local(sheetId, rowId, publication);
   if (options.blocked() || !before.dataModels?.[sheet.modelId]) {
     const result = { ok: false, reason: 'pending-model-transition' } as const;
     return { result, completion: Promise.resolve(result) };

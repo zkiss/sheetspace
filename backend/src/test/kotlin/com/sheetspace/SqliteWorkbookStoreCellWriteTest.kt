@@ -17,7 +17,7 @@ class SqliteWorkbookStoreCellWriteTest {
             "C1" to "@datetime:2024-02-29 00:00",
             "D1" to "= SUM( @sheet-inputs!\$column-a[row-a]:column-b[\$row-b], @column-c[row-c] )",
         )
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
         store.writeCells(
             listOf(ExpectedSheetRevision(TEST_SHEET_1, 0)),
             values.map { (address, raw) -> sheet.cellWrite(address, raw) },
@@ -30,7 +30,7 @@ class SqliteWorkbookStoreCellWriteTest {
         withSqliteStore { store ->
             val first = testDocument(TEST_SHEET_1, "Inputs")
             val second = testDocument(TEST_SHEET_2, "Outputs")
-            store.saveWorkbook(testWorkbookOf(first, second))
+            store.seedWorkbook(testWorkbookOf(first, second))
             val updated = store.writeCells(
                 listOf(ExpectedSheetRevision(TEST_SHEET_1, 0)),
                 listOf(
@@ -42,13 +42,13 @@ class SqliteWorkbookStoreCellWriteTest {
             assertEquals(mapOf("A1" to "raw", "B2" to "=@A[1]"), updated.tabularContent.cells)
             assertEquals(1, updated.revision)
             assertEquals(0, store.loadSheet(SheetId(TEST_SHEET_2))!!.revision)
-            assertEquals(0, store.loadManifest().revision)
+            assertEquals(0, store.loadWorkbookBundle().manifest.revision)
         }
 
     @Test
     fun `a cell write to a missing sheet is rejected without persisting`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
         val write = SheetCellWrite(TEST_SHEET_2, sheet.tabularContent.rows.first().value, sheet.tabularContent.columns.first().value, "value")
 
         assertRejectedWithoutPersisting<NoSuchElementException>(store) {
@@ -59,7 +59,7 @@ class SqliteWorkbookStoreCellWriteTest {
     @Test
     fun `stale batch cell write is atomic`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
         store.writeCells(
             listOf(ExpectedSheetRevision(TEST_SHEET_1, 0)),
             listOf(sheet.cellWrite("A1", "newer")),
@@ -87,7 +87,7 @@ class SqliteWorkbookStoreCellWriteTest {
         val original = testWorkbookOf(first, second)
         try {
             SqliteWorkbookStore(databasePath).use { store ->
-                store.saveWorkbook(original)
+                store.seedWorkbook(original)
                 DriverManager.getConnection(store.jdbcUrl).use { connection ->
                     connection.createStatement().use { statement ->
                         statement.execute(

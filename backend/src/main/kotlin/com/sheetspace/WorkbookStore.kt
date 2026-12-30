@@ -32,15 +32,11 @@ interface WorkbookStore {
     /** Validate calculated-cell changes against the current workbook in the transaction that saves them. */
     fun mutateLifecycle(transform: (WorkbookState) -> WorkbookState): WorkbookState
     fun mutateRecord(transform: (WorkbookState) -> RecordAdmissionStages): WorkbookState
-    fun loadManifest(): WorkbookManifest
-
     fun loadSheet(sheetId: SheetId): SheetDocument?
 
     fun loadWorkbookBundle(): WorkbookState
 
     fun loadDataModels(): Map<String, DataModel>
-
-    fun saveWorkbook(workbook: WorkbookState)
 
     fun writeCells(expectedRevisions: List<ExpectedSheetRevision>, writes: List<SheetCellWrite>): List<SheetDocument>
 

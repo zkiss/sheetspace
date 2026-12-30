@@ -1,3 +1,4 @@
+import { scopedTestLifecycle } from '@test-support/apiClients';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { autosaveClient, deferred } from '@test-support/apiClients';
@@ -5,9 +6,9 @@ import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactori
 import { WorkbookApiError } from '@infrastructure/persistence/workbookApi';
 import { bindSheetToModel } from '@application/core/modelLifecycle';
 import type { DataModel, Workbook } from '@workbook/core/model';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
-const receipt = (_before: unknown, workbook: Workbook) => ({ workbook });
+const receipt = (before: unknown, workbook: Workbook) => scopedTestLifecycle(before as Workbook, workbook);
 
 function fixture() {
   const a = sheetDocument({ id: 'a', name: 'A', rowCount: 2, columnCount: 1, cells: { A1: '1', A2: '2' } });
@@ -15,16 +16,16 @@ function fixture() {
   return { a, b, workbook: workbookWithSheets([{ ...a, sorting: [{ columnId: a.content.columns[0]!, direction: 'ascending' }] }, b]) };
 }
 
-it('blocks sorted writes while an unrelated sheet has an unsettled creation', () => {
+it('blocks sorted writes while an unrelated sheet has an unsettled creation', async () => {
   const { a, workbook } = fixture();
   const axis = deferred<Workbook>();
   const api = autosaveClient({ admitModelLifecycle: vi.fn(async (id: Workbook) => receipt(id, await axis.promise)) });
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
   act(() => result.current.commands.appendRow('b'));
   const before = result.current.commands.currentWorkbook();
-  act(() => expect(result.current.commands.writeCells([{ sheetId: 'a', rowId: a.content.rows[0]!, columnId: a.content.columns[0]!, raw: '5' }])).toEqual({ ok: false, reason: 'pending-model-transition' }));
+  act(() => expect(result.current.commands.writeCells([{ sheetId: 'a', rowId: a.content.rows[0]!, columnId: a.content.columns[0]!, raw: '5' }])).toEqual({ ok: false, reason: 'pending-axis-creation' }));
   expect(result.current.commands.currentWorkbook()).toBe(before);
-  expect(api.admitModelLifecycle).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(api.admitModelLifecycle).toHaveBeenCalledTimes(1));
 });
 
 it('blocks sorted writes that would reorder a sheet with an unfinished entry', () => {

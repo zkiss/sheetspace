@@ -81,11 +81,11 @@ class ModelLifecycleReconciliationTest {
         val after = lifecycleBoundWorkbook(before)
         val saved = application.saveModelLifecycle(before, after)
 
-        assertFailsWith<WorkbookApplicationException> { application.saveModelLifecycle(before, after) }
+        assertFailsWith<SheetRevisionConflict> { application.saveModelLifecycle(before, after) }
         val semanticReplay = application.saveModelLifecycle(saved, saved)
 
         assertEquals(saved, semanticReplay)
-        assertEquals(saved.manifest.revision, application.loadManifest().revision)
+        assertEquals(saved.manifest.revision, application.loadWorkbookBundle().manifest.revision)
     }
 
     @Test

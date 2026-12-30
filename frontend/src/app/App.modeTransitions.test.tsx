@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { openCellEditor } from '@test-support/appScreen';
 import { zoomWorkspace, setSheetScale } from '@test-support/workspaceActions';
 import { measuredElementGeometry } from '@test-support/domGeometry';

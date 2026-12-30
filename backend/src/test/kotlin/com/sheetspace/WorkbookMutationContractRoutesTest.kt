@@ -1,6 +1,6 @@
 package com.sheetspace
 
-import io.ktor.client.request.delete
+import io.ktor.client.request.put
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
@@ -57,25 +57,24 @@ class WorkbookMutationContractRoutesTest {
             assertEquals(persisted.columns.last().value, columnAppend.columnId)
             assertFalse(rowAppend.rowId in persisted.rows.dropLast(1).map(RowId::value))
             assertFalse(columnAppend.columnId in persisted.columns.dropLast(1).map(ColumnId::value))
-            val deleteResponse = client.delete("/api/sheets/$sheetId") {
-                revisionHeader(workbookApplication, sheetId)
-            }
-            assertEquals(HttpStatusCode.NoContent, deleteResponse.status)
+            val beforeDelete = workbookApplication.loadWorkbookBundle()
+            val deleteResponse = client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(beforeDelete, beforeDelete.removeSheet(SheetId(sheetId)))) }
+            assertEquals(HttpStatusCode.OK, deleteResponse.status)
             assertFalse(patchBody.contains("ok"))
             assertFalse(cellBody.contains("ok"))
             assertFalse(rowBody.contains("ok"))
             assertFalse(columnBody.contains("ok"))
-            assertEquals("", deleteResponse.bodyAsText())
+            assertFalse(deleteResponse.bodyAsText().contains("workbook"))
         }
 
     @Test
     fun `api mutations persist complete MVP workbook state for later reloads`() =
         testWorkbookApplication { workbookApplication ->
             val createInputs = client.post("/api/sheets") {
-                jsonBody("""{"name":"Inputs","position":{"x":24.0,"y":48.0}}""")
+                jsonBody("""{"expectedMembershipRevision":0,"name":"Inputs","position":{"x":24.0,"y":48.0}}""")
             }
             val createOutputs = client.post("/api/sheets") {
-                jsonBody("""{"name":"Outputs","position":{"x":420.0,"y":260.0}}""")
+                jsonBody("""{"expectedMembershipRevision":1,"name":"Outputs","position":{"x":420.0,"y":260.0}}""")
             }
             val inputsId = createInputs.decodeBody<SheetCreationResponse>().createdDocument().id
             val outputsId = createOutputs.decodeBody<SheetCreationResponse>().createdDocument().id
@@ -156,16 +155,14 @@ class WorkbookMutationContractRoutesTest {
         }
 
     @Test
-    fun `missing delete revision header returns its public error without mutating the bundle`() =
-        testWorkbookApplication { workbookApplication ->
-            val sheetId = client.createSheet().id
-            val baseline = workbookApplication.loadWorkbookBundle()
-            val missingDeleteRevision = client.delete("/api/sheets/$sheetId")
-
-            assertEquals(HttpStatusCode.BadRequest, missingDeleteRevision.status)
-            assertEquals(ErrorResponse(error = "sheet-revision-required"), missingDeleteRevision.decodeBody<ErrorResponse>())
-            assertEquals(baseline, workbookApplication.loadWorkbookBundle())
-        }
+    fun `missing deletion guards reject without mutating the bundle`() = testWorkbookApplication { workbookApplication ->
+        val sheetId = client.createSheet().id
+        val baseline = workbookApplication.loadWorkbookBundle()
+        val patch = scopedLifecycleForTest(baseline, baseline.removeSheet(SheetId(sheetId))).copy(guards = ResourceRevisionGuards(emptyList(), emptyList(), emptyList()))
+        val response = client.put("/api/workbook/model-lifecycle") { jsonBody(testJson.encodeToString(ScopedLifecycleRequest.serializer(), patch)) }
+        assertEquals(HttpStatusCode.Conflict, response.status)
+        assertEquals(baseline, workbookApplication.loadWorkbookBundle())
+    }
 
     @Test
     fun `blank sheet rename leaves current state unchanged and wins over a stale revision conflict`() =

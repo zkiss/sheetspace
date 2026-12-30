@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { useWorkbookController } from '@application/react/useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 import { ClipboardPayloadStore } from '@grid/clipboardPayload';
 import { cellTargetAt } from '@grid/cellInteraction';
 import type { DataModel, Workbook } from '@workbook/core/model';
@@ -40,11 +40,12 @@ describe('useWorkbookController calculated writes', () => {
   it('rejects a trusted mixed batch atomically', () => {
     const workbook = boundWorkbook();
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook }));
+    const baseline = result.current.workbook;
     act(() => expect(result.current.commands.writeStoredCells([
       { sheetId: 'sheet', rowId: 'sheet:row:1', columnId: 'sheet:column:1', raw: '9' },
       { sheetId: 'sheet', rowId: 'sheet:row:1', columnId: 'sheet:column:2', raw: '7' },
     ])).toEqual({ ok: false, reason: 'calculated-cell-write' }));
-    expect(result.current.workbook).toBe(workbook);
+    expect(result.current.workbook).toBe(baseline);
     expect(result.current.canUndo).toBe(false);
   });
   it('rejects a direct edit of a calculated cell without persistence or history', async () => {

@@ -5,7 +5,6 @@ import type { Workbook } from '@workbook/core/model';
 import type { FunctionSubmission } from './workbookControllerTypes';
 
 export function useFunctionCommands(options: {
-  autosaveEnabled: boolean;
   capture: FunctionCommandOptions;
   run: (execute: () => Promise<Workbook>) => Promise<Workbook>;
   blockedByOther: () => boolean;
@@ -20,10 +19,6 @@ export function useFunctionCommands(options: {
     const current = options.capture.currentWorkbook();
     const result = intent.kind === 'set' ? setFunction(current, intent.declaration, intent.previousName) : deleteFunction(current, intent.name);
     if (!result.ok) return { result, completion: Promise.resolve(result) };
-    if (!options.autosaveEnabled) {
-      options.capture.reconcile(result.value);
-      return { result, completion: Promise.resolve(result) };
-    }
     pending.current = true;
     setState({ pending: true });
     const completion = options.run(() => persistFunctionCommand(intent, options.capture)).then(

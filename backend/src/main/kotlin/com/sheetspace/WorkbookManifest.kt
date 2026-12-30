@@ -8,6 +8,9 @@ data class CustomFunctionParameter(val name: String, val type: String)
 @Serializable
 data class CustomFunction(val name: String, val parameters: List<CustomFunctionParameter>, val body: String)
 
+@Serializable
+data class FunctionRevision(val id: String, val revision: Long)
+
 data class WorkbookManifest(
     val version: Int = WORKBOOK_SCHEMA_VERSION,
     val revision: Long = 0,
@@ -35,6 +38,8 @@ data class WorkbookState(
     val documents: Map<SheetId, SheetDocument> = emptyMap(),
     val dataModels: Map<String, DataModel> = emptyMap(),
     val functions: List<CustomFunction> = emptyList(),
+    val modelRevisions: Map<String, Long> = emptyMap(),
+    val functionRevisions: Map<String, FunctionRevision> = emptyMap(),
 ) {
     init {
         require(manifest.sheetIds.toSet() == documents.keys) {

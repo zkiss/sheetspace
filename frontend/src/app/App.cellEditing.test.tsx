@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { autosaveClient, persistedWorkbookClient } from '@test-support/apiClients';
 import { openCellEditor } from '@test-support/appScreen';
 import { smallSheetDocument, workbookWithLegacyFormulaFixtures } from '@test-support/workbookFactories';

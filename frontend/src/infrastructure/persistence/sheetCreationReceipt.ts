@@ -1,13 +1,11 @@
-import type { Workbook } from '@workbook/core/model';
-import { validLifecycleBundle } from '@application/core/lifecycleFunctionValidation';
+import type { SheetDocument } from '@workbook/core/model';
 
-export type SheetCreationReceipt = { sheetId: string; workbook: Workbook };
-export type SheetCreationWireReceipt<Bundle> = { sheetId: string; workbook: Bundle };
+export type SheetCreationReceipt = { sheet: SheetDocument; membershipRevision: number };
+export type SheetCreationWireReceipt<Document> = { sheet: Document; membershipRevision: number };
 
-export function decodeSheetCreationReceipt<Bundle extends { manifest: { revision: number }; documents: { revision: number }[]; dataModels: unknown[]; functions?: Workbook['functions'] }>(result: SheetCreationWireReceipt<Bundle>, decodeWorkbookBundle: (bundle: Bundle) => Workbook): SheetCreationReceipt {
-  if (!result || typeof result.sheetId !== 'string' || !result.sheetId || !result.workbook
-    || !validLifecycleBundle(result.workbook)) throw new Error('Invalid sheet creation receipt.');
-  const workbook = decodeWorkbookBundle(result.workbook);
-  if (!Object.prototype.hasOwnProperty.call(workbook.documents, result.sheetId)) throw new Error('Invalid sheet creation receipt.');
-  return { sheetId: result.sheetId, workbook };
+export function decodeSheetCreationReceipt<Document>(result: SheetCreationWireReceipt<Document>, decodeSheet: (document: Document) => SheetDocument): SheetCreationReceipt {
+  if (!result || !result.sheet || !Number.isSafeInteger(result.membershipRevision) || result.membershipRevision < 0) throw new Error('Invalid sheet creation receipt.');
+  const sheet = decodeSheet(result.sheet);
+  if (!sheet.id || !Number.isSafeInteger(sheet.revision) || sheet.revision < 0) throw new Error('Invalid sheet creation receipt.');
+  return { sheet, membershipRevision: result.membershipRevision };
 }

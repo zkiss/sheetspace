@@ -47,10 +47,23 @@ class SheetCreationReceiptTest {
             val empty = app.createSheetWithReceipt(CreateSheetCommand("First"))
             assertTrue(empty.workbook.functions.isEmpty())
             app.setFunction(app.loadWorkbookBundle(), CustomFunction("f", emptyList(), "=@A[1]"), null)
-            val receipt = app.createSheetWithReceipt(CreateSheetCommand("Second"))
+            val receipt = app.createSheetWithReceipt(CreateSheetCommand("Second", expectedMembershipRevision = 1))
             assertEquals(receipt.workbook, store.loadWorkbookBundle())
-            assertFailsWith<WorkbookApplicationException> { app.createSheetWithReceipt(CreateSheetCommand("Second")) }
+            assertFailsWith<WorkbookApplicationException> { app.createSheetWithReceipt(CreateSheetCommand("Second", expectedMembershipRevision = 2)) }
             assertEquals(receipt.workbook, store.loadWorkbookBundle())
+        }
+    }
+
+    @Test
+    fun `stale membership guard rejects creation without a partial write`() {
+        SqliteWorkbookStore.inMemory().use { store ->
+            val app = DefaultWorkbookApplication(store)
+            app.createSheetWithReceipt(CreateSheetCommand("First", expectedMembershipRevision = 0))
+            val before = store.loadWorkbookBundle()
+            assertFailsWith<WorkbookApplicationException> {
+                app.createSheetWithReceipt(CreateSheetCommand("Stale", expectedMembershipRevision = 0))
+            }
+            assertEquals(before, store.loadWorkbookBundle())
         }
     }
 
@@ -68,13 +81,13 @@ class SheetCreationReceiptTest {
     }
 
     @Test
-    fun `http receipt contains created identity and complete committed bundle`() = testWorkbookApplication { app ->
+    fun `http receipt contains only created document and membership revision`() = testWorkbookApplication { app ->
         app.createSheet(CreateSheetCommand("Existing"))
         app.setFunction(app.loadWorkbookBundle(), CustomFunction("f", emptyList(), "=@A[1]"), null)
-        val response = client.post("/api/sheets") { jsonBody("""{"name":"New"}""") }
+        val response = client.post("/api/sheets") { jsonBody("""{"name":"New","expectedMembershipRevision":1}""") }
         assertEquals(HttpStatusCode.Created, response.status)
         val receipt = response.decodeBody<SheetCreationResponse>()
         assertEquals("New", receipt.createdDocument().name)
-        assertEquals(WorkbookReadTransportAdapter.bundle(app.loadWorkbookBundle()), receipt.workbook)
+        assertEquals(2L, receipt.membershipRevision)
     }
 }

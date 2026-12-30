@@ -138,6 +138,7 @@ internal fun withUniformRevision(workbook: WorkbookState, revision: Long): Workb
 )
 
 internal fun semanticSnapshot(workbook: WorkbookState): WorkbookState = workbook.copy(
+    modelRevisions = emptyMap(), functionRevisions = emptyMap(),
     manifest = workbook.manifest.copy(revision = 0),
     documents = workbook.documents.mapValues { (_, sheet) -> sheet.copy(revision = 0) },
 )

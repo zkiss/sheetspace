@@ -4,30 +4,12 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 
-/** Compare complete semantic snapshots so stale structural writes cannot erase concurrent edits. */
-internal fun reconcileModelLifecycle(current: WorkbookState, before: WorkbookState, after: WorkbookState): WorkbookState {
-    validateLifecycleWorkbook(before)
-    validateLifecycleWorkbook(after)
-    if (!sameWorkbookContent(current, before)) {
-        throw WorkbookApplicationException(WorkbookApplicationError.MODEL_LIFECYCLE_CONFLICT)
-    }
-    validateFunctionMembership(current, after)
-    return after.copy(
-        manifest = after.manifest.copy(revision = current.manifest.revision + if (current.manifest.sheetIds == after.manifest.sheetIds) 0 else 1),
-        documents = after.documents.mapValues { (id, sheet) -> sheet.copy(revision = current.documents[id]?.revision ?: 0) },
-    )
-}
-
-private fun validateFunctionMembership(current: WorkbookState, after: WorkbookState) {
+internal fun validateFunctionMembership(current: WorkbookState, after: WorkbookState) {
     if (current.functions == after.functions) return
     requireLifecycle(after.documents.isNotEmpty() && current.documents.keys.none(after.documents::containsKey))
     requireLifecycle(after.functions.size == current.functions.size + 1 && after.functions.dropLast(1) == current.functions)
     requireLifecycle(current.functions.none { it.name.equals(after.functions.last().name, ignoreCase = true) })
 }
-
-internal fun sameWorkbookContent(left: WorkbookState, right: WorkbookState): Boolean =
-    left.copy(manifest = left.manifest.copy(revision = 0), documents = left.documents.mapValues { (_, sheet) -> sheet.copy(revision = 0) }) ==
-        right.copy(manifest = right.manifest.copy(revision = 0), documents = right.documents.mapValues { (_, sheet) -> sheet.copy(revision = 0) })
 
 internal fun validateLifecycleWorkbook(workbook: WorkbookState) {
     validateLifecycleStructure(workbook)
@@ -38,7 +20,7 @@ private fun validateLifecycleStructure(workbook: WorkbookState) {
     requireLifecycle(workbook.manifest.version == WORKBOOK_SCHEMA_VERSION)
     requireLifecycle(workbook.documents.all { (id, sheet) -> id == sheet.id })
     requireLifecycle(workbook.documents.values.map { it.name.trim() }.distinct().size == workbook.documents.size)
-    workbook.dataModels.values.forEach { model -> requireLifecycle(isValidDataModel(model)) }
+    workbook.dataModels.forEach { (id, model) -> requireLifecycle(id == model.id && isValidDataModel(model)) }
     workbook.documents.values.forEach { sheet ->
         requireLifecycle(sheet.id.value.toUuidBytesOrNull() != null && sheet.name.isNotBlank())
         requireLifecycle(sheet.tabularContent.rows.all { it.value.toUuidBytesOrNull() != null } && sheet.tabularContent.columns.all { it.value.toUuidBytesOrNull() != null })

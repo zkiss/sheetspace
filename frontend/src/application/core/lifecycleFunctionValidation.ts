@@ -14,3 +14,11 @@ export function validLifecycleBundle(bundle: { manifest: { revision: number }; d
     && bundle.documents.every((document) => document && revision(document.revision))
     && Array.isArray(bundle.dataModels) && validLifecycleFunctions(bundle.functions));
 }
+
+export function validFunctionRevisions(functions: NonNullable<Workbook['functions']>, revisions: Workbook['functionRevisions']): boolean {
+  if (!revisions || typeof revisions !== 'object' || Array.isArray(revisions)) return functions.length === 0 && revisions === undefined;
+  const names = functions.map(({ name }) => name), versions = Object.values(revisions);
+  return Object.keys(revisions).length === names.length && names.every((name) => revisions[name])
+    && versions.every((version) => version && typeof version.id === 'string' && !!version.id && Number.isSafeInteger(version.revision) && version.revision >= 0)
+    && new Set(versions.map((version) => version.id)).size === versions.length;
+}

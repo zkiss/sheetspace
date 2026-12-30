@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { virtualGridGeometry } from '@test-support/domGeometry';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { controlledAxisAnimations } from '@test-support/controlledAxisAnimations';
 import { autosaveClient } from '@test-support/apiClients';
 
@@ -22,7 +22,7 @@ it('routes a scattered header drag through the controller while retaining logica
   let persisted = sheet;
   const save = vi.fn(async (_id: string, axis: 'row' | 'column', order: readonly string[], revision: number) => {
     persisted = { ...persisted, revision: revision + 1, content: { ...persisted.content, [axis === 'row' ? 'rows' : 'columns']: [...order] } };
-    return structuredClone(persisted);
+    return { sheetId: persisted.id, revision: persisted.revision };
   });
   const api = autosaveClient({ writeAxisOrder: save, loadSheet: vi.fn(async () => structuredClone(persisted)) });
   render(<App initialWorkbook={workbookWithSheets([sheet])} apiClient={api} />);

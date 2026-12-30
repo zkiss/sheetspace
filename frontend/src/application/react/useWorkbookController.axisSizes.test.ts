@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 import { autosaveClient, deferred, persistedWorkbookClient } from '@test-support/apiClients';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import type { RowAppendResponse, SheetRevisionResponse } from '@infrastructure/persistence/workbookApi';
@@ -47,7 +47,7 @@ describe('workbook axis size commands', () => {
       result.current.commands.writeAxisSizes(sheet.id, [{ axis: 'row', axisId: row, size: null }]);
       result.current.commands.updateCellContent(sheet.id, 'A1', '8');
     });
-    expect(apiClient.writeAxisSizes).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(apiClient.writeAxisSizes).toHaveBeenCalledTimes(1));
     expect(apiClient.appendRow).not.toHaveBeenCalled();
     expect(result.current.creatingAxes[sheet.id].rows).toHaveLength(1);
     expect(result.current.workbook.documents[sheet.id].presentation).toEqual({ rowHeights: {}, columnWidths: { [column]: 120 } });

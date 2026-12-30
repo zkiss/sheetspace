@@ -2,7 +2,7 @@ import { act, fireEvent, render as rtlRender, screen, waitFor, within } from '@t
 import { describe, expect, it, vi } from 'vitest';
 import { testRect } from '@test-support/domGeometry';
 import { workbookWithSheets, smallSheetDocument } from '@test-support/workbookFactories';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { activateCellEditor, resizeHandle } from '@test-support/appScreen';
 import { persistedWorkbookClient } from '@test-support/apiClients';
 

@@ -15,7 +15,7 @@ it('retains the single canonical function body through sheet replacement, rename
   if (!renamed.ok) throw new Error(renamed.reason);
   const replacement = sheetDocument({ id: 'replacement', name: 'Shared' });
   const added = { ...renamed.value, manifest: { ...renamed.value.manifest, sheetIds: ['caller', 'replacement'] }, documents: { caller, replacement } };
-  const loaded = decodeWorkbookBundle(encodeWorkbookBundle(added));
+  const loaded = decodeWorkbookBundle(encodeWorkbookBundle({ ...added, functionRevisions: { F: { id: 'function-id', revision: 0 } } }));
   expect(loaded.functions![0]!.body).toBe(original);
   expect(loaded.functions![0]!.body).not.toContain(replacement.content.rows[0]);
 });

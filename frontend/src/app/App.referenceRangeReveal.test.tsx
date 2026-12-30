@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { measuredElementGeometry, virtualGridGeometry } from '@test-support/domGeometry';
 import { sheetDocument, workbookWithLegacyFormulaFixtures } from '@test-support/workbookFactories';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 
 describe('reference range reveal in the composed workspace', () => {
   it.each(['same', 'cross'] as const)('paints a %s-sheet formula reference range', (location) => {

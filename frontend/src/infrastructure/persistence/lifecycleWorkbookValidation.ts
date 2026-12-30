@@ -1,7 +1,6 @@
 import { cellIdentityFromKey } from '@workbook/core/cellIdentity';
 import type { Workbook } from '@workbook/core/model';
-import { validLifecycleBundle } from '@application/core/lifecycleFunctionValidation';
-import { decodeWorkbookBundle, encodeWorkbookBundle } from './workbookApi';
+import { validFunctionRevisions, validLifecycleBundle } from '@application/core/lifecycleFunctionValidation';
 
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -25,10 +24,13 @@ export function validLifecycleWorkbook(workbook: Workbook): boolean {
         || !Array.isArray(sheet.content.columns) || !sheet.content.columns.every((column) => typeof column === 'string')
         || !record(sheet.content.cells) || Object.entries(sheet.content.cells).some(([key, value]) => !cellIdentityFromKey(key) || typeof value !== 'string')) return false;
     }
-    const bundle = encodeWorkbookBundle(workbook);
-    if (!validLifecycleBundle(bundle)) return false;
-    decodeWorkbookBundle(bundle);
-    return true;
+    if (!validFunctionRevisions(workbook.functions ?? [], workbook.functionRevisions)) return false;
+    return validLifecycleBundle({
+      manifest,
+      documents: Object.values(documents),
+      dataModels: Object.values(workbook.dataModels ?? {}),
+      functions: workbook.functions ?? [],
+    });
   } catch {
     return false;
   }

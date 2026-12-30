@@ -14,13 +14,14 @@ function setup() {
     dataModels: { model: { id: 'model', name: 'Model', columns: [] } } };
   let current = before;
   const coordinator = new WorkbookPersistenceCoordinator();
-  const options = { coordinator, calculator: new FormulaCalculation(), waitForPredecessors: vi.fn(async () => {}),
+  const options = { coordinator, calculator: new FormulaCalculation(),
     currentWorkbook: () => current, loadWorkbook: vi.fn(async () => before), reconcile: vi.fn((value: Workbook) => { current = value; }),
     deleteRecord: vi.fn(async (_sheet: string, row: string, request: RecordDeletionRequest) => {
       const result = deleteRow(request.before, 's', row);
       if (!result.ok) throw new Error('Missing test row');
-      return { rowId: row, workbook: result.value };
+      return { rowId: row, workbook: result.value, receipt: { rowId: row, cells: [], sheets: [{ sheetId: 's', revision: request.before.documents.s!.revision + 1 }] } };
     }) };
+  coordinator.setRecovery(options);
   return { options, before, sheet, coordinator };
 }
 
@@ -51,7 +52,7 @@ it('reloads the authoritative workbook after a failure and does not retry the de
   const { options, sheet, before } = setup();
   options.deleteRecord.mockRejectedValueOnce(new Error('failed'));
   await expect(deleteEntryRecord('s', sheet.content.rows[0]!, options)).rejects.toThrow('failed');
-  expect(options.loadWorkbook).toHaveBeenCalledTimes(2);
+  expect(options.loadWorkbook).toHaveBeenCalledOnce();
   expect(options.deleteRecord).toHaveBeenCalledOnce();
   expect(options.currentWorkbook()).toBe(before);
 });

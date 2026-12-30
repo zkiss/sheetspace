@@ -22,11 +22,11 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('axis order persistence', () => {
   it('sends the revisioned API request and decodes its sheet', async () => {
-    const response = { id: 'a', name: 'A', revision: 2, frame: { position: { x: 0, y: 0 }, visualScale: 1, zIndex: 0 }, presentation: { rowHeights: {}, columnWidths: {} }, content: { kind: 'tabular', rows: ['r2', 'r1'], columns: ['c'], cells: [] } };
+    const response = { sheetId: 'a', revision: 5 };
     const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(response), { status: 200 }));
     vi.stubGlobal('fetch', fetch);
     const result = await workbookApi.writeAxisOrder('a/b', 'row', ['r2', 'r1'], 4);
-    expect(result.content.rows).toEqual(response.content.rows);
+    expect(result).toEqual(response);
     expect(fetch).toHaveBeenCalledWith('/api/sheets/a%2Fb/axis-order', expect.objectContaining({ method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': '4' }, body: JSON.stringify({ axis: 'row', order: ['r2', 'r1'] }) }));
     fetch.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'bound-sheet-structure' }), { status: 400 }));
     await expect(workbookApi.writeAxisOrder('a', 'column', [], 1)).rejects.toMatchObject({ status: 400, code: 'bound-sheet-structure' });
@@ -38,12 +38,16 @@ describe('axis order persistence', () => {
     outbox.enqueue('two', { ...intent, before: next, after: old });
     old.reverse(); next.reverse();
     expect(outbox.inspect('one')?.intent).toEqual(intent);
-    expect(outbox.snapshot().map((entry) => entry.policy)).toEqual(['append', 'append']);
-    await outbox.executeNext({ execute: async () => { throw Error('offline'); } });
-    expect(await outbox.executeNext({ execute: vi.fn() })).toBeUndefined();
+    const write = vi.fn().mockRejectedValue(new Error('offline'));
+    const transport = new WorkbookPersistenceTransport({ writeAxisOrder: write });
+    transport.recordRevision('a', 1);
+    const [first, second] = outbox.executeAvailable(transport);
+    expect((await first).status).toBe('failed');
+    expect((await second).status).toBe('blocked');
+    expect(write).toHaveBeenCalledOnce();
   });
   it('serializes forward and inverse with successive revisions', async () => {
-    const write = vi.fn().mockResolvedValueOnce(sheet(after, 2)).mockResolvedValueOnce(sheet(before, 3));
+    const write = vi.fn().mockResolvedValueOnce({ sheetId: 'a', revision: 2 }).mockResolvedValueOnce({ sheetId: 'a', revision: 3 });
     const { outbox, transport } = setup(write, vi.fn().mockResolvedValueOnce(sheet(before, 1)).mockResolvedValueOnce(sheet(after, 2)));
     outbox.enqueue('undo', { ...intent, before: after, after: before });
     await outbox.executeNext(transport); await outbox.executeNext(transport);
@@ -54,14 +58,16 @@ describe('axis order persistence', () => {
     const write = vi.fn().mockRejectedValue(new WorkbookApiError('missing', 404, 'sheet-not-found'));
     const transport = new WorkbookPersistenceTransport({ writeAxisOrder: write, loadSheet: vi.fn().mockResolvedValue(sheet(before, 1)) });
     const entry = { operationId: 'move', intent, affectedSheetIds: ['a'] };
-    expect((await transport.execute(entry)).kind).toBe('blocked');
-    transport.recordRevision('a', 1);
-    expect(await transport.execute(entry)).toEqual({ kind: 'missing-sheet', sheetIds: ['a'] });
+    await expect(transport.execute(entry)).rejects.toThrow('Missing revision');
+    const valid = new WorkbookPersistenceTransport({ writeAxisOrder: write });
+    valid.recordRevision('a', 1);
+    expect(await valid.execute(entry)).toEqual({ kind: 'missing-sheet', sheetIds: ['a'] });
   });
-  it('does not send when the initial order proof is unavailable', async () => {
-    const write = vi.fn();
-    const { outbox, transport } = setup(write, vi.fn().mockRejectedValue(new Error('offline')));
-    expect((await outbox.executeNext(transport))?.status).toBe('failed');
-    expect(write).not.toHaveBeenCalled();
+  it('does not preflight the sheet before a guarded order write', async () => {
+    const write = vi.fn().mockResolvedValue({ sheetId: 'a', revision: 2 });
+    const loadSheet = vi.fn().mockRejectedValue(new Error('offline'));
+    const { outbox, transport } = setup(write, loadSheet);
+    expect((await outbox.executeNext(transport))?.status).toBe('succeeded');
+    expect(loadSheet).not.toHaveBeenCalled();
   });
 });

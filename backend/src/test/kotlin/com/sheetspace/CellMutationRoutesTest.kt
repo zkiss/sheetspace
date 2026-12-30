@@ -62,7 +62,7 @@ class CellMutationRoutesTest {
     fun `batch cell update commits multiple sheets in cell appearance order and preserves no-op revisions`() =
         testWorkbookApplication { workbookApplication ->
             val inputsId = client.createSheet().id
-            val outputs = workbookApplication.createSheet(CreateSheetCommand("Outputs"))
+            val outputs = workbookApplication.createSheet(CreateSheetCommand("Outputs", expectedMembershipRevision = 1))
             val inputs = workbookApplication.loadSheet(inputsId)
             fun write(sheet: SheetDocument, address: String, raw: String): CellWriteRequest {
                 val coordinate = sheet.tabularContent.coordinateAt(address)!!

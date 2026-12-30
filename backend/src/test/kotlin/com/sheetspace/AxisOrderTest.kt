@@ -16,7 +16,7 @@ class AxisOrderTest {
             presentation = SheetPresentation(rowHeights = mapOf(row to 42.0), columnWidths = mapOf(column to 100.0),
                 formatOverrides = SheetFormatOverrides(rows = mapOf(row to CellFormat(fontWeight = "bold")))),
         )
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
         val app = DefaultWorkbookApplication(store)
         val rows = sheet.tabularContent.rows.map(RowId::value)
         val columns = sheet.tabularContent.columns.map(ColumnId::value)
@@ -38,7 +38,7 @@ class AxisOrderTest {
     @Test
     fun `sqlite rolls back revision and order when an order write fails`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
         DriverManager.getConnection(store.jdbcUrl).use { connection ->
             connection.createStatement().use { it.executeUpdate("CREATE TRIGGER fail_reorder BEFORE UPDATE ON sheet_rows BEGIN SELECT RAISE(ABORT, 'rejected'); END") }
             assertRejectedWithoutPersisting<SQLException>(store) {
@@ -50,7 +50,7 @@ class AxisOrderTest {
     @Test
     fun `invalid identity permutations and axes do not mutate the workbook`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
         val app = DefaultWorkbookApplication(store)
         val rows = sheet.tabularContent.rows.map(RowId::value)
         listOf(rows.drop(1), rows.dropLast(1) + rows.first(), rows.dropLast(1) + "bad", rows + rows.first()).forEach { order ->

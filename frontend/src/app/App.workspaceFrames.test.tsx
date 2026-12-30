@@ -1,7 +1,7 @@
 import { Profiler } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { autosaveClient } from '@test-support/apiClients';
 import { resizeHandle, workspaceSurface } from '@test-support/appScreen';
 import { measuredElementGeometry } from '@test-support/domGeometry';
@@ -113,9 +113,9 @@ describe('App workspace and sheet frame composition', () => {
     fireEvent(rightHandle, new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 360, clientY: 120 }));
     fireEvent(rightHandle, new MouseEvent('pointermove', { bubbles: true, clientX: 440, clientY: 120 }));
     fireEvent(rightHandle, new MouseEvent('pointerup', { bubbles: true, clientX: 440, clientY: 120 }));
-    expect(apiClient.updateSheetFrameLayout).toHaveBeenCalledWith(
+    await waitFor(() => expect(apiClient.updateSheetFrameLayout).toHaveBeenCalledWith(
       'sheet-inputs', { x: 120, y: 80 }, { width: 320, height: 160 }, { revision: 6 },
-    );
+    ));
     await waitFor(() => expect(screen.getByRole('status', { name: 'All changes saved' })).toBeInTheDocument());
   });
 

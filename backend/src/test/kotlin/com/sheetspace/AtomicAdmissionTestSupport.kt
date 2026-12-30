@@ -26,7 +26,7 @@ internal class AtomicAdmissionScenario(val store: SqliteWorkbookStore) {
                 sorting = listOf(SortCriterion(input.value, "ascending")),
             )
         })
-        store.saveWorkbook(materializeDerivedContents(changed).addSheet(SheetDocument(id = SheetId.generate(), name = "Untouched")))
+        store.seedWorkbook(materializeDerivedContents(changed).addSheet(SheetDocument(id = SheetId.generate(), name = "Untouched")))
         before = store.loadWorkbookBundle()
         target = before.sheetsInOrder[0]
         other = before.sheetsInOrder[1]

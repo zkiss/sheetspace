@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { measuredElementGeometry, virtualGridGeometry } from '@test-support/domGeometry';
 import { sheetDocument, workbookWithLegacyFormulaFixtures } from '@test-support/workbookFactories';
 import { zoomWorkspace } from '@test-support/workspaceActions';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 
 afterEach(() => {
   vi.useRealTimers();

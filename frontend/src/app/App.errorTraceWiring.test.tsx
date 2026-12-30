@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import type { StableCellIdentity } from '@workbook/core/model';
 
 const targets = vi.hoisted(() => ({ current: [] as { sheetId: string; cell: { rowId: string; columnId: string } }[] }));

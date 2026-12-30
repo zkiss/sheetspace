@@ -140,7 +140,7 @@ class WorkbookApplicationTest {
     fun `cell batch validates every sheet before changing any sheet`() {
         val application = DefaultWorkbookApplication(InMemoryWorkbookStore())
         val inputs = application.createSheet(CreateSheetCommand(name = "Inputs"))
-        val outputs = application.createSheet(CreateSheetCommand(name = "Outputs"))
+        val outputs = application.createSheet(CreateSheetCommand(name = "Outputs", expectedMembershipRevision = 1))
         val valid = inputs.cellWrite("A1", "source")
         val invalid = outputs.cellWrite("A1", "result").copy(rowId = "00000000-0000-0000-0000-000000000099")
         val before = application.loadWorkbookBundle()
@@ -195,25 +195,21 @@ class WorkbookApplicationTest {
     }
 
     @Test
-    fun `concurrent creations assign distinct default z indexes atomically`() {
+    fun `concurrent creations with one membership revision admit only one`() {
         val application = DefaultWorkbookApplication(InMemoryWorkbookStore())
         val gate = CountDownLatch(1)
-        val created = Collections.synchronizedList(mutableListOf<SheetDocument>())
+        val outcomes = Collections.synchronizedList(mutableListOf<String>())
         val workers = listOf("Inputs", "Outputs").map { name ->
             thread {
                 gate.await()
-                created += application.createSheet(CreateSheetCommand(name = name))
+                try { application.createSheet(CreateSheetCommand(name = name, expectedMembershipRevision = 0)); outcomes.add("saved") }
+                catch (_: WorkbookApplicationException) { outcomes.add("conflict") }
             }
         }
-
         gate.countDown()
         workers.forEach { it.join() }
-
-        assertEquals(setOf(1, 2), created.map { it.frame.zIndex }.toSet())
-        assertEquals(
-            setOf("Inputs", "Outputs"),
-            application.loadWorkbookBundle().documents.values.map { it.name }.toSet(),
-        )
+        assertEquals(listOf("conflict", "saved"), outcomes.sorted())
+        assertEquals(1, application.loadWorkbookBundle().documents.size)
     }
 
     @Test

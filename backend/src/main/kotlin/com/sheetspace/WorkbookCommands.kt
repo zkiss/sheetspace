@@ -6,6 +6,7 @@ data class CreateSheetCommand(
     val frameSize: SheetFrameSize = SheetFrameSize(),
     val visualScale: Double = DEFAULT_SHEET_VISUAL_SCALE,
     val zIndex: Int? = null,
+    val expectedMembershipRevision: Long = 0,
 )
 
 data class UpdateSheetCommand(

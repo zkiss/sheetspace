@@ -23,15 +23,13 @@ class CalculatedMissingHistoryTest {
         SqliteWorkbookStore.inMemory(calculatedAdmission = { current, updated ->
             if (enforce) rejectCalculatedOverrides(current, updated)
         }).use { store ->
-            store.saveWorkbook(missing)
+            store.seedWorkbook(missing)
             enforce = true
             val persisted = store.loadWorkbookBundle()
-            assertFailsWith<WorkbookApplicationException> { store.saveWorkbook(restored) }
-            assertFailsWith<WorkbookApplicationException> { store.updateWorkbook(null) { restored } }
+            assertFailsWith<WorkbookApplicationException> { store.updateWorkbook { restored } }
             assertEquals(persisted, store.loadWorkbookBundle())
             val forged = persisted.replaceSheet(persisted.documents.getValue(sheet.id).copy(modelFormulaBindings = mapOf(LIFECYCLE_OUTPUT to forgedTemplate)))
-            assertFailsWith<WorkbookApplicationException> { store.saveWorkbook(forged) }
-            assertFailsWith<WorkbookApplicationException> { store.updateWorkbook(null) { forged } }
+            assertFailsWith<WorkbookApplicationException> { store.updateWorkbook { forged } }
             assertEquals(persisted, store.loadWorkbookBundle())
         }
     }

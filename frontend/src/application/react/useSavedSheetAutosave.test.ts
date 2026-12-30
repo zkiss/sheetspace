@@ -1,3 +1,4 @@
+import { scopedTestLifecycle } from '@test-support/apiClients';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useCallback, useRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -11,7 +12,7 @@ import { useSavedSheetAutosave } from './useSavedSheetAutosave';
 import { useGridAxisCreationOperations } from './useGridAxisCreationOperations';
 import { WorkbookPersistenceCoordinator } from '@infrastructure/persistence/workbookPersistenceCoordinator';
 
-const receipt = (_before: unknown, workbook: Workbook) => ({ workbook });
+const receipt = (before: unknown, workbook: Workbook) => scopedTestLifecycle(before as Workbook, workbook);
 
 function renderAutosave(apiClient: Partial<WorkbookApi>, initialWorkbook: Workbook) {
   return renderHook(() => {
@@ -19,7 +20,6 @@ function renderAutosave(apiClient: Partial<WorkbookApi>, initialWorkbook: Workbo
     const updateWorkbook = useCallback<SetWorkbook>((update) => setWorkbook(update), []);
     return {
       autosave: useSavedSheetAutosave({
-        autosaveEnabled: true,
         resolvedApiClient: apiClient,
         setWorkbook: updateWorkbook,
         workbook,
@@ -49,8 +49,8 @@ describe('useSavedSheetAutosave', () => {
       const ref = useRef(workbook);
       ref.current = workbook;
       const update = useCallback<SetWorkbook>((value) => setWorkbook(value), []);
-      const autosave = useSavedSheetAutosave({ autosaveEnabled: true, workbook, setWorkbook: update, resolvedApiClient: api, persistenceCoordinator: coordinator });
-      const axis = useGridAxisCreationOperations({ autosaveEnabled: true, beforeCreate: autosave.waitForModelTransitions, hasPendingRecreation: autosave.hasPendingRecreation, currentWorkbook: () => ref.current, persistenceCoordinator: coordinator, reconcile: () => undefined, resolvedApiClient: api, setWorkbook: update });
+      const autosave = useSavedSheetAutosave({ workbook, setWorkbook: update, resolvedApiClient: api, persistenceCoordinator: coordinator });
+      const axis = useGridAxisCreationOperations({ hasPendingRecreation: autosave.hasPendingRecreation, currentWorkbook: () => ref.current, persistenceCoordinator: coordinator, reconcile: () => undefined, resolvedApiClient: api, setWorkbook: update });
       return { autosave, axis, workbook, setWorkbook };
     });
 
@@ -110,26 +110,6 @@ describe('useSavedSheetAutosave', () => {
     save.resolve({ sheetId: sheet.id, revision: 2 });
     await waitFor(() => expect(result.current.autosave.saveStatus).toBe('saved'));
     expect(findSheetById(result.current.workbook, sheet.id)?.revision).toBe(2);
-  });
-
-  it('does not enqueue persistence while autosave is disabled', () => {
-    const sheet = positionedSheet('sheet-inputs', 'Inputs', { x: 0, y: 0 });
-    const apiClient = { renameSheet: vi.fn() };
-    const { result } = renderHook(() => {
-      const [workbook, setWorkbook] = useState(workbookWithSheets([sheet]));
-      return useSavedSheetAutosave({
-        autosaveEnabled: false,
-        resolvedApiClient: apiClient,
-        setWorkbook: (update) => setWorkbook(update),
-        workbook,
-      });
-    });
-
-    act(() => result.current.enqueue('rename-1', {
-      kind: 'rename-sheet', sheetId: sheet.id, name: 'Local only',
-    }));
-    expect(result.current.outboxSnapshot).toEqual([]);
-    expect(apiClient.renameSheet).not.toHaveBeenCalled();
   });
 
   it('does not reapply a conflicted z-order and reloads the surviving sheets', async () => {

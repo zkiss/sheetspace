@@ -9,12 +9,10 @@ import { positionedSheet, workbookWithSheets } from '@test-support/workbookFacto
 import { deferred } from '@test-support/apiClients';
 
 function renderAxisOperations({
-  autosaveEnabled = true,
   apiClient = {},
   useDefaultApi = false,
   bound = false,
 }: {
-  autosaveEnabled?: boolean;
   apiClient?: Partial<WorkbookApi>;
   useDefaultApi?: boolean;
   bound?: boolean;
@@ -31,7 +29,6 @@ function renderAxisOperations({
       setWorkbookState((current) => typeof update === 'function' ? update(current) : update);
     }, []);
     return useGridAxisCreationOperations({
-      autosaveEnabled,
       currentWorkbook: () => workbookRef.current,
       persistenceCoordinator: coordinator,
       reconcile,
@@ -74,17 +71,13 @@ describe('useGridAxisCreationOperations', () => {
     appendColumn.mockRestore();
   });
 
-  it('does not create an axis while autosave is disabled or for an unknown sheet', () => {
-    const offline = renderAxisOperations({ autosaveEnabled: false });
+  it('does not create an axis for an unknown sheet', () => {
     const online = renderAxisOperations();
 
     act(() => {
-      offline.hook.result.current.appendRow(offline.sheet.id);
       online.hook.result.current.appendRow('missing-sheet');
     });
 
-    expect(offline.hook.result.current.creatingAxes).toEqual({});
-    expect(offline.appendRow).not.toHaveBeenCalled();
     expect(online.hook.result.current.creatingAxes).toEqual({});
     expect(online.appendRow).not.toHaveBeenCalled();
   });
@@ -118,10 +111,8 @@ describe('useGridAxisCreationOperations', () => {
 
     act(() => hook.result.current.appendRow(sheet.id));
     await waitFor(() => expect(appendRow).toHaveBeenCalledOnce());
-    let deletion: Promise<void> | undefined;
-    act(() => { deletion = hook.result.current.prepareSheetDeletion(sheet.id); });
+    act(() => { hook.result.current.prepareSheetDeletion(sheet.id); });
     act(() => resolveAppend({ sheetId: sheet.id, revision: 4, rowCount: 21, rowId: 'server-row' }));
-    await deletion;
     act(() => hook.result.current.appendRow(sheet.id));
 
     expect(appendRow).toHaveBeenCalledOnce();
@@ -132,7 +123,7 @@ describe('useGridAxisCreationOperations', () => {
     const row = deferred<{ sheetId: string; revision: number; rowCount: number; rowId: string }>();
     const appendRow = vi.fn(() => row.promise);
     const appendColumn = vi.fn(async () => ({ sheetId: 'sheet-inputs', revision: 4, columnCount: 11, columnId: 'new-column' }));
-    const { hook, sheet, reconcile } = renderAxisOperations({ apiClient: { appendRow, appendColumn } });
+    const { coordinator, hook, sheet, reconcile } = renderAxisOperations({ apiClient: { appendRow, appendColumn } });
     act(() => { hook.result.current.appendRow(sheet.id); hook.result.current.appendColumn(sheet.id); });
     await waitFor(() => expect(appendRow).toHaveBeenCalledOnce());
     expect(appendColumn).not.toHaveBeenCalled();
@@ -141,6 +132,8 @@ describe('useGridAxisCreationOperations', () => {
     expect(hook.result.current.hasUnsettledSheet(sheet.id)).toBe(true);
     expect(appendColumn).not.toHaveBeenCalled();
     expect(reconcile).not.toHaveBeenCalled();
+    const workbook = workbookWithSheets([sheet]);
+    coordinator.adoptWorkbookSnapshot(workbook, { currentWorkbook: () => workbook, loadWorkbook: async () => workbook, reconcile: () => {} });
     act(() => hook.result.current.discardUnsettled());
     await waitFor(() => expect(hook.result.current.saveStatus).toBe('saved'));
     expect(hook.result.current.hasUnsettled()).toBe(false);
@@ -152,14 +145,14 @@ describe('useGridAxisCreationOperations', () => {
   });
 
   it('does not issue a queued request after its sheet becomes missing', async () => {
-    let release!: () => void;
+    const wait = deferred<void>();
     const appendRow = vi.fn();
     const { coordinator, hook, sheet } = renderAxisOperations({ apiClient: { appendRow } });
-    const predecessor = coordinator.serialize([sheet.id], () => new Promise<void>((resolve) => { release = resolve; }));
+    const predecessor = coordinator.serialize([sheet.id], () => wait.promise);
 
     act(() => hook.result.current.appendRow(sheet.id));
     act(() => coordinator.confirmSheetMissing(sheet.id));
-    release();
+    wait.resolve();
     await predecessor;
     await waitFor(() => expect(hook.result.current.saveStatus).toBe('saved'));
 
@@ -176,9 +169,9 @@ it('holds workbook-wide ownership until the earlier backend append reconciles', 
   const createSorted = vi.fn(({ sheetId }: { sheetId: string }) => sheetId === 'b');
   const reconcile = vi.fn();
   const coordinator = new WorkbookPersistenceCoordinator();
-  const { result } = renderHook(() => useGridAxisCreationOperations({ autosaveEnabled: true, currentWorkbook: () => workbook, persistenceCoordinator: coordinator, reconcile, createSorted, resolvedApiClient: { appendRow }, setWorkbook: () => {} }));
+  const { result } = renderHook(() => useGridAxisCreationOperations({ currentWorkbook: () => workbook, persistenceCoordinator: coordinator, reconcile, createSorted, resolvedApiClient: { appendRow }, setWorkbook: () => {} }));
   act(() => { result.current.appendRow('a'); result.current.appendRow('b'); });
-  expect(appendRow).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(appendRow).toHaveBeenCalledTimes(1));
   expect(createSorted).toHaveBeenCalledTimes(1);
   expect(result.current.creatingAxes.b?.rows).toHaveLength(1);
   await act(async () => { first.resolve({ sheetId: 'a', revision: 1, rowCount: 21, rowId: 'first' }); });
@@ -194,9 +187,10 @@ it('retains physical ownership after missing confirmation and rejects stale owne
   const first = deferred<{ sheetId: string; revision: number; rowCount: number; rowId: string }>();
   const appendRow = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue({ sheetId: 'b', revision: 1, rowCount: 21, rowId: 'b-row' });
   const coordinator = new WorkbookPersistenceCoordinator();
-  const { result } = renderHook(() => useGridAxisCreationOperations({ autosaveEnabled: true, currentWorkbook: () => workbook, persistenceCoordinator: coordinator, reconcile: vi.fn(), resolvedApiClient: { appendRow }, setWorkbook: () => {} }));
+  const { result } = renderHook(() => useGridAxisCreationOperations({ currentWorkbook: () => workbook, persistenceCoordinator: coordinator, reconcile: vi.fn(), resolvedApiClient: { appendRow }, setWorkbook: () => {} }));
   act(() => result.current.appendRow('a'));
   const owner = result.current.creatingAxes.a!.rows[0]!.operationId;
+  await waitFor(() => expect(appendRow).toHaveBeenCalledTimes(1));
   expect(result.current.admitsOwner(owner)).toBe(true);
   expect(result.current.admitsOwner('unknown')).toBe(false);
   act(() => { coordinator.confirmSheetMissing('a'); result.current.appendRow('b'); });
@@ -215,11 +209,11 @@ it.each(['deletion', 'missing'] as const)('does not dispatch an owner waiting wh
   const coordinator = new WorkbookPersistenceCoordinator();
   const appendRow = vi.fn();
   const createSorted = vi.fn();
-  const { result } = renderHook(() => useGridAxisCreationOperations({ autosaveEnabled: true, beforeCreate: () => wait.promise, currentWorkbook: () => workbook, persistenceCoordinator: coordinator, reconcile: vi.fn(), createSorted, resolvedApiClient: { appendRow }, setWorkbook: () => {} }));
+  const prior = coordinator.serializeWorkbook(() => wait.promise);
+  const { result } = renderHook(() => useGridAxisCreationOperations({ currentWorkbook: () => workbook, persistenceCoordinator: coordinator, reconcile: vi.fn(), createSorted, resolvedApiClient: { appendRow }, setWorkbook: () => {} }));
   act(() => result.current.appendRow('a'));
-  let deletion: Promise<void> | undefined;
-  act(() => { if (reason === 'deletion') deletion = result.current.prepareSheetDeletion('a'); else coordinator.confirmSheetMissing('a'); });
-  await act(async () => { wait.resolve(); await deletion; });
+  act(() => { if (reason === 'deletion') result.current.prepareSheetDeletion('a'); else coordinator.confirmSheetMissing('a'); });
+  await act(async () => { wait.resolve(); await prior; });
   await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
   expect(createSorted).not.toHaveBeenCalled();
   expect(appendRow).not.toHaveBeenCalled();
@@ -240,16 +234,16 @@ it('rejects queued aggregate owners while a foreign failure remains unresolved',
     if (!admitted) throw new Error('pending-axis-creation');
     return true;
   });
-  const { result } = renderHook(() => useGridAxisCreationOperations({ autosaveEnabled: true, currentWorkbook: () => workbook, persistenceCoordinator: coordinator, reconcile: vi.fn(), createSorted, resolvedApiClient: {}, setWorkbook: () => {} }));
+  const { result } = renderHook(() => useGridAxisCreationOperations({ currentWorkbook: () => workbook, persistenceCoordinator: coordinator, reconcile: vi.fn(), createSorted, resolvedApiClient: {}, setWorkbook: () => {} }));
   admitsOwner = (id) => result.current.admitsOwner(id);
   act(() => { result.current.appendRow('a'); result.current.appendRow('b'); result.current.appendColumn('b'); });
   await act(async () => first.reject(new Error('definite failure')));
   await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
-  expect(createSorted).toHaveBeenCalledTimes(2);
-  expect(admissions).toEqual([['a', true], ['b', false]]);
+  expect(createSorted).toHaveBeenCalledTimes(1);
+  expect(admissions).toEqual([['a', true]]);
   expect(result.current.hasUnsettledSheet('a')).toBe(true);
   expect(result.current.hasUnsettledSheet('b')).toBe(true);
   act(() => result.current.discardUnsettled());
   await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
-  expect(createSorted).toHaveBeenCalledTimes(2);
+  expect(createSorted).toHaveBeenCalledTimes(1);
 });

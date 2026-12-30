@@ -10,7 +10,7 @@ class SqliteWorkbookStoreZOrderTest {
     @Test
     fun `z order writes reject an empty set without persisting`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
 
         assertRejectedWithoutPersisting<IllegalArgumentException>(store) { store.updateSheetZOrder(emptyList()) }
     }
@@ -18,7 +18,7 @@ class SqliteWorkbookStoreZOrderTest {
     @Test
     fun `z order writes reject duplicate sheets without persisting`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
         assertRejectedWithoutPersisting<IllegalArgumentException>(store) {
             store.updateSheetZOrder(listOf(SheetZOrderWrite(ExpectedSheetRevision(TEST_SHEET_1, 0), 2), SheetZOrderWrite(ExpectedSheetRevision(TEST_SHEET_1, 0), 3)))
         }
@@ -27,7 +27,7 @@ class SqliteWorkbookStoreZOrderTest {
     @Test
     fun `z order writes reject a missing sheet without persisting`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
         assertRejectedWithoutPersisting<NoSuchElementException>(store) {
             store.updateSheetZOrder(listOf(SheetZOrderWrite(ExpectedSheetRevision(TEST_SHEET_2, 0), 1)))
         }
@@ -35,7 +35,7 @@ class SqliteWorkbookStoreZOrderTest {
 
     @Test
     fun `z-order write updates all affected revisions in one transaction`() = withSqliteStore { store ->
-        store.saveWorkbook(
+        store.seedWorkbook(
             testWorkbookOf(
                 testDocument(TEST_SHEET_1, "Inputs", FrameState(zIndex = 1)),
                 testDocument(TEST_SHEET_2, "Outputs", FrameState(zIndex = 2)),
@@ -57,7 +57,7 @@ class SqliteWorkbookStoreZOrderTest {
 
     @Test
     fun `older and newer revision mismatches both leave z-order unchanged`() = withSqliteStore { store ->
-        store.saveWorkbook(
+        store.seedWorkbook(
             testWorkbookOf(
                 testDocument(TEST_SHEET_1, "Inputs", FrameState(zIndex = 1)),
                 testDocument(TEST_SHEET_2, "Outputs", FrameState(zIndex = 2)),

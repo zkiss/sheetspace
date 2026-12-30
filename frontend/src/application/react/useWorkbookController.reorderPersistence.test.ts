@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { autosaveClient, deferred } from '@test-support/apiClients';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 import { cellIdentityKey } from '@workbook/core/cellIdentity';
 
 it('queues immediate moves and history replay behind a pending order save', async () => {
@@ -29,7 +29,7 @@ it('queues immediate moves and history replay behind a pending order save', asyn
     if (revision === 0) await pending.promise;
     expect(revision).toBe(persisted.revision);
     persisted = { ...persisted, revision: revision + 1, content: { ...persisted.content, [axis === 'row' ? 'rows' : 'columns']: [...order] } };
-    return structuredClone(persisted);
+    return { sheetId: persisted.id, revision: persisted.revision };
   });
   const api = autosaveClient({ loadSheet, writeAxisOrder });
   const { result, unmount } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]), apiClient: api }));
@@ -68,7 +68,7 @@ it('retains model binding metadata when a bound sheet row order is saved and rel
     loadSheet: vi.fn(async () => structuredClone(persisted)),
     writeAxisOrder: vi.fn(async (_id, _axis, order, revision) => {
       persisted = { ...persisted, revision: revision + 1, content: { ...persisted.content, rows: [...order] } };
-      return structuredClone(persisted);
+      return { sheetId: persisted.id, revision: persisted.revision };
     }),
   });
   const mounted = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]), apiClient: api }));
@@ -98,7 +98,7 @@ it('reconciles an order revision without losing later cell, frame and order edit
       if (revision === 0) await pending.promise;
       expect(revision).toBe(persisted.revision);
       persisted = { ...persisted, revision: revision + 1, content: { ...persisted.content, rows: [...order] } };
-      return structuredClone(persisted);
+      return { sheetId: persisted.id, revision: persisted.revision };
     }),
     writeCells: vi.fn(async (revisions, cells) => {
       expect(revisions[0]!.revision).toBe(persisted.revision);

@@ -17,7 +17,8 @@ class AxisOrderRoutesTest {
             jsonBody(body)
         }
         assertEquals(HttpStatusCode.OK, response.status)
-        assertEquals(rows, response.decodeBody<SheetDocumentResponse>().content.rows)
+        assertEquals(SheetRevisionResponse(sheet.id, 1), response.decodeBody<SheetRevisionResponse>())
+        assertEquals(rows, app.loadSheet(sheet.id).tabularContent.rows.map(RowId::value))
         val before = app.loadWorkbookBundle()
         val stale = client.put("/api/sheets/${sheet.id}/axis-order") { header("If-Match", "0"); jsonBody(body) }
         assertEquals(HttpStatusCode.Conflict, stale.status)

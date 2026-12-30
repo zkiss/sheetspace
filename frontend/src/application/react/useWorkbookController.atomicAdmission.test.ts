@@ -3,10 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Workbook } from '@workbook/core/model';
 import { cellRawContent } from '@workbook/read/queries';
 import { bindSheetToModel } from '@application/core/modelLifecycle';
-import { encodeWorkbookBundle, workbookApi, WorkbookApiError } from '@infrastructure/persistence/workbookApi';
+import { recordGuards } from '@application/core/scopedRecord';
+import { workbookApi, WorkbookApiError } from '@infrastructure/persistence/workbookApi';
 import { deferred, persistedWorkbookClient } from '@test-support/apiClients';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -14,25 +15,21 @@ function workbook() {
   const before: Workbook = { ...workbookWithSheets([
     sheetDocument({ id: 'first', name: 'First', rowCount: 1, columnCount: 1, cells: { A1: '3' } }),
     sheetDocument({ id: 'other', name: 'Other', rowCount: 2, columnCount: 1 }),
-  ]), dataModels: { model: { id: 'model', name: 'Model', columns: [{ id: 'input', name: 'Input', kind: 'manual', type: 'float' }] } } };
+  ]), dataModels: { model: { id: 'model', name: 'Model', columns: [{ id: 'input', name: 'Input', kind: 'manual', type: 'float' }] } }, modelRevisions: { model: 0 } };
   const bound = bindSheetToModel(before, 'first', 'model', () => 'unused');
   if (!bound.ok) throw new Error(bound.reason);
   return bound.value;
 }
 
-function response(rowId: string, current: Workbook, alreadyCommitted = false) {
-  return new Response(JSON.stringify({ rowId, alreadyCommitted, workbook: encodeWorkbookBundle(current) }), { status: 200 });
-}
-
 describe('live atomic admission wiring', () => {
-  it('sends ordinary admission through the real HTTP adapter and consumes the complete authoritative bundle once', async () => {
+  it('sends ordinary admission through the real HTTP adapter and applies its compact receipt', async () => {
     const before = workbook();
     const api = persistedWorkbookClient(before);
     api.admitRecord.mockImplementation(workbookApi.admitRecord);
     const fetch = vi.fn().mockImplementation(async (_url, init) => {
       const { rowId } = JSON.parse(init.body);
       const sheet = before.documents.first!;
-      return response(rowId, { ...before, documents: { ...before.documents, first: { ...sheet, revision: 4, content: { ...sheet.content, rows: [...sheet.content.rows, rowId] } } } });
+      return new Response(JSON.stringify({ rowId, cells: [{ rowId, columnId: sheet.content.columns[0], content: '12' }], sheets: [{ sheetId: 'first', revision: 1 }] }));
     });
     vi.stubGlobal('fetch', fetch);
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: before, apiClient: api }));
@@ -40,15 +37,15 @@ describe('live atomic admission wiring', () => {
     await act(async () => { await result.current.commands.submitEntryDraft('first'); });
 
     const request = JSON.parse(fetch.mock.calls[0]![1].body);
-    expect(request).toEqual({ rowId: expect.any(String), values: { input: '12' }, before: encodeWorkbookBundle(before), rowOrders: [] });
-    expect(fetch.mock.calls[0]![1].headers['If-Match']).toBe(String(before.documents.first!.revision));
+    expect(request).toEqual({ rowId: expect.any(String), values: { input: '12' }, guards: recordGuards(before, 'first', []), rowOrders: [] });
+    expect(fetch.mock.calls[0]![1].headers).toEqual({ 'Content-Type': 'application/json' });
     expect(result.current.workbook.documents.first!.content.rows).toEqual([...before.documents.first!.content.rows, request.rowId]);
     expect(result.current.entrySessions.first!.draft.fields.input!.raw).toBe('');
     expect(api.admitModelLifecycle).not.toHaveBeenCalled();
     expect(api.writeCells).not.toHaveBeenCalled();
-    api.writeCells.mockResolvedValueOnce({ sheets: [{ sheetId: 'first', revision: 5 }] });
+    api.writeCells.mockResolvedValueOnce({ sheets: [{ sheetId: 'first', revision: 2 }] });
     act(() => { result.current.commands.updateCellContent('first', 'A1', '8'); });
-    await waitFor(() => expect(api.writeCells).toHaveBeenCalledWith([{ sheetId: 'first', revision: 4 }], expect.anything()));
+    await waitFor(() => expect(api.writeCells).toHaveBeenCalledWith([{ sheetId: 'first', revision: 1 }], expect.anything()));
   });
 
   it('drains an unrelated predecessor before capturing complete committed guards and fences successors', async () => {
@@ -79,7 +76,7 @@ describe('live atomic admission wiring', () => {
     await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
     act(() => result.current.commands.changeEntryField('first', 'input', '12'));
     await act(async () => { await result.current.commands.submitEntryDraft('first'); });
-    expect(api.loadWorkbook).not.toHaveBeenCalled();
+    expect(api.loadWorkbook).toHaveBeenCalledOnce();
     expect(api.admitRecord).not.toHaveBeenCalled();
     expect(result.current.entrySessions.first!.failure).toContain('Resolve failed saves');
     act(() => {

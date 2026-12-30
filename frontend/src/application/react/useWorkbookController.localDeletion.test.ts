@@ -1,10 +1,10 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { deletionFixture, endpointContents } from '@test-support/recordDeletionFixture';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
-describe('local model record deletion', () => {
-  it.each([false, true])('restores exact endpoints without an API when sorting is %s', async (sorting) => {
+describe('model record deletion with an injected adapter', () => {
+  it.each([false, true])('restores exact endpoints when sorting is %s', async (sorting) => {
     const { initial, rowId } = deletionFixture(sorting);
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: initial }));
     await act(async () => {
@@ -13,9 +13,9 @@ describe('local model record deletion', () => {
     const deleted = endpointContents(result.current.workbook);
     expect(result.current.canUndo).toBe(true);
     act(() => result.current.commands.undo());
+    await waitFor(() => expect(result.current.canRedo).toBe(true));
     expect(endpointContents(result.current.workbook)).toEqual(endpointContents(initial));
-    expect(result.current.canRedo).toBe(true);
     act(() => result.current.commands.redo());
-    expect(endpointContents(result.current.workbook)).toEqual(deleted);
+    await waitFor(() => expect(endpointContents(result.current.workbook)).toEqual(deleted));
   });
 });

@@ -1,7 +1,5 @@
 import type { CellFormat, SheetDocument, Workbook } from '@workbook/core/model';
 import { cellIdentityFromKey } from '@workbook/core/cellIdentity';
-import type { FormulaCalculation } from '@calculation/formulaCalculation';
-import { appendAndSortModelEntry } from './modelRowAppend';
 import { deleteRow } from './deleteRow';
 import { equal } from './structuralEquality';
 
@@ -15,11 +13,6 @@ export type LocalRecordDelta = {
   cellFormats: Record<string, CellFormat>;
   orders: { sheetId: string; before: string[]; after: string[] }[];
 };
-
-export function admitLocalRecord(before: Workbook, sheetId: string, modelId: string, rowId: string, values: Readonly<Record<string, string>>, calculator: FormulaCalculation) {
-  const { workbook } = appendAndSortModelEntry(before, sheetId, modelId, rowId, values, calculator);
-  return { workbook, delta: captureLocalRecord(before, workbook, sheetId, rowId) };
-}
 
 function rowEntries<T>(values: Record<string, T>, rowId: string) {
   return Object.fromEntries(Object.entries(values).filter(([key]) => cellIdentityFromKey(key)?.rowId === rowId));

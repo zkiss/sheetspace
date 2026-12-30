@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { expect, it } from 'vitest';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 import { useCellEditing } from '@grid/useCellEditing';
 import { cellTargetAt } from '@grid/cellInteraction';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';

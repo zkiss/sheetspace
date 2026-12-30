@@ -4,7 +4,7 @@ import { setCustomFunction } from '@calculation/customFunctions';
 import { persistedWorkbookClient, autosaveClient } from '@test-support/apiClients';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { deletionFixture } from '@test-support/recordDeletionFixture';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
 function definedWorkbook() {
   const first = sheetDocument({ id: 'one', name: 'One', rowCount: 2, columnCount: 1, cells: { A1: '2' } });

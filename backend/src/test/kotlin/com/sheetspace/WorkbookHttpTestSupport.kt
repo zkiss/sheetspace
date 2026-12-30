@@ -51,7 +51,7 @@ internal data class TestSheet(
 
 internal suspend fun HttpClient.createSheet(): SheetDocumentResponse {
     val response = post("/api/sheets") {
-        jsonBody("""{"name":"Inputs","position":{"x":0.0,"y":0.0}}""")
+        jsonBody("""{"expectedMembershipRevision":0,"name":"Inputs","position":{"x":0.0,"y":0.0}}""")
     }
     assertEquals(HttpStatusCode.Created, response.status)
     val receipt = response.decodeBody<SheetCreationResponse>()
@@ -137,4 +137,4 @@ internal suspend fun HttpClient.patchSingleCell(
     }
 }
 
-internal fun SheetCreationResponse.createdDocument(): SheetDocumentResponse = workbook.documents.single { it.id == sheetId }
+internal fun SheetCreationResponse.createdDocument(): SheetDocumentResponse = sheet

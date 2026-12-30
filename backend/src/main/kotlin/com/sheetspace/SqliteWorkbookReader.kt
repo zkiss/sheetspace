@@ -26,7 +26,17 @@ internal class SqliteWorkbookReader(
                 Json.decodeFromString<List<CustomFunction>>(rs.getString(1))
             }
         }
-        return WorkbookState(manifest, documents, dataModels, functions)
+        val modelRevisions = connection.prepareStatement("SELECT id, revision FROM data_models").use { statement ->
+            statement.executeQuery().use { rs -> buildMap {
+                while (rs.next()) put(rs.getBytes("id").toUuidString(), rs.getLong("revision"))
+            } }
+        }
+        val functionRevisions = connection.prepareStatement("SELECT name, id, revision FROM function_revisions").use { statement ->
+            statement.executeQuery().use { rs -> buildMap {
+                while (rs.next()) put(rs.getString("name"), FunctionRevision(rs.getString("id"), rs.getLong("revision")))
+            } }
+        }
+        return WorkbookState(manifest, documents, dataModels, functions, modelRevisions, functionRevisions)
     }
 
     fun loadDataModels(): Map<String, DataModel> = connection.prepareStatement("SELECT id, name FROM data_models ORDER BY rowid").use { statement ->

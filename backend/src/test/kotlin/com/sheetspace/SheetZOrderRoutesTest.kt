@@ -11,10 +11,10 @@ class SheetZOrderRoutesTest {
     fun `z-order endpoint atomically updates affected sheets and returns authoritative revisions`() =
         testWorkbookApplication {
             val inputs = client.post("/api/sheets") {
-                jsonBody("""{"name":"Inputs"}""")
+                jsonBody("""{"expectedMembershipRevision":0,"name":"Inputs"}""")
             }.decodeBody<SheetCreationResponse>().createdDocument()
             val outputs = client.post("/api/sheets") {
-                jsonBody("""{"name":"Outputs"}""")
+                jsonBody("""{"expectedMembershipRevision":1,"name":"Outputs"}""")
             }.decodeBody<SheetCreationResponse>().createdDocument()
 
             val response = client.patch("/api/workbook/sheet-z-order") {

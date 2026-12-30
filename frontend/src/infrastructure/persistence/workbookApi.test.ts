@@ -116,16 +116,19 @@ describe('workbook API read decoding', () => {
       { id: 'one', name: 'First', kind: 'manual', type: 'string' },
       { id: 'one', name: 'Second', kind: 'manual', type: 'string' },
     ] },
-  ])('rejects invalid model declarations on workbook reads', (model) => {
-    expect(() => decodeWorkbookBundle({ ...contractFixture, dataModels: [model] } as WorkbookBundleResponse))
-      .toThrowError(expect.objectContaining({ code: 'invalid-workbook-read-contract' }));
+  ].map((model, index) => [model, ['declaration', 'declaration', 'column', 'column', 'column', 'formula', 'declaration', 'declaration'][index]] as const))('rejects invalid model declarations on workbook reads', (model, detail) => {
+    expect(() => decodeWorkbookBundle({ ...contractFixture, dataModels: [{ ...model, revision: 0 }] } as WorkbookBundleResponse))
+      .toThrowError(expect.objectContaining({ code: 'invalid-workbook-read-contract', message: `Invalid workbook read contract: invalid model ${detail}.` }));
+  });
+  it.each([undefined, -1])('rejects invalid model revision %s', (revision) => {
+    expect(() => decodeWorkbookBundle({ ...contractFixture, dataModels: [{ id: 'model', name: 'Model', columns: [], revision }] } as WorkbookBundleResponse)).toThrow('invalid model declaration');
   });
   it('loads manifest and stable sheet documents in manifest order', async () => {
     const fetchMock = mockFetch(contractFixture);
     const workbook = await workbookApi.loadWorkbook();
 
     expect(workbook).toEqual({
-      functions: [],
+      functions: [], functionRevisions: {}, modelRevisions: { '30000000-0000-0000-0000-000000000001': 0 },
       manifest: {
         version: 1,
         revision: 7,
@@ -325,19 +328,21 @@ describe('workbook API read decoding', () => {
 
 describe('workbook API mutations', () => {
   it('creates sheets from focused frame input and decodes returned stable document', async () => {
-    const fetchMock = mockFetch({ sheetId: inputsResponse.id, workbook: contractFixture });
+    const fetchMock = mockFetch({ sheet: inputsResponse, membershipRevision: 2 });
 
     await expect(workbookApi.createSheet({
       name: 'Inputs',
       position: { x: 12, y: 24 },
+      expectedMembershipRevision: 1,
       frameSize: { width: 240, height: 160 },
       zIndex: 1,
-    })).resolves.toEqual({ sheetId: inputsResponse.id, workbook: decodeWorkbookBundle(contractFixture) });
+    })).resolves.toEqual({ sheet: decodeSheetDocument(inputsResponse), membershipRevision: 2 });
     expect(fetchMock).toHaveBeenCalledWith('/api/sheets', {
       method: 'POST',
       body: JSON.stringify({
         name: 'Inputs',
         position: { x: 12, y: 24 },
+        expectedMembershipRevision: 1,
         frameSize: { width: 240, height: 160 },
         zIndex: 1,
       }),
@@ -346,9 +351,10 @@ describe('workbook API mutations', () => {
   });
 
   it('keeps local-only identity and content out of creation requests', async () => {
-    const fetchMock = mockFetch({ sheetId: inputsResponse.id, workbook: contractFixture });
+    const fetchMock = mockFetch({ sheet: inputsResponse, membershipRevision: 2 });
     await workbookApi.createSheet({
       id: 'pending:local-only-id',
+      expectedMembershipRevision: 1,
       name: 'Inputs',
       position: { x: 12, y: 24 },
       content: inputsDocument.content,
@@ -356,7 +362,7 @@ describe('workbook API mutations', () => {
 
     expect(fetchMock).toHaveBeenCalledWith('/api/sheets', {
       method: 'POST',
-      body: JSON.stringify({ name: 'Inputs', position: { x: 12, y: 24 } }),
+      body: JSON.stringify({ name: 'Inputs', position: { x: 12, y: 24 }, expectedMembershipRevision: 1 }),
       headers: { 'Content-Type': 'application/json' },
     });
   });
@@ -393,15 +399,6 @@ describe('workbook API mutations', () => {
         { sheetId: 'sheet-2', expectedRevision: 4, zIndex: 1 },
       ] }),
       headers: { 'Content-Type': 'application/json' },
-    });
-  });
-
-  it('deletes sheets with encoded ids and revision tokens', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
-    vi.stubGlobal('fetch', fetchMock);
-    await workbookApi.deleteSheet('sheet 1', { revision: 3 });
-    expect(fetchMock).toHaveBeenCalledWith('/api/sheets/sheet%201', {
-      method: 'DELETE', headers: { 'If-Match': '3' },
     });
   });
 
@@ -442,14 +439,33 @@ describe('workbook API mutations', () => {
     } satisfies Partial<WorkbookApiError>);
   });
 
+  it('rejects a sheet creation receipt with an invalid sheet revision', async () => {
+    const fetchMock = mockFetch({ sheet: { ...inputsResponse, revision: -1 }, membershipRevision: 1 });
+    await expect(workbookApi.createSheet({ name: 'Sheet', position: { x: 1, y: 2 }, expectedMembershipRevision: 0 }))
+      .rejects.toThrow('Invalid sheet creation receipt.');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('guards the full workbook when admitting a record into a sorted model-bound sheet', async () => {
+    const sheet = { ...inputsDocument, id: 'sheet 1', revision: 7, modelId: 'model', sorting: [{ columnId: inputsDocument.content.columns[0], direction: 'ascending' as const }] };
+    const before = { manifest: { version: 1 as const, revision: 3, sheetIds: [sheet.id] }, documents: { [sheet.id]: sheet }, dataModels: { model: { id: 'model', name: 'Model', columns: [{ id: 'price', name: 'Price', kind: 'manual' as const, type: 'int' as const }] } }, modelRevisions: { model: 2 } };
+    const fetchMock = mockFetch({ error: 'invalid-model-record' }, { status: 400 });
+    await expect(workbookApi.admitRecord('sheet 1', { rowId: 'row-1', values: { price: '12' }, revision: 7, before, rowOrders: [] })).rejects.toMatchObject({ status: 400, code: 'invalid-model-record' });
+    expect(fetchMock).toHaveBeenCalledWith('/api/sheets/sheet%201/records', {
+      method: 'POST', body: JSON.stringify({ rowId: 'row-1', values: { price: '12' }, guards: { sheets: [{ id: 'sheet 1', revision: 7 }], models: [{ id: 'model', revision: 2 }], functions: [], membership: 3 }, rowOrders: [] }),
+      headers: { 'Content-Type': 'application/json' },
+    });
+  });
+
   it('preserves validation errors for an atomic admission', async () => {
-    const before = { manifest: { version: 1 as const, revision: 0, sheetIds: [] }, documents: {} };
+    const sheet = { ...inputsDocument, id: 'sheet 1', revision: 7, modelId: 'model' };
+    const before = { manifest: { version: 1 as const, revision: 0, sheetIds: [sheet.id] }, documents: { [sheet.id]: sheet }, dataModels: { model: { id: 'model', name: 'Model', columns: [] } }, modelRevisions: { model: 2 }, functions: [] };
     const request = { rowId: 'row-1', values: { price: '12' }, revision: 7, before, rowOrders: [] };
     const fetchMock = mockFetch({ error: 'invalid-model-record' }, { status: 400 });
     await expect(workbookApi.admitRecord('sheet 1', request)).rejects.toMatchObject({ status: 400, code: 'invalid-model-record' });
     expect(fetchMock).toHaveBeenCalledWith('/api/sheets/sheet%201/records', {
-      method: 'POST', body: JSON.stringify({ rowId: 'row-1', values: { price: '12' }, before: { manifest: before.manifest, dataModels: [], functions: [], documents: [] }, rowOrders: [] }),
-      headers: { 'Content-Type': 'application/json', 'If-Match': '7' },
+      method: 'POST', body: JSON.stringify({ rowId: 'row-1', values: { price: '12' }, guards: { sheets: [{ id: 'sheet 1', revision: 7 }], models: [{ id: 'model', revision: 2 }], functions: [] }, rowOrders: [] }),
+      headers: { 'Content-Type': 'application/json' },
     });
   });
 });
@@ -457,15 +473,15 @@ describe('workbook API mutations', () => {
 it.each([
   ['domain conflict', '{"error":"sheet-revision-conflict"}', 'sheet-revision-conflict'],
   ['non-JSON gateway failure', 'Bad gateway', undefined],
-] as const)('preserves status and the optional error code when a delete encounters %s', async (_label, body, code) => {
+] as const)('preserves status and the optional error code when a sheet mutation encounters %s', async (_label, body, code) => {
   const status = code ? 409 : 502;
   const fetch = vi.fn().mockResolvedValue(new Response(body, { status }));
   vi.stubGlobal('fetch', fetch);
 
-  await expect(workbookApi.deleteSheet('a/b', { revision: 4 })).rejects.toMatchObject({
+  await expect(workbookApi.renameSheet('a/b', 'New', { revision: 4 })).rejects.toMatchObject({
     status, code, message: code ?? 'Workbook request failed with status 502.',
   });
-  expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/sheets/a%2Fb', expect.objectContaining({ method: 'DELETE' }));
+  expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/sheets/a%2Fb', expect.objectContaining({ method: 'PATCH' }));
 });
 
 it('rejects equal-length workbook bundles whose manifest refers to a different sheet', () => {

@@ -9,9 +9,6 @@ data class PresentationWriteRequest(val writes: List<AxisSizeWrite> = emptyList(
 data class AxisOrderRequest(val axis: String, val order: List<String>)
 
 @Serializable
-data class SortingWriteRequest(val sorting: List<SortCriterion>, val order: List<String>)
-
-@Serializable
 data class UpdateSheetRequest(
     val name: String? = null,
     val position: WorkspacePosition? = null,
@@ -61,11 +58,6 @@ data class RowAppendResponse(
     val rowId: String,
 )
 
-@Serializable
-data class RecordAdmissionRequest(val rowId: String, val values: Map<String, String>, val before: WorkbookBundleResponse, val rowOrders: List<RecordRowOrder> = emptyList())
-
-@Serializable
-data class RecordAdmissionResponse(val rowId: String, val workbook: WorkbookBundleResponse)
 
 @Serializable
 data class ColumnAppendResponse(

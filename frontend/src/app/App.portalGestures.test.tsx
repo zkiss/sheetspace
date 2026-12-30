@@ -1,7 +1,7 @@
 import { activateCellEditor } from '@test-support/appScreen';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { smallSheetDocument, workbookWithLegacyFormulaFixtures } from '@test-support/workbookFactories';
 
 function gesture(target: Element, type: string, scale: number) {

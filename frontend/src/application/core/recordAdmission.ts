@@ -1,3 +1,4 @@
+import type { ScopedRecordResponse } from './recordReplay';
 import type { Workbook } from '@workbook/core/model';
 
 export type RecordAdmissionRequest = {
@@ -10,5 +11,5 @@ export type RecordAdmissionRequest = {
 
 export type RecordAdmissionResult = {
   rowId: string;
-  workbook: Workbook;
+  receipt: ScopedRecordResponse;
 };

@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { useWorkbookController } from '@application/react/useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 import type { ClipboardParseResult } from '@application/core/clipboardPayload';
 import { ClipboardPayloadStore } from '@grid/clipboardPayload';
 import { cellIdentityAt, cellIdentityKey } from '@workbook/core/cellIdentity';

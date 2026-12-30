@@ -1,6 +1,8 @@
+import { scopedTestLifecycle } from '@test-support/apiClients';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { autosaveClient, deferred, persistedWorkbookClient } from '@test-support/apiClients';
+import { seedTestWorkbook } from '@test-support/testWorkbookSeed';
 import { creationReceipt, sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { cellIdentityAt, cellIdentityKey } from '@workbook/core/cellIdentity';
 import { cellRawContent } from '@workbook/read/queries';
@@ -12,9 +14,9 @@ import { FormulaCalculation } from '@calculation/formulaCalculation';
 import { calculationProjection } from '@workbook/read/calculationProjection';
 import type { ExtractionRequest } from '@application/core/extractionPreparation';
 import type { DataModel, SheetDocument, Workbook } from '@workbook/core/model';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
-const receipt = (_before: unknown, workbook: Workbook) => ({ workbook });
+const receipt = (before: unknown, workbook: Workbook) => scopedTestLifecycle(before as Workbook, workbook);
 
 function fixture() {
   const sheet = sheetDocument({ id: 's', name: 'Source', rowCount: 1, columnCount: 1 });
@@ -39,7 +41,7 @@ function boundWorkbook(formula: string, sheets: SheetDocument[]): Workbook {
   const context: Workbook = { ...workbookWithSheets(sheets), dataModels: { model: declaration } };
   const result = bindSheetToModel(context, 'bound', declaration.id, () => 'unused-column');
   if (!result.ok) throw new Error(result.reason);
-  return result.value;
+  return seedTestWorkbook(result.value);
 }
 
 const target = {
@@ -221,10 +223,9 @@ describe('extraction protected rejection', () => {
     act(() => { attempt = result.current.commands.extractSelection(request); });
     await act(async () => expect(await attempt.completion).toEqual({ ok: false, reason: 'persistence-failed' }));
     expect(result.current.workbook.documents[request.targetSheetId]).toBeUndefined();
-    expect(result.current.canUndo).toBe(true);
-    expect(result.current.canRetryFailedSaves).toBe(false);
-    act(() => result.current.commands.undo());
-    expect(cellRawContent(result.current.workbook.documents.s!, 'A1')).toBeUndefined();
+    expect(result.current.canUndo).toBe(false);
+    expect(result.current.canRetryFailedSaves).toBe(true);
+    expect(result.current.saveStatus).toBe('failed');
   });
 
   it('rejects extraction that would rewrite a sheet with an unfinished entry draft', async () => {
@@ -282,15 +283,15 @@ describe('extraction protected rejection', () => {
     const workbook = boundWorkbook('=@A[1]*2', [bound, source]);
     const request = requestFor(workbook, 'source', 'A1');
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook }));
-    act(() => { result.current.commands.extractSelection(request); });
+    await act(async () => { expect((await result.current.commands.extractSelection(request).completion).ok).toBe(true); });
     act(() => result.current.commands.changeEntryField('bound', 'input', '5'));
 
     act(() => result.current.commands.undo());
 
+    await waitFor(() => expect(result.current.workbook.documents[request.targetSheetId]).toBeUndefined());
     expect(result.current.extractionReplayFailure).toBeUndefined();
-    expect(result.current.workbook.documents[request.targetSheetId]).toBeUndefined();
     expect(result.current.entrySessions.bound!.draft.fields.input!.raw).toBe('5');
-    expect(result.current.canRedo).toBe(true);
+    await waitFor(() => expect(result.current.canRedo).toBe(true));
   });
 
   it('rejects extraction of a model-bound sheet holding an unfinished entry draft', async () => {
@@ -325,7 +326,7 @@ describe('extraction protected rejection', () => {
     const source = sheetDocument({ id: 'source', name: 'Source', rowCount: 1, columnCount: 1, cells: { A1: '3' } });
     const workbook = boundWorkbook('=@A[1]*2', [bound, source]);
     const request = requestFor(workbook, 'source', 'A1');
-    const admission = deferred<{ rowId: string; alreadyCommitted: boolean; workbook: Workbook }>();
+    const admission = deferred<{ rowId: string; workbook: Workbook; receipt: { rowId: string; cells: { rowId: string; columnId: string; content: string }[]; sheets: { sheetId: string; revision: number }[] } }>();
     let admitRowId = '';
     const api = autosaveClient({
       loadWorkbook: vi.fn().mockImplementation(async () => result.current.workbook),
@@ -357,7 +358,10 @@ describe('extraction protected rejection', () => {
 
     const admitted = result.current.workbook.documents.bound!;
     await act(async () => {
-      admission.resolve({ rowId: admitRowId, alreadyCommitted: false, workbook: { ...result.current.workbook, documents: { ...result.current.workbook.documents, bound: { ...admitted, revision: admitted.revision + 1, content: { ...admitted.content, rows: [...admitted.content.rows, admitRowId] } } } } });
+      const inputColumn = admitted.modelColumnBindings!.input;
+      const cell = { rowId: admitRowId, columnId: inputColumn, content: '5' };
+      const receipt = { rowId: admitRowId, cells: [cell], sheets: [{ sheetId: 'bound', revision: admitted.revision + 1 }] };
+      admission.resolve({ rowId: admitRowId, receipt, workbook: { ...result.current.workbook, documents: { ...result.current.workbook.documents, bound: { ...admitted, revision: admitted.revision + 1, content: { ...admitted.content, rows: [...admitted.content.rows, admitRowId], cells: { ...admitted.content.cells, [cellIdentityKey(cell)]: '5' } } } } } });
       await submission;
     });
     let retry!: ReturnType<typeof result.current.commands.extractSelection>;
@@ -375,7 +379,7 @@ describe('extraction protected rejection', () => {
     const source = sheetDocument({ id: 'source', name: 'Source', rowCount: 1, columnCount: 1, cells: { A1: '3' } });
     const workbook = boundWorkbook('=@A[1]*2', [bound, source]);
     const request = requestFor(workbook, 'source', 'A1');
-    const admission = deferred<{ rowId: string; alreadyCommitted: boolean; workbook: Workbook }>();
+    const admission = deferred<{ rowId: string; workbook: Workbook; receipt: { rowId: string; cells: { rowId: string; columnId: string; content: string }[]; sheets: { sheetId: string; revision: number }[] } }>();
     let admitRowId = '';
     const api = autosaveClient({
       loadWorkbook: vi.fn().mockResolvedValue(workbook),
@@ -397,7 +401,7 @@ describe('extraction protected rejection', () => {
 
     const admitted = result.current.workbook.documents.bound!;
     await act(async () => {
-      admission.resolve({ rowId: admitRowId, alreadyCommitted: false, workbook: { ...workbook, documents: { ...workbook.documents, bound: { ...admitted, revision: admitted.revision + 1, content: { ...admitted.content, rows: [...admitted.content.rows, admitRowId] } } } } });
+      admission.resolve({ rowId: admitRowId, receipt: { rowId: admitRowId, cells: [{ rowId: admitRowId, columnId: admitted.modelColumnBindings!.input!, content: '5' }], sheets: [{ sheetId: 'bound', revision: admitted.revision + 1 }] }, workbook: { ...workbook, documents: { ...workbook.documents, bound: { ...admitted, revision: admitted.revision + 1, content: { ...admitted.content, rows: [...admitted.content.rows, admitRowId] } } } } });
       await submission;
     });
     act(() => { attempt = result.current.commands.extractSelection(request); });

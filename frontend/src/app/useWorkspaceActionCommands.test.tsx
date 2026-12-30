@@ -4,7 +4,7 @@ import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactori
 import { useWorkspaceActionCommands } from './useWorkspaceActionCommands';
 import { NavigationPalette } from './NavigationPalette';
 import { useRef, useState } from 'react';
-import { useWorkbookController } from '@application/react/useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 import { useExtractionHandoff } from './useExtractionHandoff';
 import { cellRawContent } from '@workbook/read/queries';
 import type { ExtractionRequest } from '@application/core/extractionPreparation';
@@ -93,7 +93,7 @@ describe('workspace palette actions', () => {
     expect(props.onFeedback).toHaveBeenCalledWith('The extraction could not be saved.');
   });
 
-  it.each([false, true])('uses real controller publication receipt with same-batch undo %s', async (undo) => {
+  it.each([false, true])('uses real controller publication receipt with undo after settlement %s', async (undo) => {
     const { props, sheet, cell, hook } = setup();
     hook.unmount();
     const source = sheetDocument({ id: sheet.id, name: 'Sheet', rowCount: 1, columnCount: 1, cells: { A1: '42' } });
@@ -114,16 +114,16 @@ describe('workspace palette actions', () => {
       } });
       return { controller, owner, actions };
     });
-    await act(async () => {
-      result.current.actions.commands.find((item) => item.id === 'extract-selection')!.run();
-      if (undo) result.current.controller.commands.undo();
-    });
+    await act(async () => { result.current.actions.commands.find((item) => item.id === 'extract-selection')!.run(); });
+    await waitFor(() => expect(selectAndFocus).toHaveBeenCalledWith(request));
     if (undo) {
+      await act(async () => { result.current.controller.commands.undo(); });
+      await waitFor(() => expect(result.current.controller.workbook.documents[targetId]).toBeUndefined());
       expect(result.current.controller.workbook.documents[targetId]).toBeUndefined();
       expect(cellRawContent(result.current.controller.workbook.documents[source.id]!, 'A1')).toBe('42');
       expect(result.current.owner.handoff).toBeNull();
-      expect(selectAndFocus).not.toHaveBeenCalled();
-      expect(props.onCancelCut).not.toHaveBeenCalled();
+      expect(selectAndFocus).toHaveBeenCalledWith(request);
+      expect(props.onCancelCut).toHaveBeenCalledOnce();
     } else {
       expect(result.current.controller.workbook.documents[targetId]).toBeDefined();
       expect(result.current.owner.handoff).toMatchObject({ accepted: true, ready: false });

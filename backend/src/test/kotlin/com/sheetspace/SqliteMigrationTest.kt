@@ -44,9 +44,9 @@ class SqliteMigrationTest {
                     ),
                 )
                 assertEquals(
-                    3,
+                    1,
                     connection.createStatement().use { statement ->
-                        statement.executeQuery("SELECT COUNT(*) FROM flyway_schema_history").use { result ->
+                        statement.executeQuery("SELECT COUNT(*) FROM flyway_schema_history WHERE version = '1' AND success = 1").use { result ->
                             result.next()
                             result.getInt(1)
                         }

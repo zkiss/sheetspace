@@ -6,7 +6,8 @@ import { prepareUserFormula } from '@workbook/formula/formulaPreparation';
 import { FormulaCalculation } from '@calculation/formulaCalculation';
 import { bindSheetToModel } from './modelLifecycle';
 import { CONTENT_HISTORY_MAX_BYTES, ContentHistory } from './contentHistory';
-import { admitLocalRecord, captureLocalRecord, replayLocalRecord } from './localRecordReplay';
+import { captureLocalRecord, replayLocalRecord } from './localRecordReplay';
+import { appendAndSortModelEntry } from './modelRowAppend';
 
 function endpoints() {
   const sheet = sheetDocument({ id: 'target', name: 'Target', rowCount: 1, columnCount: 2, cells: { A1: 'old' } });
@@ -40,7 +41,8 @@ describe('local admission record replay', () => {
     expect(before.documents.target!.content.rows).toEqual(['target:row:1']);
     expect(before.documents.dependent!.content.rows).toEqual(['dependent:row:1', 'dependent:row:2']);
 
-    const { workbook: admitted, delta } = admitLocalRecord(before, 'target', 'model', 'new-row', { input: '1' }, new FormulaCalculation());
+    const { workbook: admitted } = appendAndSortModelEntry(before, 'target', 'model', 'new-row', { input: '1' }, new FormulaCalculation());
+    const delta = captureLocalRecord(before, admitted, 'target', 'new-row');
     expect(admitted.documents.target!.content.rows).toEqual(['new-row', 'target:row:1']);
     expect(admitted.documents.dependent!.content.rows).toEqual(['dependent:row:2', 'dependent:row:1']);
     const inputKey = cellIdentityKey({ rowId: 'new-row', columnId: 'target:column:1' });

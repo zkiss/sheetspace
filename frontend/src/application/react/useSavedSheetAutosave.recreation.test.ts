@@ -1,3 +1,4 @@
+import { scopedTestLifecycle } from '@test-support/apiClients';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useCallback, useRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -10,7 +11,7 @@ import { WorkbookPersistenceCoordinator } from '@infrastructure/persistence/work
 import { useSavedSheetAutosave } from './useSavedSheetAutosave';
 import { useGridAxisCreationOperations } from './useGridAxisCreationOperations';
 
-const receipt = (_before: unknown, workbook: Workbook) => ({ workbook });
+const receipt = (before: unknown, workbook: Workbook) => scopedTestLifecycle(before as Workbook, workbook);
 
 const source = positionedSheet('source', 'Source', { x: 0, y: 0 });
 const target = { ...positionedSheet('target', 'Target', { x: 200, y: 0 }), revision: 9 };
@@ -25,8 +26,8 @@ function renderShared(api: Partial<WorkbookApi>) {
     const [workbook, setWorkbook] = useState(before);
     const ref = useRef(workbook); ref.current = workbook;
     const update = useCallback<SetWorkbook>((value) => setWorkbook(value), []);
-    const autosave = useSavedSheetAutosave({ autosaveEnabled: true, workbook, setWorkbook: update, resolvedApiClient: api, persistenceCoordinator: coordinator });
-    const axis = useGridAxisCreationOperations({ autosaveEnabled: true, beforeCreate: autosave.waitForModelTransitions, hasPendingRecreation: autosave.hasPendingRecreation, currentWorkbook: () => ref.current, persistenceCoordinator: coordinator, reconcile: () => undefined, resolvedApiClient: api, setWorkbook: update });
+    const autosave = useSavedSheetAutosave({ workbook, setWorkbook: update, resolvedApiClient: api, persistenceCoordinator: coordinator });
+    const axis = useGridAxisCreationOperations({ hasPendingRecreation: autosave.hasPendingRecreation, currentWorkbook: () => ref.current, persistenceCoordinator: coordinator, reconcile: () => undefined, resolvedApiClient: api, setWorkbook: update });
     return { autosave, axis, workbook, setWorkbook };
   });
   return { ...hook, coordinator };
@@ -51,7 +52,7 @@ describe('shared recreation boundaries', () => {
     expect(appendRow).not.toHaveBeenCalled();
     await act(async () => pending.resolve(recreated));
   });
-  it('settles missing successors after rollback and discard without discarding unrelated work', async () => {
+  it('blocks queued successors after a failed recreation until reload', async () => {
     const first = deferred<Workbook>();
     const appendRow = vi.fn(); const renameSheet = vi.fn().mockResolvedValue({ sheetId: source.id, revision: 1 });
     const { result } = renderShared({ admitModelLifecycle: vi.fn().mockImplementationOnce(async (id: Workbook) => receipt(id, removed)).mockImplementationOnce(async (id: Workbook) => receipt(id, await first.promise)), appendRow, renameSheet });
@@ -59,11 +60,10 @@ describe('shared recreation boundaries', () => {
     act(() => { result.current.axis.appendRow(target.id); result.current.autosave.enqueue('later', rename); result.current.autosave.enqueue('live', { ...rename, sheetId: source.id }); });
     await act(async () => first.reject(new Error('offline')));
     await waitFor(() => expect(result.current.autosave.saveStatus).toBe('failed'));
-    act(() => { result.current.setWorkbook(removed); result.current.autosave.discard('recreate'); });
-    await waitFor(() => expect(result.current.axis.hasUnsettled()).toBe(false));
-    await waitFor(() => expect(result.current.autosave.outboxSnapshot.find((entry) => entry.operationId === 'later')?.status).toBe('succeeded'));
-    await waitFor(() => expect(renameSheet).toHaveBeenCalledWith(source.id, 'Later', { revision: 0 }));
-    expect(appendRow).not.toHaveBeenCalled(); expect(renameSheet).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(result.current.axis.saveStatus).toBe('failed'));
+    await waitFor(() => expect(result.current.autosave.outboxSnapshot.find((entry) => entry.operationId === 'live')?.status).toBe('blocked'));
+    expect(appendRow).not.toHaveBeenCalled();
+    expect(renameSheet).not.toHaveBeenCalled();
   });
   it.each([false, true])('restores confirmed missing sheet; append during recreation: %s', async (during) => {
     const pending = deferred<Workbook>();

@@ -1,7 +1,7 @@
 import { activateCellEditor } from '@test-support/appScreen';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { systemClipboard } from './systemClipboard';
 import { autosaveClient } from '@test-support/apiClients';
 import { positionedSheet, workbookWithLegacyFormulaFixtures } from '@test-support/workbookFactories';

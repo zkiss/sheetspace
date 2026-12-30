@@ -8,7 +8,7 @@ class SqliteWorkbookStoreWriterPresentationTest {
     @Test
     fun `writer persists independent size and format presentation changes`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
         val row = sheet.tabularContent.rows.first().value
         SqliteDatabase(store.jdbcUrl, null).use { database -> database.transaction { connection ->
             val writer = SqliteWorkbookWriter(connection, SqliteWorkbookReader(connection))
@@ -22,7 +22,7 @@ class SqliteWorkbookStoreWriterPresentationTest {
     @Test
     fun `writer presentation rejects a missing sheet without persisting`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
         val row = sheet.tabularContent.rows.first().value
         assertRejectedWithoutPersisting<NoSuchElementException>(store) {
             SqliteDatabase(store.jdbcUrl, null).use { database -> database.transaction { connection ->
@@ -35,7 +35,7 @@ class SqliteWorkbookStoreWriterPresentationTest {
     @Test
     fun `writer presentation rejects a stale revision without persisting`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
         val row = sheet.tabularContent.rows.first().value
         val conflict = assertRejectedWithoutPersisting<SheetRevisionConflict>(store) {
             SqliteDatabase(store.jdbcUrl, null).use { database -> database.transaction { connection ->
@@ -51,7 +51,7 @@ class SqliteWorkbookStoreWriterPresentationTest {
     @Test
     fun `writer presentation rejects an empty request without persisting`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
         val exception = assertRejectedWithoutPersisting<WorkbookApplicationException>(store) {
             SqliteDatabase(store.jdbcUrl, null).use { database -> database.transaction { connection ->
                 SqliteWorkbookWriter(connection, SqliteWorkbookReader(connection))

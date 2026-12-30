@@ -84,7 +84,7 @@ class AtomicAdmissionValidationTest {
     }
 
     @Test
-    fun `missing guarded sheets and unknown order targets report their own identities`() = withSqliteStore { store ->
+    fun `missing guarded sheets and unknown order targets reject without mutation`() = withSqliteStore { store ->
         val scenario = AtomicAdmissionScenario(store)
         val missing = SheetId.generate()
         val invalid = scenario.request.copy(rowOrders = listOf(RecordRowOrder(missing.value, emptyList())))

@@ -32,7 +32,6 @@ class SqliteWorkbookStore internal constructor(
             val reader = reader(conn)
             val current = reader.loadWorkbookBundle()
             val updated = transform(current)
-            validateModelMetadata(updated)
             rejectCalculatedOverrides(current, updated, allowNewCanonicalInstances = true)
             SqliteWorkbookWriter(conn, reader).persistChanges(current, updated)
             reader.loadWorkbookBundle()
@@ -52,17 +51,10 @@ class SqliteWorkbookStore internal constructor(
 
     private fun validateRecordStages(current: WorkbookState, stages: RecordAdmissionStages) {
         validateModelMetadata(stages.appended)
-        if (stages.appended !== stages.ordered) {
-            validateModelMetadata(stages.ordered)
-        }
         calculatedAdmission(current, stages.appended)
         if (stages.appended !== stages.ordered) {
             calculatedAdmission(stages.appended, stages.ordered)
         }
-    }
-
-    override fun loadManifest(): WorkbookManifest = database.transaction { conn ->
-        reader(conn).loadManifest()
     }
 
     override fun loadSheet(sheetId: SheetId): SheetDocument? {
@@ -76,20 +68,6 @@ class SqliteWorkbookStore internal constructor(
 
     override fun loadDataModels(): Map<String, DataModel> = database.transaction { conn ->
         reader(conn).loadDataModels()
-    }
-
-    override fun saveWorkbook(workbook: WorkbookState) {
-        require(workbook.manifest.version == WORKBOOK_SCHEMA_VERSION) {
-            "Unsupported workbook version: ${workbook.manifest.version}"
-        }
-        synchronized(updateLock) {
-            database.transaction { conn ->
-                val reader = reader(conn)
-                validateModelMetadata(workbook)
-                calculatedAdmission(reader.loadWorkbookBundle(), workbook)
-                SqliteWorkbookWriter(conn, reader).replaceAll(workbook)
-            }
-        }
     }
 
     /**
@@ -146,18 +124,14 @@ class SqliteWorkbookStore internal constructor(
                 val reader = reader(conn)
                 val writer = SqliteWorkbookWriter(conn, reader)
                 val current = reader.loadWorkbookBundle()
-                val currentSheets = writes.associateWith { write ->
-                    val expected = write.expectedRevision
-                    val sheet = current.findSheet(SheetId(expected.sheetId))
-                        ?: throw NoSuchElementException("Sheet not found: ${expected.sheetId}")
-                    if (sheet.revision != expected.revision) {
-                        throw SheetRevisionConflict(expected.sheetId, expected.revision, sheet.revision)
-                    }
-                    sheet
+                val required = writes.map { it.expectedRevision.sheetId }.toSet()
+                val currentSheets = required.associateWith { sheetId ->
+                    current.findSheet(SheetId(sheetId)) ?: throw NoSuchElementException("Sheet not found: $sheetId")
                 }
+                requireSheetRevisions(writes.map(SheetZOrderWrite::expectedRevision), required, currentSheets)
                 val updated = writes.fold(current) { workbook, write ->
                     workbook.replaceSheet(
-                        currentSheets.getValue(write).updateFrame { frame -> frame.update(zIndex = write.zIndex) },
+                        currentSheets.getValue(write.expectedRevision.sheetId).updateFrame { frame -> frame.update(zIndex = write.zIndex) },
                     )
                 }
                 writer.persistChanges(current, updated)
@@ -220,16 +194,6 @@ class SqliteWorkbookStore internal constructor(
 }
 
 private fun validateModelMetadata(workbook: WorkbookState) {
-    require(workbook.dataModels.keys.all { it.toUuidBytesOrNull() != null }) { "Model IDs must be UUIDs" }
-    workbook.dataModels.values.forEach { model ->
-        require(model.id in workbook.dataModels && model.name.isNotBlank()) { "Model ID and name are required" }
-        require(model.columns.map { it.id }.distinct().size == model.columns.size && model.columns.map { it.name.trim() }.distinct().size == model.columns.size) { "Model columns must have unique identities and names" }
-        model.columns.forEach { column ->
-            require(column.id.isNotBlank() && column.id.toUuidBytesOrNull() != null && column.name.isNotBlank()) { "Column ID and name are required" }
-            if (column is CalculatedModelColumn) require(column.formula.isNotBlank()) { "Calculated columns require a formula" }
-        }
-    }
-    workbook.documents.values.forEach { sheet ->
-        require(validModelColumnBindings(sheet, workbook.dataModels)) { "Invalid sheet model column bindings" }
-    }
+    require(workbook.dataModels.all { (id, model) -> id == model.id && isValidDataModel(model) }) { "Invalid model declaration" }
+    require(workbook.documents.values.all { validModelColumnBindings(it, workbook.dataModels) }) { "Invalid sheet model column bindings" }
 }

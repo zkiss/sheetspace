@@ -7,7 +7,7 @@ import {
   type ColumnAppendResponse,
   type RowAppendResponse,
 } from '@infrastructure/persistence/workbookApi';
-import { useWorkbookController } from '@application/react/useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 import { autosaveClient, deferred } from '@test-support/apiClients';
 import { positionedSheet, sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { prepareUserFormula } from '@workbook/formula/formulaPreparation';
@@ -59,7 +59,7 @@ async function expectQueuedAxisReconciliation(axis: 'row' | 'column') {
   const queuedSlots = result.current.creatingAxes[sheet.id][slotKey];
   expect(queuedSlots).toHaveLength(2);
   expect(new Set(queuedSlots.map((slot) => slot.operationId)).size).toBe(2);
-  expect(append).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(append).toHaveBeenCalledTimes(1));
   expect(append).toHaveBeenCalledWith(sheet.id, { revision: 5 });
 
   await act(async () => {
@@ -177,7 +177,7 @@ describe('useWorkbookController content mutations', () => {
     await waitFor(() => expect(apiClient.writeCells).toHaveBeenCalledTimes(3));
   });
 
-  it('keeps committed frame changes outside calculation', () => {
+  it('keeps committed frame changes outside calculation', async () => {
     const apiClient = autosaveClient();
     const sheet = sheetDocument({
       id: 'sheet-inputs',
@@ -202,7 +202,7 @@ describe('useWorkbookController content mutations', () => {
     });
 
     expect(findSheetById(result.current.workbook, 'sheet-inputs')?.frame.position).toEqual({ x: 50, y: 60 });
-    expect(apiClient.updateSheetPosition).toHaveBeenCalledWith('sheet-inputs', { x: 50, y: 60 }, { revision: 0 });
+    await waitFor(() => expect(apiClient.updateSheetPosition).toHaveBeenCalledWith('sheet-inputs', { x: 50, y: 60 }, { revision: 0 }));
     expect(findSheetById(result.current.workbook, 'sheet-inputs')!.content).toBe(initialContent);
     expect(result.current.formulaResults).toBe(initialResults);
     expect(findSheetById(result.current.workbook, 'sheet-inputs')!.content).toBe(initialContent);
@@ -221,7 +221,7 @@ describe('useWorkbookController content mutations', () => {
     expect(calculate).toHaveBeenCalledTimes(1);
   });
 
-  it('updates cells through a command and derives formula display results from workbook state', () => {
+  it('updates cells through a command and derives formula display results from workbook state', async () => {
     const apiClient = autosaveClient();
     const calculate = vi.fn();
     const sheet = sheetDocument({
@@ -247,7 +247,7 @@ describe('useWorkbookController content mutations', () => {
         kind: 'cells',
         cells: [{ sheetId: 'sheet-inputs', key: 'A1' }],
     });
-    expect(apiClient.writeCells).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(apiClient.writeCells).toHaveBeenCalledTimes(1));
   });
 
   it('uses one current transition for batched change-then-restore cell actions', async () => {
@@ -280,7 +280,7 @@ describe('useWorkbookController content mutations', () => {
     await waitFor(() => expect(apiClient.writeCells).toHaveBeenCalledTimes(2));
   });
 
-  it('keeps failed local edits visible until explicit reload of authoritative state', async () => {
+  it('reloads authoritative state after a failed save without resubmitting', async () => {
     const initialSheet = positionedSheet('sheet-inputs', 'Inputs', { x: 0, y: 0 });
     const staleServerSheet = documentWithCells(initialSheet, { A1: 'server value' }, 4);
     const apiClient = autosaveClient({
@@ -301,16 +301,16 @@ describe('useWorkbookController content mutations', () => {
     });
 
     await waitFor(() => expect(apiClient.writeCells).toHaveBeenCalledTimes(1));
-    expect(apiClient.loadWorkbook).not.toHaveBeenCalled();
-    expect(cellRawContent(findSheetById(result.current.workbook, 'sheet-inputs')!, 'A1')).toEqual('Local value');
     await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
+    expect(apiClient.loadWorkbook).toHaveBeenCalledOnce();
+    expect(cellRawContent(findSheetById(result.current.workbook, 'sheet-inputs')!, 'A1')).toBe('server value');
     act(() => result.current.commands.retryFailedSaves());
     await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
     expect(apiClient.writeCells).toHaveBeenCalledTimes(1);
     expect(cellRawContent(findSheetById(result.current.workbook, 'sheet-inputs')!, 'A1')).toBe('server value');
   });
 
-  it('renames sheets through autosave with the current revision token', () => {
+  it('renames sheets through autosave with the current revision token', async () => {
     const apiClient = autosaveClient();
     const sheet = { ...positionedSheet('sheet-inputs', 'Inputs', { x: 10, y: 20 }), revision: 4 };
     const { result } = renderHook(() =>
@@ -326,7 +326,7 @@ describe('useWorkbookController content mutations', () => {
     });
 
     expect(findSheetById(result.current.workbook, 'sheet-inputs')?.name).toBe('Renamed Inputs');
-    expect(apiClient.renameSheet).toHaveBeenCalledWith('sheet-inputs', 'Renamed Inputs', { revision: 4 });
+    await waitFor(() => expect(apiClient.renameSheet).toHaveBeenCalledWith('sheet-inputs', 'Renamed Inputs', { revision: 4 }));
   });
 
   it('queues creating axis slots only for saved sheets with persistence enabled', async () => {
@@ -338,17 +338,7 @@ describe('useWorkbookController content mutations', () => {
     });
     const sheet = { ...positionedSheet('sheet-inputs', 'Inputs', { x: 10, y: 20 }), revision: 5 };
     const initialWorkbook = workbookWithSheets([sheet]);
-    const { result, rerender } = renderHook(
-      ({ persistenceEnabled }) => useWorkbookController({
-        apiClient: persistenceEnabled ? apiClient : undefined,
-        initialWorkbook,
-      }),
-      { initialProps: { persistenceEnabled: false } },
-    );
-    act(() => result.current.commands.appendRow(sheet.id));
-    expect(result.current.creatingAxes).toEqual({});
-
-    rerender({ persistenceEnabled: true });
+    const { result } = renderHook(() => useWorkbookController({ apiClient, initialWorkbook }));
     act(() => result.current.commands.appendColumn('missing-sheet'));
     expect(result.current.creatingAxes).toEqual({});
     expect(apiClient.appendColumn).not.toHaveBeenCalled();
@@ -368,7 +358,7 @@ describe('useWorkbookController content mutations', () => {
       rows: [{ kind: 'creating' }],
       columns: [{ kind: 'creating' }],
     });
-    expect(apiClient.appendRow).toHaveBeenCalledWith('sheet-inputs', { revision: 5 });
+    await waitFor(() => expect(apiClient.appendRow).toHaveBeenCalledWith('sheet-inputs', { revision: 5 }));
     expect(apiClient.appendColumn).not.toHaveBeenCalled();
 
     await act(async () => {
@@ -438,7 +428,7 @@ describe('useWorkbookController content mutations', () => {
     act(() => result.current.commands.appendRow(sheet.id));
 
     await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
-    expect(apiClient.loadWorkbook).not.toHaveBeenCalled();
+    expect(apiClient.loadWorkbook).toHaveBeenCalledOnce();
     expect(appendRow).toHaveBeenCalledTimes(1);
     act(() => result.current.commands.retryFailedSaves());
     await waitFor(() => expect(result.current.saveStatus).toBe('saved'));

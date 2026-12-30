@@ -320,13 +320,14 @@ describe('live SheetFrame/SheetGrid extraction composition — retirement and no
     expect(surface.querySelector('.sheet-frame-extraction-handoff')).toBeNull();
   });
 
-  it('discards a waiting handoff when the extraction is undone before readiness', () => {
+  it('discards a waiting handoff when the extraction is undone before readiness', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const result = mountAndMeasure(renderComposition());
     const { surface, api } = result;
 
     act(() => api().publish('rows', 'A2', 'A3'));
-    act(() => api().controller.commands.undo());
+    await act(async () => { await api().settle(); });
+    await act(async () => { api().controller.commands.undo(); });
 
     expect(surface.querySelector(`[data-sheet-id="${TARGET_ID}"]`)).toBeNull();
     expect(surface.querySelector('.sheet-frame-extraction-handoff')).toBeNull();
@@ -334,17 +335,18 @@ describe('live SheetFrame/SheetGrid extraction composition — retirement and no
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('discards a fading handoff when the extraction is undone after readiness', () => {
+  it('discards a fading handoff when the extraction is undone after readiness', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const result = mountAndMeasure(renderComposition());
     const { surface, api } = result;
 
     act(() => api().publish('rows', 'A2', 'A3'));
+    await act(async () => { await api().settle(); });
     act(() => { result.remock(); });
     act(() => api().bumpGeometryRevision());
     expect(frameElement(surface, TARGET_ID)).toHaveClass('sheet-frame-extraction-ready');
 
-    act(() => api().controller.commands.undo());
+    await act(async () => { api().controller.commands.undo(); });
 
     expect(surface.querySelector(`[data-sheet-id="${TARGET_ID}"]`)).toBeNull();
     expect(surface.querySelector('.sheet-frame-extraction-handoff')).toBeNull();

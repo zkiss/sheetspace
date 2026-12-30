@@ -4,34 +4,35 @@ import { commitCellRawContent } from '@workbook/mutations/operations';
 import { setCustomFunction } from '@calculation/customFunctions';
 import { autosaveClient, deferred, persistedWorkbookClient } from '@test-support/apiClients';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
 const declaration = { name: 'fibonacci', parameters: [{ name: 'a', type: 'int' as const }, { name: 'b', type: 'int' as const }], body: '=SUM(@a,@b)' };
 function fixture() { return workbookWithSheets([sheetDocument({ id: 'one', name: 'One', rowCount: 2, columnCount: 1 })]); }
 
-it('recalculates previously unknown callers and downstream cells after local function edits and deletion', () => {
+it('recalculates previously unknown callers and downstream cells after saved function edits and deletion', async () => {
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: fixture() }));
   act(() => { result.current.commands.updateCellContent('one', 'A1', '=fibonacci(3,5)'); result.current.commands.updateCellContent('one', 'A2', '=@A[1]+1'); });
   expect(result.current.formulaResults.one.A1.display).toBe('#NAME!');
-  act(() => { expect(result.current.commands.setFunction(declaration).result.ok).toBe(true); });
+  await act(async () => { const submission = result.current.commands.setFunction(declaration); expect(submission.result.ok).toBe(true); expect((await submission.completion).ok).toBe(true); });
   expect(result.current.formulaResults.one.A1.display).toBe('8');
   expect(result.current.formulaResults.one.A2.display).toBe('9');
-  act(() => { expect(result.current.commands.setFunction({ ...declaration, body: '=SUM(@a,@b,1)' }, 'fibonacci').result.ok).toBe(true); });
+  await act(async () => { const submission = result.current.commands.setFunction({ ...declaration, body: '=SUM(@a,@b,1)' }, 'fibonacci'); expect(submission.result.ok).toBe(true); expect((await submission.completion).ok).toBe(true); });
   expect(result.current.formulaResults.one.A2.display).toBe('10');
-  act(() => { expect(result.current.commands.deleteFunction('fibonacci').result.ok).toBe(true); });
+  await act(async () => { const submission = result.current.commands.deleteFunction('fibonacci'); expect(submission.result.ok).toBe(true); expect((await submission.completion).ok).toBe(true); });
   expect(result.current.formulaResults.one.A1.display).toBe('#NAME!');
 });
 
-it('recalculates hidden body references, rename and invalid bodies without changing caller text', () => {
+it('recalculates hidden body references, rename and invalid bodies without changing caller text', async () => {
   const initial = workbookWithSheets([sheetDocument({ id: 'one', name: 'One', cells: { A1: '2', B1: '=value()', C1: '=@B[1]+1' } })]);
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: initial }));
-  act(() => { result.current.commands.updateCellContent('one', 'B1', '=value()'); result.current.commands.updateCellContent('one', 'C1', '=@B[1]+1'); result.current.commands.setFunction({ name: 'value', parameters: [], body: '=@One!A[1]' }); });
+  act(() => { result.current.commands.updateCellContent('one', 'B1', '=value()'); result.current.commands.updateCellContent('one', 'C1', '=@B[1]+1'); });
+  await act(async () => { expect((await result.current.commands.setFunction({ name: 'value', parameters: [], body: '=@One!A[1]' }).completion).ok).toBe(true); });
   expect(result.current.formulaResults.one.C1.display).toBe('3');
   act(() => { result.current.commands.updateCellContent('one', 'A1', '5'); });
   expect(result.current.formulaResults.one.C1.display).toBe('6');
-  act(() => { result.current.commands.setFunction({ name: 'renamed', parameters: [], body: '=@One!A[1]' }, 'value'); });
+  await act(async () => { expect((await result.current.commands.setFunction({ name: 'renamed', parameters: [], body: '=@One!A[1]' }, 'value').completion).ok).toBe(true); });
   expect(result.current.formulaResults.one.B1.display).toBe('#NAME!');
-  act(() => { result.current.commands.setFunction({ name: 'value', parameters: [], body: '=SUM(' }); });
+  await act(async () => { expect((await result.current.commands.setFunction({ name: 'value', parameters: [], body: '=SUM(' }).completion).ok).toBe(true); });
   expect(result.current.formulaResults.one.B1.display).toBe('#PARSE!');
   expect(result.current.workbook.functions?.find((fn) => fn.name === 'value')?.body).toBe('=SUM(');
 });
@@ -75,20 +76,18 @@ it('fences structural, model, creation and history commands while function persi
   expect(result.current.saveStatus).toBe('failed');
 });
 
-it('drains a queued cell save before capturing authority and uses receipt revisions for later writes', async () => {
+it('drains a queued cell save before a function mutation without replacing sheet revisions', async () => {
   const initial = fixture();
   const base = persistedWorkbookClient(initial);
   const write = base.writeCells.getMockImplementation()!;
   const held = deferred<void>();
-  base.writeCells.mockImplementationOnce(async (...args) => { await held.promise; return write(...args); });
+  base.writeCells.mockImplementationOnce(async (...args) => { await held.promise; await write(...args); return { sheets: [{ sheetId: 'one', revision: 1 }] }; });
   const persisted = base.loadWorkbook.getMockImplementation()!;
   base.loadWorkbook.mockImplementation(async () => { const workbook = await persisted(); workbook.documents.one.revision = 1; return workbook; });
   const setFunction = vi.fn(async (before: typeof initial) => {
     const defined = setCustomFunction(before, declaration);
     if (!defined.ok) throw new Error(defined.error);
-    const workbook = structuredClone(defined.workbook);
-    workbook.documents.one.revision = 7;
-    return workbook;
+    return defined.workbook;
   });
   const api = { ...base, setFunction };
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: initial, apiClient: api }));
@@ -98,9 +97,9 @@ it('drains a queued cell save before capturing authority and uses receipt revisi
   act(() => { submission = result.current.commands.setFunction(declaration); });
   expect(setFunction).not.toHaveBeenCalled();
   await act(async () => { held.resolve(); expect(await submission!.completion).toMatchObject({ ok: true }); });
-  expect(setFunction.mock.calls[0][0].documents.one.revision).toBeGreaterThan(initial.documents.one.revision);
+  expect(base.loadWorkbook).not.toHaveBeenCalled();
   act(() => { result.current.commands.updateCellContent('one', 'A2', '9'); });
-  await waitFor(() => expect(base.writeCells).toHaveBeenLastCalledWith([{ sheetId: 'one', revision: 7 }], expect.anything()));
+  await waitFor(() => expect(base.writeCells).toHaveBeenLastCalledWith([{ sheetId: 'one', revision: 1 }], expect.anything()));
 });
 
 

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { measuredElementGeometry } from '@test-support/domGeometry';
 import { smallSheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 

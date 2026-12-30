@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { workbookWithSheets } from '@test-support/workbookFactories';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 
 const feedback = vi.hoisted(() => ({ reason: undefined as import('@application/react/workbookControllerTypes').WorkbookController['mutationFailure'] }));
 vi.mock('@application/react/useWorkbookController', async (importOriginal) => {

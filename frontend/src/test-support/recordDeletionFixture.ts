@@ -4,7 +4,8 @@ import { cellIdentityKey } from '@workbook/core/cellIdentity';
 import { bindSheetToModel } from '@application/core/modelLifecycle';
 import { deleteRow } from '@application/core/deleteRow';
 import type { WorkbookApi } from '@infrastructure/persistence/workbookApi';
-import { persistedWorkbookClient } from './apiClients';
+import { persistedWorkbookClient, scopedTestLifecycle } from './apiClients';
+import { seedTestWorkbook } from './testWorkbookSeed';
 import { sheetDocument, workbookWithSheets } from './workbookFactories';
 
 export function deletionFixture(sorting = false, prepared?: Workbook) {
@@ -14,29 +15,22 @@ export function deletionFixture(sorting = false, prepared?: Workbook) {
   const bound = bindSheetToModel({ ...workbookWithSheets([sheet, other]), dataModels: { model } }, 'sheet', 'model', () => 'unused');
   if (!bound.ok) throw new Error(bound.reason);
   const target = bound.value.documents.sheet!;
-  const initial: Workbook = prepared ?? { ...bound.value, documents: { ...bound.value.documents, sheet: { ...target,
+  const initial: Workbook = seedTestWorkbook(prepared ?? { ...bound.value, documents: { ...bound.value.documents, sheet: { ...target,
     sorting: sorting ? [{ columnId: target.content.columns[0]!, direction: 'ascending' as const }] : undefined,
-  } } };
+  } } });
   let current: Workbook = initial;
-  let revision = 0;
   let loseResponse = false;
   let loseReplayResponse = false;
   const api = persistedWorkbookClient(initial);
   for (const method of Object.values(api)) method.mockImplementation(async () => { throw new Error('Unsupported deletion fixture operation'); });
-  const adopt = (endpoint: Workbook) => {
-    revision++;
-    current = { ...endpoint, manifest: { ...endpoint.manifest, revision: current.manifest.revision }, documents: Object.fromEntries(
-      Object.entries(endpoint.documents).map(([id, document]) => [id, { ...document, revision }]),
-    ) };
-    return current;
-  };
   api.loadWorkbook.mockImplementation(async () => current);
   api.loadSheet.mockImplementation(async (id) => current.documents[id]!);
   api.admitModelLifecycle.mockImplementation(async (before: Workbook, after: Workbook) => {
-    expect(before).toEqual(current);
-    const workbook = adopt(structuredClone(after));
+    expect(endpointContents(before)).toEqual(endpointContents(current));
+    const result = scopedTestLifecycle(before, after);
+    current = result.workbook;
     if (loseReplayResponse) { loseReplayResponse = false; throw new Error('response lost after mutation committed'); }
-    return { workbook };
+    return result;
   });
   api.writeCells.mockImplementation(async (expected: Parameters<WorkbookApi['writeCells']>[0], writes: Parameters<WorkbookApi['writeCells']>[1]) => {
     for (const { sheetId, revision: expectedRevision } of expected) expect(current.documents[sheetId]!.revision).toBe(expectedRevision);
@@ -52,7 +46,7 @@ export function deletionFixture(sorting = false, prepared?: Workbook) {
     return { sheets: expected.map(({ sheetId }) => ({ sheetId, revision: documents[sheetId]!.revision })) };
   });
   api.deleteRecord = vi.fn<WorkbookApi['deleteRecord']>(async (sheetId, rowId, request) => {
-    expect(request.before).toEqual(current);
+    expect(endpointContents(request.before)).toEqual(endpointContents(current));
     const deleted = deleteRow(current, sheetId, rowId);
     if (!deleted.ok) throw new Error(deleted.reason);
     let after = deleted.value;
@@ -61,16 +55,21 @@ export function deletionFixture(sorting = false, prepared?: Workbook) {
       expect([...order].sort()).toEqual([...document.content.rows].sort());
       after = { ...after, documents: { ...after.documents, [id]: { ...document, content: { ...document.content, rows: [...order] } } } };
     }
-    adopt(after);
+    const changed = Object.keys(after.documents).filter((id) => id === sheetId || JSON.stringify(after.documents[id].content.rows) !== JSON.stringify(current.documents[id]?.content.rows));
+    current = { ...after, documents: { ...after.documents } };
+    for (const id of changed) current.documents[id] = { ...current.documents[id], revision: current.documents[id].revision + 1 };
+    const receipt = { rowId, cells: [], sheets: changed.map((id) => ({ sheetId: id, revision: current.documents[id].revision })) };
     if (loseResponse) { loseResponse = false; throw new Error('response lost after deletion committed'); }
-    return { rowId, workbook: current };
+    return { rowId, workbook: current, receipt };
   });
   return { api, initial, rowId: target.content.rows[0]!, loseNextResponse: () => { loseResponse = true; },
     loseNextReplayResponse: () => { loseReplayResponse = true; } };
 }
 
 export function endpointContents(workbook: Workbook) {
-  return { ...workbook, manifest: { ...workbook.manifest, revision: 0 }, documents: Object.fromEntries(
+  const normalized = { ...workbook };
+  if (!Object.keys(normalized.functionRevisions ?? {}).length) delete normalized.functionRevisions;
+  return { ...normalized, manifest: { ...workbook.manifest, revision: 0 }, documents: Object.fromEntries(
     Object.entries(workbook.documents).map(([id, document]) => [id, { ...document, revision: 0 }]),
   ) };
 }

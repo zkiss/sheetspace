@@ -5,7 +5,7 @@ import { decodeWorkbookBundle, encodeWorkbookBundle } from '@infrastructure/pers
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { calculationProjection } from '@workbook/read/calculationProjection';
 import { cellRawContent } from '@workbook/read/queries';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
 it('retains positional recipes through history and transport reload', () => {
   const source = sheetDocument({ id: 's', name: 'Source', rowCount: 3, columnCount: 1, cells: { A1: '1', A2: '2', A3: '4' } });

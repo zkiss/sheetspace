@@ -16,7 +16,7 @@ class CalculatedCellWriteContractTest {
     fun `an ordinary patch carrying template bindings is rejected as an invalid request`() {
         SqliteWorkbookStore.inMemory().use { store ->
             val bound = lifecycleBoundWorkbook(lifecycleWorkbook())
-            store.saveWorkbook(bound)
+            store.seedWorkbook(bound)
             val sheet = bound.sheetsInOrder.first()
             val output = sheet.modelColumnBindings.getValue(LIFECYCLE_OUTPUT)
             val row = sheet.tabularContent.rows.first()
@@ -31,7 +31,7 @@ class CalculatedCellWriteContractTest {
 
                 assertEquals(HttpStatusCode.BadRequest, response.status)
                 assertEquals(ErrorResponse("invalid-request"), response.decodeBody())
-                assertEquals(bound, store.loadWorkbookBundle())
+                assertEquals(withInitialModelRevisions(bound), store.loadWorkbookBundle())
             }
         }
     }
@@ -40,7 +40,7 @@ class CalculatedCellWriteContractTest {
     fun `an ordinary patch cannot resubmit the derived value of a calculated cell`() {
         SqliteWorkbookStore.inMemory().use { store ->
             val bound = lifecycleBoundWorkbook(lifecycleWorkbook())
-            store.saveWorkbook(bound)
+            store.seedWorkbook(bound)
             val sheet = bound.sheetsInOrder.first()
             val output = sheet.modelColumnBindings.getValue(LIFECYCLE_OUTPUT)
             val row = sheet.tabularContent.rows.first()
@@ -61,7 +61,7 @@ class CalculatedCellWriteContractTest {
 
                 assertEquals(HttpStatusCode.BadRequest, response.status)
                 assertEquals(ErrorResponse("calculated-cell-write"), response.decodeBody())
-                assertEquals(bound, store.loadWorkbookBundle())
+                assertEquals(withInitialModelRevisions(bound), store.loadWorkbookBundle())
             }
         }
     }

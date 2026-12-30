@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { DataModel } from '@workbook/core/model';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { autosaveClient } from '@test-support/apiClients';
 import { openSheetContextMenu } from '@test-support/appScreen';
 import { positionedSheet, sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';

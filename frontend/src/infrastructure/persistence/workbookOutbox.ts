@@ -1,14 +1,13 @@
 import { SheetId } from '@workbook/core/model';
 import type { WorkbookOperationId, WorkbookPersistenceIntent } from '@application/core/userActions';
 import type { LifecycleResult } from './workbookApi';
+import { PreviousSaveFailed } from './workbookPersistenceCoordinator';
 
 export type OutboxStatus = 'queued' | 'running' | 'failed' | 'succeeded' | 'superseded' | 'blocked';
 export type OutboxEntry = {
   operationId: WorkbookOperationId;
   intent: WorkbookPersistenceIntent;
   affectedSheetIds: readonly SheetId[];
-  policy: 'replace-queued' | 'append';
-  coalesceKey: string | undefined;
   status: OutboxStatus;
   failure: unknown | undefined;
   sequence: number;
@@ -23,8 +22,7 @@ export type TransportResult =
     missingSheetIds?: readonly SheetId[];
     receipt?: LifecycleResult;
   }
-  | { kind: 'missing-sheet'; sheetIds: readonly SheetId[] }
-  | { kind: 'blocked'; reason: string };
+  | { kind: 'missing-sheet'; sheetIds: readonly SheetId[] };
 
 export interface PersistenceTransport {
   execute(entry: Pick<OutboxEntry, 'operationId' | 'intent' | 'affectedSheetIds'>): Promise<TransportResult>;
@@ -56,35 +54,6 @@ export class WorkbookOutbox {
         && earlier.intent.kind !== 'model-lifecycle'
         && (earlier.status === 'failed' || earlier.status === 'blocked'));
   }
-  waitForModelTransitions(): Promise<void> | undefined {
-    if (!this.hasModelTransition()) return undefined;
-    return new Promise((resolve) => {
-      const listener = () => {
-        if (this.hasModelTransition()) return;
-        this.listeners.delete(listener);
-        resolve();
-      };
-      this.listeners.add(listener);
-    });
-  }
-  waitForAxisOrders(sheetId: SheetId): Promise<void> | undefined {
-    const orders = () => this.entries.filter((entry) => entry.intent.kind === 'write-axis-order' && entry.intent.sheetId === sheetId);
-    const failed = () => orders().some((entry) => entry.status === 'failed' || entry.status === 'blocked');
-    if (failed()) return Promise.reject(new Error('Reload the workbook before creating another axis.'));
-    if (!orders().some((entry) => entry.status === 'queued' || entry.status === 'running')) return undefined;
-    return new Promise((resolve, reject) => {
-      const listener = () => {
-        if (failed()) {
-          this.listeners.delete(listener);
-          reject(new Error('Reload the workbook before creating another axis.'));
-        } else if (!orders().some((entry) => entry.status === 'queued' || entry.status === 'running')) {
-          this.listeners.delete(listener);
-          resolve();
-        }
-      };
-      this.listeners.add(listener);
-    });
-  }
   waitFor(operationId: WorkbookOperationId): Promise<OutboxEntry> {
     return new Promise((resolve) => {
       const listener = () => {
@@ -107,18 +76,10 @@ export class WorkbookOutbox {
 
   enqueue(operationId: WorkbookOperationId, intent: WorkbookPersistenceIntent): OutboxEntry {
     if (this.inspect(operationId)) throw new Error(`Duplicate outbox operation ${operationId}.`);
-    const policy = policyFor(intent);
-    const coalesceKey = coalesceKeyFor(intent);
-    if (policy === 'replace-queued' && coalesceKey) {
-      for (const entry of this.entries) {
-        if (this.entries.some((boundary) => boundary.intent.kind === 'model-lifecycle' && boundary.sequence > entry.sequence)) continue;
-        if (entry.status === 'queued' && entry.coalesceKey === coalesceKey) entry.status = 'superseded';
-        if (entry.status === 'running' && entry.coalesceKey === coalesceKey) entry.status = 'superseded';
-
-      }
-    }
-    const entry: OutboxEntry = { operationId, intent: cloneIntent(intent), affectedSheetIds: affectedSheets(intent), policy, coalesceKey, status: 'queued', failure: undefined, sequence: this.nextSequence++ };
-    this.entries.push(entry); this.publish(); return cloneEntry(entry);
+    const entry: OutboxEntry = { operationId, intent: cloneIntent(intent), affectedSheetIds: affectedSheets(intent), status: 'queued', failure: undefined, sequence: this.nextSequence++ };
+    this.entries.push(entry); this.publish();
+    this.releaseSuperseded();
+    return cloneEntry(entry);
   }
 
   remove(operationId: WorkbookOperationId) { this.entries = this.entries.filter((entry) => entry.operationId !== operationId); this.publish(); }
@@ -127,6 +88,7 @@ export class WorkbookOutbox {
       if (entry.status !== 'succeeded' && entry.status !== 'superseded') entry.status = 'superseded';
     }
     this.publish();
+    this.releaseSuperseded();
   }
 
   /** Cancel replayable work made obsolete by deleting a sheet, without interrupting in-flight transport. */
@@ -142,7 +104,7 @@ export class WorkbookOutbox {
         changed = true;
       }
     }
-    if (changed) this.publish();
+    if (changed) { this.publish(); this.releaseSuperseded(); }
   }
 
   /** Cancel all work that cannot succeed after the backend confirms a sheet is absent. */
@@ -156,7 +118,7 @@ export class WorkbookOutbox {
         changed = true;
       }
     }
-    if (changed) this.publish();
+    if (changed) { this.publish(); this.releaseSuperseded(); }
   }
 
   /** Start every operation that is currently independent and runnable. */
@@ -182,39 +144,27 @@ export class WorkbookOutbox {
       const result = await transport.execute({ operationId: entry.operationId, intent: cloneIntent(entry.intent), affectedSheetIds: [...entry.affectedSheetIds] });
       // A newer intent may have superseded this payload while it was in flight.
       if (!this.isSuperseded(entry)) {
-        entry.status = result.kind === 'blocked' ? 'blocked' : 'succeeded';
-        entry.failure = result.kind === 'blocked' ? new Error(result.reason) : undefined;
+        entry.status = 'succeeded';
+        entry.failure = undefined;
         entry.receipt = result.kind === 'saved' && result.receipt ? structuredClone(result.receipt) : undefined;
       }
     } catch (failure) {
-      if (!this.isSuperseded(entry)) { entry.status = 'failed'; entry.failure = failure; }
+      entry.status = failure instanceof PreviousSaveFailed ? 'blocked' : 'failed';
+      entry.failure = failure;
     }
-    this.blockModelTransitionsBehindFailedPrerequisites();
-    this.running.delete(entry.operationId); this.publish(); return cloneEntry(entry);
+    this.running.delete(entry.operationId); this.publish();
+    const settled = cloneEntry(entry);
+    if ((entry.status === 'succeeded' && entry.intent.kind !== 'model-lifecycle') || this.isSuperseded(entry)) {
+      this.entries = this.entries.filter((item) => item !== entry);
+      this.publish();
+    }
+    return settled;
   }
 
-  private blockModelTransitionsBehindFailedPrerequisites() {
-    for (const entry of this.entries) {
-      if (entry.intent.kind !== 'model-lifecycle' || entry.status !== 'queued') continue;
-      const prerequisite = this.entries.find((earlier) => earlier.sequence < entry.sequence
-        && earlier.intent.kind !== 'model-lifecycle'
-        && (earlier.status === 'failed' || earlier.status === 'blocked'));
-      if (!prerequisite) continue;
-      entry.status = 'blocked';
-      entry.failure = new Error(`Model transition is waiting for failed operation ${prerequisite.operationId}.`);
-    }
-  }
-
-  private nextRunnable() { return this.entries.find((candidate) => candidate.status === 'queued' && this.canRun(candidate)); }
-  private canRun(entry: OutboxEntry) {
-    return !this.entries.some((earlier) => {
-      if (earlier.sequence >= entry.sequence) return false;
-      if (earlier.intent.kind !== 'model-lifecycle' && entry.intent.kind !== 'model-lifecycle' && !intersects(earlier.affectedSheetIds, entry.affectedSheetIds)) return false;
-      if (earlier.status === 'succeeded') return false;
-      if (earlier.status === 'superseded') return this.running.has(earlier.operationId);
-      if (entry.intent.kind === 'delete-sheet' && earlier.intent.kind !== 'model-lifecycle' && (earlier.status === 'failed' || earlier.status === 'blocked')) return false;
-      return true;
-    });
+  private nextRunnable() { return this.entries.find((candidate) => candidate.status === 'queued'); }
+  private releaseSuperseded() {
+    const remaining = this.entries.filter((item) => item.status !== 'superseded' || this.running.has(item.operationId));
+    if (remaining.length !== this.entries.length) { this.entries = remaining; this.publish(); }
   }
   private find(operationId: WorkbookOperationId) { return this.entries.find((entry) => entry.operationId === operationId); }
   private isSuperseded(entry: OutboxEntry) { return entry.status === 'superseded'; }
@@ -225,11 +175,10 @@ function cloneEntry(entry: OutboxEntry): OutboxEntry { return { ...entry, intent
 function cloneIntent(intent: WorkbookPersistenceIntent): WorkbookPersistenceIntent {
   switch (intent.kind) {
     case 'model-lifecycle': return structuredClone(intent);
-    case 'write-sorting': return structuredClone(intent);
     case 'write-axis-order': return { ...intent, before: [...intent.before], after: [...intent.after] };
     case 'write-axis-sizes': return { ...intent, writes: intent.writes.map((write) => ({ ...write })) };
     case 'write-number-formats': return { ...intent, writes: intent.writes.map((write) => ({ ...write, properties: { ...write.properties, ...(write.properties.numberFormat ? { numberFormat: { ...write.properties.numberFormat } } : {}) } })) };
-    case 'delete-sheet': return { ...intent };
+    case 'delete-sheet': return structuredClone(intent);
     case 'rename-sheet': return { ...intent };
     case 'update-sheet-position': return { ...intent, position: { ...intent.position } };
     case 'update-sheet-frame-layout': return { ...intent, position: { ...intent.position }, size: { ...intent.size } };
@@ -238,21 +187,9 @@ function cloneIntent(intent: WorkbookPersistenceIntent): WorkbookPersistenceInte
     case 'write-cells': return structuredClone(intent);
   }
 }
-function policyFor(intent: WorkbookPersistenceIntent): OutboxEntry['policy'] {
-  return intent.kind === 'update-sheet-position' || intent.kind === 'update-sheet-frame-layout' || intent.kind === 'update-sheet-visual-scale'
-    ? 'replace-queued'
-    : 'append';
-}
-function coalesceKeyFor(intent: WorkbookPersistenceIntent): string | undefined {
-  if (intent.kind === 'update-sheet-position') return `position:${intent.sheetId}`;
-  if (intent.kind === 'update-sheet-frame-layout') return `layout:${intent.sheetId}`;
-  if (intent.kind === 'update-sheet-visual-scale') return `visual-scale:${intent.sheetId}`;
-  return undefined;
-}
 export function affectedSheets(intent: WorkbookPersistenceIntent): SheetId[] {
   if (intent.kind === 'model-lifecycle') return [...new Set([...intent.before.manifest.sheetIds, ...intent.after.manifest.sheetIds])];
   if (intent.kind === 'update-sheet-z-order') return [...new Set(intent.updates.map(({ sheetId }) => sheetId))];
   if (intent.kind === 'write-cells') return [...new Set(intent.writes.map(({ sheetId }) => sheetId))];
   return [intent.sheetId];
 }
-function intersects(left: readonly string[], right: readonly string[]) { return left.some((value) => right.includes(value)); }

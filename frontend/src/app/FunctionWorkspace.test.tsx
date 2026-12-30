@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { workbookWithSheets } from '@test-support/workbookFactories';
 import { autosaveClient } from '@test-support/apiClients';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 
 it('opens the workbook function manager from the toolbar and restores focus', async () => {
   render(<App initialWorkbook={workbookWithSheets([])} />);

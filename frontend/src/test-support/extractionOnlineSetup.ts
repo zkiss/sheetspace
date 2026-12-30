@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { expect, vi } from 'vitest';
-import { autosaveClient, deferred } from '@test-support/apiClients';
+import { autosaveClient, deferred, scopedTestLifecycle } from '@test-support/apiClients';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { cellIdentityAt } from '@workbook/core/cellIdentity';
 import type { Workbook } from '@workbook/core/model';
@@ -25,7 +25,7 @@ export function setup(withNeighbor = false, sorted = false) {
   const save = vi.fn().mockImplementation((before: Workbook, after: Workbook) => {
     const pending = deferred<Workbook>();
     saves.push({ before, after, pending });
-    return pending.promise.then((workbook) => { durable = workbook; return { workbook }; });
+    return pending.promise.then((workbook) => { const result = scopedTestLifecycle(before, workbook); durable = result.workbook; return result; });
   });
   const hook = renderHook(() => useWorkbookController({ initialWorkbook: initial, apiClient: autosaveClient({ admitModelLifecycle: save, loadWorkbook: async () => durable }) }));
   return { ...hook, request, saves, save };

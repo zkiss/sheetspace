@@ -5,7 +5,7 @@ import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactori
 import { virtualGridGeometry } from '@test-support/domGeometry';
 import { controlledAxisAnimations } from '@test-support/controlledAxisAnimations';
 import { GRID_CELL_HEIGHT, GRID_COLUMN_HEADER_HEIGHT } from '../grid/gridGeometry';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 
 it('retains native focus through DOM moves for repeated row and column shifts and history', async () => {
   const user = userEvent.setup();

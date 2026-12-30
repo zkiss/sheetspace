@@ -12,7 +12,7 @@ class SqliteWorkbookStorePersistenceOwnershipTest {
             "Inputs",
             tabular = TabularContent(cells = mapOf("A1" to "existing")),
         )
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
         DriverManager.getConnection(store.jdbcUrl).use { connection ->
             installWriteAudit(connection)
 
@@ -64,7 +64,7 @@ class SqliteWorkbookStorePersistenceOwnershipTest {
             "Inputs",
             tabular = TabularContent(rowCount = 3, columnCount = 3),
         )
-        store.saveWorkbook(testWorkbookOf(initial))
+        store.seedWorkbook(testWorkbookOf(initial))
 
         val rowUpdated = initial.updateTabularContent { content ->
             val removedRow = content.rows[1]
@@ -102,7 +102,7 @@ class SqliteWorkbookStorePersistenceOwnershipTest {
             "Inputs",
             tabular = TabularContent(rowCount = 3, columnCount = 3),
         )
-        store.saveWorkbook(testWorkbookOf(initial))
+        store.seedWorkbook(testWorkbookOf(initial))
 
         DriverManager.getConnection(store.jdbcUrl).use { connection ->
             installWriteAudit(connection)

@@ -4,7 +4,7 @@ import { cellIdentityKey } from '@workbook/core/cellIdentity';
 import type { AppearanceWrite } from '@workbook/core/model';
 import { cellRawContent } from '@workbook/read/queries';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
 it('replays sparse formatting batches in order with content and persists each change', async () => {
   const base = sheetDocument({ id: 's', name: 'Sheet', rowCount: 2, columnCount: 2 });

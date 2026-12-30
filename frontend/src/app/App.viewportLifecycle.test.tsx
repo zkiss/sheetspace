@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { workbookWithSheets, smallSheetDocument } from '@test-support/workbookFactories';
 import { measuredElementGeometry } from '@test-support/domGeometry';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 
 describe('workspace viewport reporting', () => {
   it('keeps the grid viewport observer on an App rerender', () => {

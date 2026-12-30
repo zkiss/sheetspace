@@ -8,7 +8,7 @@ class SqliteCalculatedPersistenceBoundaryTest {
     @Test
     fun `ordinary store writes reject even a correctly derived calculated value`() = withSqliteStore { store ->
         val workbook = derivedLifecycleWorkbook()
-        store.saveWorkbook(workbook)
+        store.seedWorkbook(workbook)
         val sheet = workbook.sheetsInOrder.first()
         val row = sheet.tabularContent.rows.first()
         val output = sheet.modelColumnBindings.getValue(LIFECYCLE_OUTPUT)
@@ -18,13 +18,13 @@ class SqliteCalculatedPersistenceBoundaryTest {
         }
 
         assertEquals(WorkbookApplicationError.CALCULATED_CELL_WRITE, rejected.error)
-        assertEquals(workbook, store.loadWorkbookBundle())
+        assertEquals(withInitialModelRevisions(workbook), store.loadWorkbookBundle())
     }
 
     @Test
     fun `aggregate persistence rejects calculated overrides and binding removal`() = withSqliteStore { store ->
         val workbook = derivedLifecycleWorkbook()
-        store.saveWorkbook(workbook)
+        store.seedWorkbook(workbook)
         val sheet = workbook.sheetsInOrder.first()
         val overridden = workbook.replaceSheet(sheet.updateTabularContent { it.updateCell("B1", "=override") })
 
@@ -38,23 +38,21 @@ class SqliteCalculatedPersistenceBoundaryTest {
             ),
         )
         val writes: List<() -> Unit> = listOf(
-            { store.saveWorkbook(overridden) },
             { store.updateWorkbook { overridden } },
-            { store.saveWorkbook(missingTemplates) },
             { store.updateWorkbook { missingTemplates } },
             { store.updateWorkbook { removedBinding } },
         )
         writes.forEach { write ->
             val rejected = assertFailsWith<WorkbookApplicationException> { write() }
             assertEquals(WorkbookApplicationError.CALCULATED_CELL_WRITE, rejected.error)
-            assertEquals(workbook, store.loadWorkbookBundle())
+            assertEquals(withInitialModelRevisions(workbook), store.loadWorkbookBundle())
         }
     }
 
     @Test
     fun `lifecycle binding rejects omitted calculated templates atomically`() = withSqliteStore { store ->
         val before = lifecycleWorkbook()
-        store.saveWorkbook(before)
+        store.seedWorkbook(before)
         val bound = lifecycleBoundWorkbook(before)
         val after = bound.copy(documents = bound.documents.mapValues { (_, sheet) ->
             sheet.copy(
@@ -68,7 +66,7 @@ class SqliteCalculatedPersistenceBoundaryTest {
         }
 
         assertEquals(WorkbookApplicationError.INVALID_MODEL_LIFECYCLE, rejected.error)
-        assertEquals(before, store.loadWorkbookBundle())
+        assertEquals(withInitialModelRevisions(before), store.loadWorkbookBundle())
     }
 
     @Test
@@ -82,7 +80,7 @@ class SqliteCalculatedPersistenceBoundaryTest {
         })
 
         val rejected = assertFailsWith<WorkbookApplicationException> {
-            store.saveWorkbook(emptyWithoutTemplates)
+            store.updateWorkbook { emptyWithoutTemplates }
         }
 
         assertEquals(WorkbookApplicationError.CALCULATED_CELL_WRITE, rejected.error)
@@ -92,7 +90,7 @@ class SqliteCalculatedPersistenceBoundaryTest {
     @Test
     fun `a manual write paired with a calculated target is rejected without applying the manual write`() = withSqliteStore { store ->
         val workbook = derivedLifecycleWorkbook()
-        store.saveWorkbook(workbook)
+        store.seedWorkbook(workbook)
         val manualSheet = workbook.sheetsInOrder.first()
         val calculatedSheet = workbook.sheetsInOrder.last()
         val manualRow = manualSheet.tabularContent.rows.first()
@@ -114,7 +112,7 @@ class SqliteCalculatedPersistenceBoundaryTest {
         }
 
         assertEquals(WorkbookApplicationError.CALCULATED_CELL_WRITE, rejected.error)
-        assertEquals(workbook, store.loadWorkbookBundle())
+        assertEquals(withInitialModelRevisions(workbook), store.loadWorkbookBundle())
     }
 
     private fun derivedLifecycleWorkbook(): WorkbookState = lifecycleBoundWorkbook(lifecycleWorkbook())

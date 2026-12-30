@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { deferred } from '@test-support/apiClients';
+import { deferred, scopedTestLifecycle } from '@test-support/apiClients';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { WorkbookOutbox, type TransportResult } from './workbookOutbox';
+import { WorkbookOutbox } from './workbookOutbox';
 import { WorkbookPersistenceTransport } from './workbookPersistenceTransport';
 import { WorkbookPersistenceCoordinator } from './workbookPersistenceCoordinator';
 
@@ -36,19 +36,20 @@ describe('structural persistence barriers', () => {
     const original = workbookWithSheets([sheetDocument({ id: 'one', name: 'One', revision: 9 })]);
     const empty = workbookWithSheets([]);
     const recreated = workbookWithSheets([sheetDocument({ id: 'one', name: 'One', revision: 0 })]);
-    const admitModelLifecycle = vi.fn().mockResolvedValueOnce({ workbook: empty }).mockResolvedValueOnce({ workbook: recreated });
+    const admitModelLifecycle = vi.fn(async (before, after) => scopedTestLifecycle(before, after));
     const transport = new WorkbookPersistenceTransport({ admitModelLifecycle }, coordinator);
     coordinator.recordRevision('one', 9);
     const outbox = new WorkbookOutbox();
     outbox.enqueue('undo', { kind: 'model-lifecycle', before: original, after: empty });
     await outbox.executeNext(transport);
     expect(coordinator.isSheetMissing('one')).toBe(true);
-    outbox.enqueue('redo', { kind: 'model-lifecycle', before: empty, after: recreated });
+    const removed = outbox.inspect('undo')!.receipt!.workbook;
+    outbox.enqueue('redo', { kind: 'model-lifecycle', before: removed, after: { ...recreated, manifest: { ...recreated.manifest, revision: removed.manifest.revision } } });
     await outbox.executeNext(transport);
     expect(outbox.inspect('redo')!.status).toBe('succeeded');
     expect(coordinator.isSheetMissing('one')).toBe(false);
     expect(coordinator.revision('one')).toBe(0);
-    expect(admitModelLifecycle.mock.calls).toEqual([[original, empty], [empty, recreated]]);
+    expect(admitModelLifecycle).toHaveBeenCalledTimes(2);
   });
 
   it('preserves pre-boundary writes and frame coalescing when a later deletion supersedes newer work', () => {
@@ -62,23 +63,29 @@ describe('structural persistence barriers', () => {
     expect(outbox.inspect('old-frame')!.status).toBe('queued');
     expect(outbox.inspect('old-cell')!.status).toBe('queued');
     expect(outbox.inspect('boundary')!.status).toBe('queued');
-    expect(outbox.inspect('new-frame')!.status).toBe('superseded');
+    expect(outbox.inspect('new-frame')).toBeUndefined();
   });
 
-  it('waits for every predecessor even when deletion has removed its sheet from the structural snapshot', async () => {
+  it('feeds structural and later work into the shared FIFO', async () => {
     const outbox = new WorkbookOutbox();
-    const pending = deferred<TransportResult>();
-    const transport = { execute: vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue({ kind: 'saved', revisions: [] }) };
-    outbox.enqueue('delete-removed', { kind: 'delete-sheet', sheetId: 'already-removed' });
+    const coordinator = new WorkbookPersistenceCoordinator();
+    const pending = deferred<void>();
+    const calls: string[] = [];
+    const transport = { execute: (entry: { operationId: string; affectedSheetIds: readonly string[] }) => coordinator.serialize(entry.affectedSheetIds, async () => {
+      calls.push(entry.operationId);
+      if (calls.length === 1) await pending.promise;
+      return { kind: 'saved' as const, revisions: [] };
+    }) };
+    const empty = workbookWithSheets([]);
+    outbox.enqueue('delete-removed', { kind: 'delete-sheet', sheetId: 'already-removed', before: empty, after: empty });
     boundary(outbox);
     outbox.enqueue('later', { kind: 'rename-sheet', sheetId: 'unrelated', name: 'Later' });
-    const [deletion] = outbox.executeAvailable(transport);
-    expect(transport.execute).toHaveBeenCalledTimes(1);
-    pending.resolve({ kind: 'saved', revisions: [] });
-    await deletion;
-    await outbox.executeNext(transport);
-    await outbox.executeNext(transport);
-    expect(transport.execute.mock.calls.map(([entry]) => entry.operationId)).toEqual(['delete-removed', 'boundary', 'later']);
+    const running = outbox.executeAvailable(transport);
+    await Promise.resolve();
+    expect(calls).toEqual(['delete-removed']);
+    pending.resolve();
+    await Promise.all(running);
+    expect(calls).toEqual(['delete-removed', 'boundary', 'later']);
   });
 
   it('blocks the whole structural snapshot when one sheet is missing rather than marking a partial save successful', async () => {
@@ -91,19 +98,21 @@ describe('structural persistence barriers', () => {
 
     const result = await outbox.executeNext(new WorkbookPersistenceTransport({ admitModelLifecycle }, coordinator));
 
-    expect(result!.status).toBe('blocked');
+    expect(result!.status).toBe('failed');
     expect(admitModelLifecycle).not.toHaveBeenCalled();
   });
 });
 
-it('does not requeue an uncertain save or a dependent write when reloaded authority is adopted', async () => {
+it('does not send dependent work after an uncertain save failure', async () => {
   const outbox = new WorkbookOutbox();
+  const coordinator = new WorkbookPersistenceCoordinator();
   boundary(outbox);
   outbox.enqueue('next', { kind: 'rename-sheet', sheetId: 'one', name: 'New' });
   const execute = vi.fn().mockRejectedValue(new Error('save failed'));
-  await outbox.executeNext({ execute });
-  expect(await outbox.executeNext({ execute })).toBeUndefined();
+  const running = outbox.executeAvailable({ execute: (entry) => coordinator.serialize(entry.affectedSheetIds, execute) });
+  expect((await running[0]).status).toBe('failed');
+  expect((await running[1]).status).toBe('blocked');
   outbox.discardUnsettled();
-  expect(outbox.snapshot().map((entry) => entry.status)).toEqual(['superseded', 'superseded']);
+  expect(outbox.snapshot()).toEqual([]);
   expect(execute).toHaveBeenCalledOnce();
 });

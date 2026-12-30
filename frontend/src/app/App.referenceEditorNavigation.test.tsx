@@ -4,7 +4,7 @@ import { measuredElementGeometry, virtualGridGeometry } from '@test-support/domG
 import { workspaceSurface } from '@test-support/appScreen';
 import { resetWorkspaceViewport } from '@test-support/workspaceActions';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { prepareCellInput } from '@application/core/cellInputPreparation';
 import { cellIdentityAt, cellIdentityKey } from '@workbook/core/cellIdentity';
 

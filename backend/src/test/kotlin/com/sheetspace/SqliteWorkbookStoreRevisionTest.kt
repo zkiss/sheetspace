@@ -9,6 +9,21 @@ import kotlin.test.assertFailsWith
 
 class SqliteWorkbookStoreRevisionTest {
     @Test
+    fun `model revisions advance independently of membership and other models`() = withSqliteStore { store ->
+        val first = DataModel("00000000-0000-0000-0000-000000000001", "First", emptyList())
+        val second = DataModel("00000000-0000-0000-0000-000000000002", "Second", emptyList())
+        store.updateWorkbook { it.copy(dataModels = mapOf(first.id to first, second.id to second)) }
+        assertEquals(mapOf(first.id to 0L, second.id to 0L), store.loadWorkbookBundle().modelRevisions)
+        val membershipRevision = store.loadWorkbookBundle().manifest.revision
+        store.updateWorkbook { it.copy(dataModels = it.dataModels + (first.id to first.copy(name = "Renamed"))) }
+        val updated = store.loadWorkbookBundle()
+        assertEquals(mapOf(first.id to 1L, second.id to 0L), updated.modelRevisions)
+        assertEquals(membershipRevision, updated.manifest.revision)
+        store.updateWorkbook { it }
+        assertEquals(updated.modelRevisions, store.loadWorkbookBundle().modelRevisions)
+    }
+
+    @Test
     fun `non-revision updates serialize concurrent workbook transforms`() = withSqliteStore { store ->
         val gate = CountDownLatch(1)
         val workers = listOf(
@@ -34,7 +49,7 @@ class SqliteWorkbookStoreRevisionTest {
 
     @Test
     fun `revisioned update increments once and rejects stale revisions`() = withSqliteStore { store ->
-        store.saveWorkbook(testWorkbookOf(testDocument(TEST_SHEET_1, "Inputs")))
+        store.seedWorkbook(testWorkbookOf(testDocument(TEST_SHEET_1, "Inputs")))
         val updated = store.updateWorkbook(ExpectedSheetRevision(TEST_SHEET_1, 0)) { workbook ->
             val sheet = workbook.documents.getValue(SheetId(TEST_SHEET_1))
             workbook.replaceSheet(
@@ -61,7 +76,7 @@ class SqliteWorkbookStoreRevisionTest {
 
     @Test
     fun `concurrent same revision updates yield one save and one conflict`() = withSqliteStore { store ->
-        store.saveWorkbook(testWorkbookOf(testDocument(TEST_SHEET_1, "Inputs")))
+        store.seedWorkbook(testWorkbookOf(testDocument(TEST_SHEET_1, "Inputs")))
         val gate = CountDownLatch(1)
         val outcomes = Collections.synchronizedList(mutableListOf<String>())
         val workers = listOf("first", "second").map { value ->
@@ -90,7 +105,7 @@ class SqliteWorkbookStoreRevisionTest {
 
     @Test
     fun `revisioned deletion succeeds once and rejects stale deletion`() = withSqliteStore { store ->
-        store.saveWorkbook(testWorkbookOf(testDocument(TEST_SHEET_1, "Inputs")))
+        store.seedWorkbook(testWorkbookOf(testDocument(TEST_SHEET_1, "Inputs")))
         store.updateWorkbook(ExpectedSheetRevision(TEST_SHEET_1, 0)) { workbook ->
             val sheet = workbook.documents.getValue(SheetId(TEST_SHEET_1))
             workbook.replaceSheet(

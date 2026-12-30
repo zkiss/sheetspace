@@ -25,7 +25,7 @@ class WorkbookModelColumnBindingRoutesTest {
         val bound = before.copy(dataModels = mapOf(modelId to model)).replaceSheet(document.copy(modelId = modelId, modelColumnBindings = mapOf(revenueId to columnId)))
         val response = client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(before, bound)) }
         assertEquals(HttpStatusCode.OK, response.status)
-        val saved = response.decodeBody<ModelLifecycleResponse>().workbook.toLifecycleWorkbook()
+        val saved = application.loadWorkbookBundle()
         assertEquals(mapOf(revenueId to columnId), saved.documents.getValue(document.id).modelColumnBindings)
         val unbound = saved.replaceSheet(saved.documents.getValue(document.id).copy(modelId = null, modelColumnBindings = emptyMap()))
         assertEquals(HttpStatusCode.OK, client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(saved, unbound)) }.status)

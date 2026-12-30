@@ -3,7 +3,7 @@ import { measuredElementGeometry } from '@test-support/domGeometry';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { DataModel } from '@workbook/core/model';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 import { sheetDocument, workbookWithLegacyFormulaFixtures } from '@test-support/workbookFactories';
 import { deferred, persistedWorkbookClient } from '@test-support/apiClients';
 import type { Workbook } from '@workbook/core/model';

@@ -48,8 +48,8 @@ class MixedCalculatedTransitionTest {
             listOf(RowId.generate()), listOf(ColumnId.generate()), emptyMap(),
         ))
         SqliteWorkbookStore.inMemory().use { store ->
-            store.saveWorkbook(persistedBefore)
-            store.saveWorkbook(store.loadWorkbookBundle().removeSheet(targetId))
+            store.seedWorkbook(persistedBefore)
+            store.seedWorkbook(store.loadWorkbookBundle().removeSheet(targetId))
             store.updateWorkbook(null) { it.addSheet(newTarget) }
             assertEquals(persistedContents, store.loadWorkbookBundle().documents.getValue(sheet.id).tabularContent.cellContents)
         }

@@ -7,9 +7,9 @@ import io.ktor.server.routing.put
 
 internal fun Route.lifecycleRoutes(workbookApplication: WorkbookApplication) {
     put("/api/workbook/model-lifecycle") {
-        val request = call.receiveRequest<ModelLifecycleRequest>("invalid-model-lifecycle") ?: return@put
+        val request = call.receiveRequest<ScopedLifecycleRequest>("invalid-model-lifecycle") ?: return@put
         call.respondApplicationResult {
-            call.respond(workbookApplication.saveModelLifecycle(request))
+            call.respond(workbookApplication.saveScopedLifecycle(request))
         }
     }
 

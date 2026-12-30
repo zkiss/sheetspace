@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { prepareUserFormula } from '@workbook/formula/formulaPreparation';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
 describe('open ranges on model record admission', () => {
   it('excludes draft values and recalculates after submitting the record', async () => {

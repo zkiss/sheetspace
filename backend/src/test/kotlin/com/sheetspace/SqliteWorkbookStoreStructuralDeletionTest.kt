@@ -8,7 +8,7 @@ class SqliteWorkbookStoreStructuralDeletionTest {
     fun `first middle and last axis deletions preserve order through repeated reloads`() {
         for (firstIndex in listOf(0, 2, 4)) withSqliteStore { store ->
             val content = TabularContent(rowCount = 5, columnCount = 5)
-            store.saveWorkbook(testWorkbookOf(testDocument(TEST_SHEET_1, "Sheet", tabular = content)))
+            store.seedWorkbook(testWorkbookOf(testDocument(TEST_SHEET_1, "Sheet", tabular = content)))
             var rows = content.rows
             var columns = content.columns
             for (index in listOf(firstIndex, 1, 0)) {

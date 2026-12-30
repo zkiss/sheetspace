@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cellRawContent, findSheetById, sheetsInOrder } from '@workbook/read/queries';
 import { type SheetDocument } from '@workbook/core/model';
-import { useWorkbookController } from '@application/react/useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 import { autosaveClient, deferred } from '@test-support/apiClients';
 import { creationReceipt, positionedSheet, sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { workbookApi, WorkbookApiError } from '@infrastructure/persistence/workbookApi';
@@ -12,23 +12,24 @@ import { setCustomFunction } from '@calculation/customFunctions';
 afterEach(() => vi.unstubAllGlobals());
 
 describe('useWorkbookController sheet creation', () => {
-  it.each(['function body', 'functions'])('keeps existing state when creation response omits %s', async (missing) => {
+  it.each(['sheet', 'membership revision'])('keeps existing state when creation response omits %s', async (missing) => {
     const old = sheetDocument({ id: 'old', name: 'Old' });
     const created = sheetDocument({ id: 'new', name: 'New' });
     const fn = { name: 'F', parameters: [], body: '=1' };
-    const initial = { ...workbookWithSheets([old]), functions: [fn] };
-    const bundle = encodeWorkbookBundle({ ...workbookWithSheets([old, created]), functions: [{ ...fn }] });
-    const malformed = missing === 'functions' ? { ...bundle, functions: undefined } : { ...bundle, functions: [{ ...bundle.functions[0], body: undefined }] };
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ sheetId: 'new', workbook: malformed }))));
+    const initial = { ...workbookWithSheets([old]), functions: [fn], functionRevisions: { F: { id: 'f-id', revision: 0 } } };
+    const sheet = encodeWorkbookBundle(workbookWithSheets([created])).documents[0];
+    const malformed = missing === 'sheet' ? { membershipRevision: 1 } : { sheet };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(malformed))));
     const callback = vi.fn();
-    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: initial, apiClient: autosaveClient({ createSheet: workbookApi.createSheet }) }));
+    const apiClient = autosaveClient({ createSheet: workbookApi.createSheet });
+    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: initial, apiClient }));
     act(() => { result.current.commands.createSheet('New', { x: 0, y: 0 }, 1, callback); });
     await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
     expect(result.current.workbook).toEqual(initial);
     expect(result.current.creatingFrames).toEqual([]);
     expect(callback).not.toHaveBeenCalled();
   });
-  it('rejects invalid and reserved names before issuing another create request', () => {
+  it('rejects invalid and reserved names before issuing another create request', async () => {
     const apiClient = autosaveClient({ createSheet: vi.fn().mockReturnValue(new Promise<SheetDocument>(() => undefined)) });
     const { result } = renderHook(() => useWorkbookController({ apiClient, initialWorkbook: workbookWithSheets([]) }));
 
@@ -38,32 +39,32 @@ describe('useWorkbookController sheet creation', () => {
       expect(result.current.commands.createSheet('Inputs', { x: 10, y: 10 })).toEqual({ ok: false, reason: 'duplicate' });
     });
 
-    expect(apiClient.createSheet).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(apiClient.createSheet).toHaveBeenCalledTimes(1));
   });
 
-  it('keeps an in-flight create out of the canonical workbook', () => {
+  it('keeps an in-flight create out of the canonical workbook', async () => {
     const apiClient = autosaveClient({ createSheet: vi.fn().mockReturnValue(new Promise<SheetDocument>(() => undefined)) });
     const { result } = renderHook(() => useWorkbookController({ apiClient, initialWorkbook: workbookWithSheets([]) }));
     act(() => expect(result.current.commands.createSheet('Inputs', { x: 24, y: 48 }, 2)).toEqual({ ok: true, name: 'Inputs' }));
     expect(sheetsInOrder(result.current.workbook)).toEqual([]);
     expect(result.current.creatingFrames).toMatchObject([{ kind: 'creating', name: 'Inputs', position: { x: 24, y: 48 }, visualScale: 0.5 }]);
-    expect(apiClient.createSheet).toHaveBeenCalledWith({ name: 'Inputs', position: { x: 24, y: 48 }, visualScale: 0.5, zIndex: 1 });
+    await waitFor(() => expect(apiClient.createSheet).toHaveBeenCalledWith({ expectedMembershipRevision: 0, name: 'Inputs', position: { x: 24, y: 48 }, visualScale: 0.5, zIndex: 1 }));
   });
 
   it.each([
     [0.1, 8],
     [8, 0.125],
-  ])('clamps the inverse viewport scale for creation at zoom %s', (viewportScale, visualScale) => {
+  ])('clamps the inverse viewport scale for creation at zoom %s', async (viewportScale, visualScale) => {
     const apiClient = autosaveClient({ createSheet: vi.fn().mockReturnValue(new Promise<SheetDocument>(() => undefined)) });
     const { result } = renderHook(() => useWorkbookController({ apiClient, initialWorkbook: workbookWithSheets([]) }));
 
     act(() => { result.current.commands.createSheet('Inputs', { x: 24, y: 48 }, viewportScale); });
 
     expect(result.current.creatingFrames[0]).toMatchObject({ visualScale, zIndex: 1 });
-    expect(apiClient.createSheet).toHaveBeenCalledWith(expect.objectContaining({ visualScale, zIndex: 1 }));
+    await waitFor(() => expect(apiClient.createSheet).toHaveBeenCalledWith(expect.objectContaining({ visualScale, zIndex: 1 })));
   });
 
-  it('persists edits to a saved sheet while another sheet creation remains unresolved', async () => {
+  it('keeps an edit optimistic and queues its save behind an unresolved creation', async () => {
     const existing = positionedSheet('sheet-saved', 'Saved', { x: 0, y: 0 });
     const createSave = deferred<ReturnType<typeof creationReceipt>>();
     const cellSave = deferred<{ sheets: Array<{ sheetId: string; revision: number }> }>();
@@ -81,28 +82,16 @@ describe('useWorkbookController sheet creation', () => {
       result.current.commands.updateCellContent(existing.id, 'A1', 'Saved independently');
     });
 
-    expect(apiClient.writeCells).toHaveBeenCalledTimes(1);
+    expect(apiClient.writeCells).not.toHaveBeenCalled();
     expect(result.current.creatingFrames).toMatchObject([{ kind: 'creating', name: 'Creating' }]);
-    expect(sheetsInOrder(result.current.workbook).map((sheet) => sheet.id)).toEqual([existing.id]);
-
-    await act(async () => {
-      cellSave.resolve({ sheets: [{ sheetId: existing.id, revision: 1 }] });
-      await cellSave.promise;
-    });
-
-    await waitFor(() => expect(findSheetById(result.current.workbook, existing.id)?.revision).toBe(1));
-    expect(cellRawContent(findSheetById(result.current.workbook, existing.id)!, 'A1')).toBe(
-      'Saved independently',
-    );
-    expect(apiClient.writeCells).toHaveBeenCalledTimes(1);
-    expect(result.current.creatingFrames).toMatchObject([{ kind: 'creating', name: 'Creating' }]);
-    expect(result.current.saveStatus).toBe('saving');
-
+    expect(cellRawContent(findSheetById(result.current.workbook, existing.id)!, 'A1')).toBe('Saved independently');
     await act(async () => {
       createSave.resolve(creationReceipt(sheetDocument({ id: 'sheet-created', name: 'Creating', position: { x: 24, y: 48 }, zIndex: 2 }), workbookWithSheets([existing])));
       await createSave.promise;
     });
-
+    await waitFor(() => expect(apiClient.writeCells).toHaveBeenCalledOnce());
+    await act(async () => { cellSave.resolve({ sheets: [{ sheetId: existing.id, revision: 1 }] }); await cellSave.promise; });
+    await waitFor(() => expect(findSheetById(result.current.workbook, existing.id)?.revision).toBe(1));
     await waitFor(() => expect(result.current.creatingFrames).toEqual([]));
     expect(sheetsInOrder(result.current.workbook).map((sheet) => sheet.id)).toEqual([
       existing.id,
@@ -152,6 +141,7 @@ describe('useWorkbookController sheet creation', () => {
 
     act(() => { result.current.commands.createSheet('Local', { x: 1, y: 2 }, 1, callback); });
 
+    await waitFor(() => expect(callback).toHaveBeenCalledOnce());
     const sheet = callback.mock.calls[0]![0] as SheetDocument;
     expect(result.current.creatingFrames).toEqual([]);
     expect(result.current.saveStatus).toBe('saved');
@@ -184,49 +174,36 @@ describe('useWorkbookController sheet creation', () => {
     const { result } = renderHook(() => useWorkbookController({ apiClient, initialWorkbook: workbookWithSheets([existing]) }));
     act(() => { result.current.commands.createSheet('Inputs', { x: 24, y: 48 }, 1 / 1.2); });
     expect(result.current.creatingFrames).toMatchObject([{ name: 'Inputs', visualScale: 1.2 }]);
-    expect(apiClient.createSheet).toHaveBeenCalledWith(expect.objectContaining({ name: 'Inputs', position: { x: 24, y: 48 }, visualScale: 1.2 }));
+    await waitFor(() => expect(apiClient.createSheet).toHaveBeenCalledWith(expect.objectContaining({ name: 'Inputs', position: { x: 24, y: 48 }, visualScale: 1.2 })));
     await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
     expect(result.current.creatingFrames).toEqual([]);
     expect(sheetsInOrder(result.current.workbook)).toEqual([existing]);
     expect(updateSheetVisualScale).not.toHaveBeenCalled();
   });
 
-  it('matches concurrent creates by operation key when they resolve out of order', async () => {
-    let resolveInputs!: (sheet: ReturnType<typeof creationReceipt>) => void;
-    let resolveOutputs!: (sheet: ReturnType<typeof creationReceipt>) => void;
-    const inputs = new Promise<ReturnType<typeof creationReceipt>>((done) => { resolveInputs = done; });
-    const outputs = new Promise<ReturnType<typeof creationReceipt>>((done) => { resolveOutputs = done; });
-    const firstCallback = vi.fn();
-    const latestCallback = vi.fn();
-    const apiClient = autosaveClient({ createSheet: vi.fn().mockImplementation(({ name }: { name: string }) => name === 'Inputs' ? inputs : outputs) });
+  it('serializes concurrent creates against the latest membership revision', async () => {
+    const first = deferred<ReturnType<typeof creationReceipt>>();
+    const apiClient = autosaveClient({ createSheet: vi.fn()
+      .mockReturnValueOnce(first.promise)
+      .mockImplementationOnce(async () => ({ sheet: sheetDocument({ id: 'outputs', name: 'Outputs', position: { x: 96, y: 144 }, zIndex: 2 }), membershipRevision: 2 })) });
     const { result } = renderHook(() => useWorkbookController({ apiClient, initialWorkbook: workbookWithSheets([]) }));
     act(() => {
-      result.current.commands.createSheet('Inputs', { x: 24, y: 48 }, 1, firstCallback);
-      result.current.commands.createSheet('Outputs', { x: 96, y: 144 }, 1, latestCallback);
+      result.current.commands.createSheet('Inputs', { x: 24, y: 48 });
+      result.current.commands.createSheet('Outputs', { x: 96, y: 144 });
     });
-    expect(result.current.creatingFrames.map((frame) => frame.name)).toEqual(['Inputs', 'Outputs']);
-    await act(async () => { resolveOutputs(creationReceipt(sheetDocument({ id: 'outputs', name: 'Outputs', position: { x: 96, y: 144 }, zIndex: 2 }))); await outputs; });
-    expect(sheetsInOrder(result.current.workbook).map((sheet) => sheet.id)).toEqual(['outputs']);
-    expect(result.current.creatingFrames.map((frame) => frame.name)).toEqual(['Inputs']);
-    await act(async () => { resolveInputs(creationReceipt(positionedSheet('inputs', 'Inputs', { x: 24, y: 48 }))); await inputs; });
-    await waitFor(() => expect(result.current.creatingFrames).toEqual([]));
-    expect(sheetsInOrder(result.current.workbook).map((sheet) => sheet.id)).toEqual(['outputs', 'inputs']);
-    expect(firstCallback).not.toHaveBeenCalled();
-    expect(latestCallback).toHaveBeenCalledOnce();
+    await waitFor(() => expect(apiClient.createSheet).toHaveBeenCalledTimes(1));
+    await act(async () => { first.resolve(creationReceipt(positionedSheet('inputs', 'Inputs', { x: 24, y: 48 }))); await first.promise; });
+    await waitFor(() => expect(sheetsInOrder(result.current.workbook).map((sheet) => sheet.id)).toEqual(['inputs', 'outputs']));
+    expect(apiClient.createSheet).toHaveBeenNthCalledWith(2, expect.objectContaining({ expectedMembershipRevision: 1 }));
   });
-  it('installs authoritative functions and axes from the creation receipt', async () => {
+  it('preserves existing state when a compact creation receipt arrives', async () => {
     const old = positionedSheet('old', 'Old', { x: 0, y: 0 });
     const created = sheetDocument({ id: 'new', name: 'New', position: { x: 1, y: 1 }, zIndex: 2 });
-    const serverOld = { ...old, content: { ...old.content, rows: ['server-row'] } };
-    const receipt = creationReceipt(created, workbookWithSheets([serverOld]));
-    receipt.workbook.functions = [{ name: 'Fn', parameters: [], body: '=BROKEN(' }];
-    const callback = vi.fn();
-    const api = autosaveClient({ createSheet: vi.fn().mockResolvedValue(receipt) });
+    const api = autosaveClient({ createSheet: vi.fn().mockResolvedValue(creationReceipt(created, workbookWithSheets([old]))) });
     const { result } = renderHook(() => useWorkbookController({ apiClient: api, initialWorkbook: workbookWithSheets([old]) }));
-    act(() => { result.current.commands.createSheet('New', { x: 1, y: 1 }, 1, callback); });
-    await waitFor(() => expect(callback).toHaveBeenCalledWith(created));
-    expect(result.current.workbook.documents.old.content.rows).toEqual(['server-row']);
-    expect(result.current.workbook.functions).toEqual(receipt.workbook.functions);
+    act(() => { result.current.commands.createSheet('New', { x: 1, y: 1 }); });
+    await waitFor(() => expect(result.current.workbook.documents.new).toEqual(created));
+    expect(result.current.workbook.documents.old).toEqual(old);
   });
 
   it('permits a fresh attempt after a definite rejection', async () => {

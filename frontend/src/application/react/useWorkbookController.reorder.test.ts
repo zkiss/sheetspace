@@ -1,10 +1,10 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { CONTENT_HISTORY_MAX_BYTES } from '@application/core/contentHistory';
 import { autosaveClient } from '@test-support/apiClients';
 import { cellRawContent } from '@workbook/read/queries';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
 describe('axis reorder history', () => {
   it('skips invalid and boundary moves in history and interleaves consecutive valid moves with cell edits', () => {
@@ -48,7 +48,7 @@ describe('axis reorder history', () => {
     expect(result.current.orderReplayFailure).toBeUndefined();
   });
 
-  it('clears order conflict feedback and history when a lifecycle transition resets history', () => {
+  it('clears order conflict feedback and history when a lifecycle transition resets history', async () => {
     const sheet = sheetDocument({ id: 's', name: 'Source', rowCount: 2, columnCount: 1 });
     const other = sheetDocument({ id: 'other', name: 'Other', rowCount: 1, columnCount: 1 });
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet, other]) }));
@@ -58,7 +58,8 @@ describe('axis reorder history', () => {
     expect(result.current.orderReplayFailure).toBe('order-conflict');
     expect(result.current.canUndo).toBe(true);
 
-    act(() => expect(result.current.commands.renameColumn('other', other.content.columns[0]!, 'Revenue').result.ok).toBe(true));
+    await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+    await act(async () => { expect((await result.current.commands.renameColumn('other', other.content.columns[0]!, 'Revenue').completion).ok).toBe(true); });
     expect(result.current.orderReplayFailure).toBeUndefined();
     expect(result.current.canUndo).toBe(false);
     expect(result.current.canRedo).toBe(false);

@@ -20,7 +20,7 @@ class SqliteWorkbookReaderTest {
     @Test
     fun `reader reports updated and missing sheet revisions`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
         store.writeCells(listOf(ExpectedSheetRevision(TEST_SHEET_1, 0)), listOf(sheet.cellWrite("A1", "newer")))
         SqliteDatabase(store.jdbcUrl, null).use { database -> database.transaction { connection ->
             val reader = SqliteWorkbookReader(connection)
@@ -32,7 +32,7 @@ class SqliteWorkbookReaderTest {
     @Test
     fun `reader rejects a persisted sheet model reference without a declaration`() = withSqliteStore { store ->
         val sheet = testDocument(TEST_SHEET_1, "Inputs")
-        store.saveWorkbook(testWorkbookOf(sheet))
+        store.seedWorkbook(testWorkbookOf(sheet))
         DriverManager.getConnection(store.jdbcUrl).use { connection ->
             connection.prepareStatement("UPDATE sheet_documents SET model_id = ? WHERE id = ?").use { statement ->
                 statement.setBytes(1, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa".toUuidBytes())

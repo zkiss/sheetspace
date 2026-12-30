@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { bindSheetToModel } from '@application/core/modelLifecycle';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import type { DataModel } from '@workbook/core/model';
-import { useWorkbookController } from './useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 
 it('publishes draft changes and feedback without changing the workbook', () => {
   const model: DataModel = { id: 'm', name: 'Model', columns: [{ id: 'n', name: 'Number', kind: 'manual', type: 'int' }] };
@@ -12,13 +12,14 @@ it('publishes draft changes and feedback without changing the workbook', () => {
   const bound = bindSheetToModel(initial, 's', 'm', () => 'new');
   if (!bound.ok) throw new Error(bound.reason);
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: bound.value }));
+  const baseline = result.current.workbook;
   act(() => result.current.commands.changeEntryField('s', 'n', '1e'));
   expect(result.current.entrySessions.s?.draft.fields.n?.invalid).toBe(false);
   act(() => result.current.commands.leaveEntryField('s', 'n'));
   expect(result.current.entrySessions.s?.draft.fields.n?.invalid).toBe(true);
   act(() => result.current.commands.dismissEntryFeedback('s', 'n'));
   expect(result.current.entrySessions.s?.draft.fields.n).toEqual({ raw: '1e', invalid: true });
-  expect(result.current.workbook).toBe(bound.value);
+  expect(result.current.workbook).toBe(baseline);
 });
 
 it('keeps a sheet and its unfinished entry draft when deletion is attempted', () => {
@@ -27,11 +28,12 @@ it('keeps a sheet and its unfinished entry draft when deletion is attempted', ()
   const bound = bindSheetToModel({ ...workbookWithSheets([sheet]), dataModels: { m: model } }, sheet.id, model.id, () => 'new');
   if (!bound.ok) throw new Error(bound.reason);
   const { result } = renderHook(() => useWorkbookController({ initialWorkbook: bound.value }));
+  const baseline = result.current.workbook;
   act(() => result.current.commands.changeEntryField(sheet.id, 'n', '15'));
   act(() => {
     expect(result.current.commands.deleteSheet(sheet.id)).toEqual({ ok: false, reason: 'pending-model-transition' });
   });
-  expect(result.current.workbook).toBe(bound.value);
+  expect(result.current.workbook).toBe(baseline);
   expect(result.current.entrySessions.s?.draft.fields.n?.raw).toBe('15');
 });
 

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
-import { useWorkbookController } from '@application/react/useWorkbookController';
+import { useWorkbookController } from '@test-support/testWorkbookController';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { tabularCellsByA1 } from '@workbook/read/queries';
 import { FunctionDialog } from './FunctionDialog';

@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import { bindSheetToModel } from '@application/core/modelLifecycle';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { setSheetScale } from '@test-support/workspaceActions';
-import { App } from './App';
+import { App } from '@test-support/testApp';
 
 function setup() {
   const sheet = sheetDocument({ id: 's', name: 'Inputs', rowCount: 5, columnCount: 4,
