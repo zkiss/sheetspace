@@ -987,8 +987,11 @@ export function Workspace({
   function pasteGridSelection(clipboardData: { text: string; marker?: string }) {
     if (!activeCell) return;
     const destination = findSheetById(workbook, activeCell.sheetId);
-    const destinationKey = destination && cellKeyForTarget(destination, activeCell);
-    if (!destination || !destinationKey || (selectionRange && !rectangularSelectionAddressRange(destination, selectionRange))) return;
+    if (!destination) return;
+    const range = selectionRange && rectangularSelectionAddressRange(destination, selectionRange);
+    if (selectionRange && !range) return;
+    const destinationKey = range ? cellKey(range.start) : cellKeyForTarget(destination, activeCell);
+    if (!destinationKey) return;
     const hadPendingCut = clipboard.current.pendingCutSource !== undefined;
     const parsed = clipboard.current.parse(workbook, clipboardData);
     if (hadPendingCut && !clipboard.current.pendingCutSource) setClipboardRevision((revision) => revision + 1);

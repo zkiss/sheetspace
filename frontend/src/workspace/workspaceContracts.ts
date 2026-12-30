@@ -17,7 +17,7 @@ export type PendingSheetMenu = {
 export type SheetFrameLayoutCommands = {
   moveSheetFrame: (sheetId: string, position: WorkspacePosition) => WorkbookOperationResult | void;
   resizeSheetFrame: (sheetId: string, position: WorkspacePosition, frameSize: SheetFrameSize) => WorkbookOperationResult | void;
-  setSheetVisualScale: (sheetId: string, visualScale: number) => void;
+  setSheetVisualScale: (sheetId: string, visualScale: number, position?: WorkspacePosition) => void;
 };
 
 export type WorkspaceViewport = {

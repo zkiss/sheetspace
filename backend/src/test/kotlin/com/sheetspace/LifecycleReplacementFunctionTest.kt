@@ -6,10 +6,12 @@ import io.ktor.server.testing.testApplication
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 
 class LifecycleReplacementFunctionTest {
     @Test
-    fun `replacement adds one authoritative function atomically and retains the function on sheet undo`() = withSqliteStore { store ->
+    fun `replacement adds and restores one authoritative function atomically`() = withSqliteStore { store ->
         val existing = CustomFunction("MY_RATE", emptyList(), "=1")
         store.seedWorkbook(extractionWorkbook().copy(functions = listOf(existing)))
         val before = store.loadWorkbookBundle()
@@ -22,32 +24,46 @@ class LifecycleReplacementFunctionTest {
             assertEquals(HttpStatusCode.OK, response.status)
             val saved = store.loadWorkbookBundle()
             assertEquals(demo.manifest.sheetIds, saved.manifest.sheetIds)
-            assertEquals(listOf(existing.name, budgetStatus.name), saved.functions.map { it.name })
-            val registered = saved.functions.last()
+            assertEquals(listOf(budgetStatus.name, existing.name), saved.functions.map { it.name })
+            val registered = saved.functions.first()
             assertEquals(budgetStatus, registered)
+            assertEquals(before.functionRevisions.getValue(existing.name), saved.functionRevisions.getValue(existing.name))
             assertEquals(saved, store.loadWorkbookBundle())
             val retry = client.put("/api/workbook/model-lifecycle") { jsonBody(payload) }
             assertEquals(HttpStatusCode.Conflict, retry.status)
             assertEquals(saved, store.loadWorkbookBundle())
-            val restored = workbookApplication.saveModelLifecycle(saved, before.copy(functions = saved.functions))
+            val restored = workbookApplication.saveModelLifecycle(saved, before)
             assertEquals(before.manifest.sheetIds, restored.manifest.sheetIds)
-            assertEquals(registered, restored.functions.last())
+            assertEquals(before.functions, restored.functions)
             val redone = workbookApplication.saveModelLifecycle(restored, saved)
             assertEquals(saved.manifest.sheetIds, redone.manifest.sheetIds)
-            assertEquals(registered, redone.functions.last())
+            assertEquals(registered, redone.functions.first { it.name == registered.name })
+            assertEquals(0L, redone.functionRevisions.getValue(registered.name).revision)
+            assertNotEquals(saved.functionRevisions.getValue(registered.name).id, redone.functionRevisions.getValue(registered.name).id)
         }
     }
 
     @Test
-    fun `rejects other function changes in lifecycle requests`() {
+    fun `failed replacement rolls back sheets and functions together`() = withSqliteStore { store ->
+        val existing = CustomFunction("MY_RATE", emptyList(), "=1")
+        store.seedWorkbook(extractionWorkbook().copy(functions = listOf(existing)))
+        val before = store.loadWorkbookBundle()
+        val demo = replacement(before).copy(functions = before.functions + budgetStatus)
+        admissionSql(store, """CREATE TRIGGER reject_demo_sheet BEFORE INSERT ON sheet_documents
+            WHEN EXISTS (SELECT 1 FROM workbook_functions WHERE name = 'BUDGET_STATUS')
+            BEGIN SELECT RAISE(ABORT, 'injected failure after function insert'); END""")
+
+        val failure = assertFailsWith<Exception> { DefaultWorkbookApplication(store).saveModelLifecycle(before, demo) }
+        assertTrue(generateSequence(failure as Throwable?) { it.cause }.any { it.message?.contains("injected failure") == true })
+        assertEquals(before, store.loadWorkbookBundle())
+    }
+
+    @Test
+    fun `rejects duplicate function names in lifecycle requests`() {
         val existing = CustomFunction("MY_RATE", emptyList(), "=1")
         val before = extractionWorkbook().copy(functions = listOf(existing))
         val target = replacement(before)
         val malformed = listOf(
-            emptyWorkbookState().copy(functions = before.functions + budgetStatus),
-            before.copy(functions = before.functions + budgetStatus),
-            target.copy(functions = emptyList()),
-            target.copy(functions = listOf(existing.copy(body = "=2"), budgetStatus)),
             target.copy(functions = before.functions + budgetStatus.copy(name = "my_rate")),
         )
         for (after in malformed) {

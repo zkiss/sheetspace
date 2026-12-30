@@ -38,6 +38,36 @@ class FunctionRecordAuthorityTest {
     }
 
     @Test
+    fun `function lifecycle preserves stable identity and does not rewrite unrelated rows`() = withSqliteStore { store ->
+        val app = DefaultWorkbookApplication(store)
+        val first = CustomFunction("Rate", emptyList(), "=1")
+        val second = CustomFunction("Other", emptyList(), "=2")
+        val one = app.setFunction(app.loadWorkbookBundle(), first, null)
+        val both = app.setFunction(one, second, null)
+        val rate = both.functionRevisions.getValue(first.name)
+        val other = both.functionRevisions.getValue(second.name)
+        admissionSql(store, """CREATE TRIGGER forbid_other_update BEFORE UPDATE ON workbook_functions
+            WHEN OLD.id = '${other.id}' BEGIN SELECT RAISE(ABORT, 'unrelated function rewritten'); END""")
+
+        val edited = app.setFunction(both, first.copy(body = "=3"), first.name)
+        assertEquals(rate.id, edited.functionRevisions.getValue(first.name).id)
+        assertEquals(rate.revision + 1, edited.functionRevisions.getValue(first.name).revision)
+        assertEquals(other, edited.functionRevisions.getValue(second.name))
+        assertEquals(WorkbookApplicationError.MODEL_LIFECYCLE_CONFLICT,
+            assertFailsWith<WorkbookApplicationException> {
+                app.admitFunctionWrite(FunctionWriteRequest(first.copy(body = "=4"), first.name, rate))
+            }.error)
+        assertEquals(edited, app.loadWorkbookBundle())
+        val renamed = app.setFunction(edited, first.copy(name = "Renamed", body = "=3"), first.name)
+        assertEquals(rate.id, renamed.functionRevisions.getValue("Renamed").id)
+        assertEquals(rate.revision + 2, renamed.functionRevisions.getValue("Renamed").revision)
+        assertEquals(other, renamed.functionRevisions.getValue(second.name))
+        val deleted = app.deleteFunction(renamed, "Renamed")
+        assertEquals(listOf(second), deleted.functions)
+        assertEquals(other, deleted.functionRevisions.getValue(second.name))
+    }
+
+    @Test
     fun `function writes reject missing names and stale snapshots without mutation`() {
         val app = DefaultWorkbookApplication(InMemoryWorkbookStore())
         val initial = app.loadWorkbookBundle()

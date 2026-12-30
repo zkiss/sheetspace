@@ -1,3 +1,4 @@
+import { semantic } from './semanticWorkbook';
 import { equal } from './structuralEquality';
 import type { Workbook, SheetDocument } from '@workbook/core/model';
 import type { WorkbookPersistenceIntent } from './userActions';
@@ -8,21 +9,6 @@ import { cellIdentityFromKey } from '@workbook/core/cellIdentity';
 export type ExtractionReplayResult =
   | { ok: false; reason: 'invalid-extraction-history' | 'stale-extraction-history' | 'protected-model' }
   | { ok: true; workbook: Workbook; persistence: WorkbookPersistenceIntent };
-
-export function semanticSheet(sheet: SheetDocument): SheetDocument {
-    const { columnNames, presentation, ...rest } = sheet;
-    const { formatOverrides, ...dimensions } = presentation;
-    const hasFormats = formatOverrides && Object.values(formatOverrides).some((entries) => Object.keys(entries).length > 0);
-    return { ...rest, revision: 0, ...(columnNames && Object.keys(columnNames).length ? { columnNames } : {}),
-      presentation: { ...dimensions, ...(hasFormats ? { formatOverrides } : {}) } };
-}
-
-export function semantic(workbook: Workbook): Workbook {
-  const { dataModels, ...content } = workbook;
-  delete content.modelRevisions;
-  delete content.functionRevisions;
-  return { ...content, ...(dataModels && Object.keys(dataModels).length ? { dataModels } : {}), manifest: { ...workbook.manifest, revision: 0 }, documents: Object.fromEntries(Object.entries(workbook.documents).map(([id, sheet]) => [id, semanticSheet(sheet)])) };
-}
 
 export function replayDelta(current: unknown, expected: unknown, target: unknown, live: unknown = current, destination: unknown = target): { ok: true; value: unknown } | { ok: false } {
   if (equal(expected, target)) return { ok: true, value: live };

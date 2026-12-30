@@ -163,9 +163,49 @@ it('bounds and clones semantic snapshots while preserving guarded cursor identit
   expect(history.peekUndo()!.snapshots!.after.documents.s!.content.rows).toEqual([...sheet.content.rows].reverse());
   expect(history.commitGuarded('undo', retained.identity)).toBe(true);
   expect(history.peekRedo()!.kind).toBe('semantic');
+  const revisionOnly = structuredClone(before);
+  revisionOnly.documents.s!.revision += 1;
+  revisionOnly.manifest.revision += 1;
+  const redo = history.peekRedo();
+  expect(history.recordSemantic(before, revisionOnly)).toBe(false);
+  expect(history.peekRedo()).toEqual(redo);
+  expect(history.canUndo).toBe(false);
   const huge = structuredClone(before);
   huge.documents.s!.name = 'x'.repeat(17 * 1024 * 1024);
   expect(history.canRecordSemantic(before, huge)).toBe(false);
   expect(history.recordSemantic(before, huge)).toBe(false);
   expect(history.canRedo).toBe(true);
+});
+
+it('bounds late reservations and discards reservations invalidated by clear', async () => {
+  const { sheetDocument, workbookWithSheets } = await import('@test-support/workbookFactories');
+  const before = workbookWithSheets([sheetDocument({ id: 's', name: 'S', rowCount: 1, columnCount: 1 })]);
+  const after = structuredClone(before);
+  after.documents.s!.content.rows.push('new');
+  const history = new ContentHistory();
+  const earlier = history.reserve();
+  for (let i = 0; i < CONTENT_HISTORY_MAX_ENTRIES; i++) history.record([write(null, `${i}`)], affected);
+  expect(history.recordSemantic(before, after, earlier)).toBe(true);
+  for (let i = 0; i < CONTENT_HISTORY_MAX_ENTRIES; i++) history.commitUndo();
+  expect(history.canUndo).toBe(false);
+  const invalidated = history.reserve();
+  history.clear();
+  expect(history.recordSemantic(before, after, invalidated)).toBe(false);
+  expect(history.canUndo).toBe(false);
+  expect(history.canRedo).toBe(false);
+});
+
+it.each(['function', 'operation', 'axis size', 'formatting'] as const)('clears both history stacks after an unretained oversized %s edit', (kind) => {
+  const history = new ContentHistory();
+  history.record([write(null, 'first')], affected);
+  history.record([write('first', 'second')], affected);
+  history.commitUndo();
+  expect(history.canUndo && history.canRedo).toBe(true);
+  const entries = Array.from({ length: 3000 }, (_, i) => i);
+  if (kind === 'function') history.recordFunction({ after: { name: 'Large', parameters: [], body: `${'1+'.repeat(CONTENT_HISTORY_MAX_BYTES / 2)}1` } });
+  if (kind === 'operation') history.recordOperation({ before: { kind: 'change-sheet-z-order', updates: [] }, after: { kind: 'change-sheet-z-order', updates: entries.map((i) => ({ sheetId: `sheet-${i}`, zIndex: i })) } }, affected);
+  if (kind === 'axis size') history.recordAxisSize({ sheetId: 'sheet', before: [], after: entries.map((i) => ({ axis: 'row', axisId: `row-${i}`, size: 20 })) });
+  if (kind === 'formatting') history.recordFormatting({ sheetId: 'sheet', before: [], after: entries.map((i) => ({ scope: 'cell', targetId: `cell-${i}`, properties: { fontWeight: 'bold' } })) });
+  expect(history.canUndo).toBe(false);
+  expect(history.canRedo).toBe(false);
 });

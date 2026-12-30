@@ -15,6 +15,7 @@ it('scopes a single sheet change without unrelated documents', () => {
   const saved = settleScopedLifecycle(before, after, patch, { sheets: [{ sheetId: 'a', revision: 1 }], deletedSheetIds: [], modelRevisions: {}, deletedModelIds: [] });
   expect(saved.documents.a.revision).toBe(1);
   expect(saved.documents.b).toEqual(before.documents.b);
+  expect(saved).not.toHaveProperty('functions');
 });
 
 it('guards all bound sheets for a model change and rejects invalid receipts', () => {
@@ -81,7 +82,9 @@ it('retains existing function identities when appending a declaration', () => {
   const after = { ...before, functions: [...before.functions, { name: 'NEW', parameters: [], body: '=2' }] };
   const patch = scopedLifecycleRequest(encodeWorkbookBundle(before), encodeWorkbookBundle(after));
   const receipt = { sheets: [], deletedSheetIds: [], modelRevisions: {}, deletedModelIds: [], functionRevisions: { OLD: { id: 'old-id', revision: 3 }, NEW: { id: 'new-id', revision: 0 } } };
-  expect(settleScopedLifecycle(before, after, patch, receipt).functionRevisions).toEqual(receipt.functionRevisions);
+  const saved = settleScopedLifecycle(before, after, patch, receipt);
+  expect(saved.functionRevisions).toEqual(receipt.functionRevisions);
+  expect(saved.functions).toEqual([after.functions[1], after.functions[0]]);
   for (const old of [{ id: 'other', revision: 3 }, { id: 'old-id', revision: 4 }]) {
     expect(() => settleScopedLifecycle(before, after, patch, { ...receipt, functionRevisions: { ...receipt.functionRevisions, OLD: old } })).toThrow();
   }
@@ -94,4 +97,14 @@ it('requires model metadata before making a broad guarded change', () => {
   const after = { ...before, functions: [{ name: 'NEW', parameters: [], body: '=1' }] };
   const bundle = encodeWorkbookBundle(before);
   expect(() => scopedLifecycleRequest({ ...bundle, dataModels: bundle.dataModels.map((model) => ({ ...model, revision: undefined })) as unknown as typeof bundle.dataModels }, encodeWorkbookBundle(after))).toThrow('Missing model revision');
+});
+
+
+it('omits function changes for a declaration permutation', () => {
+  const a = { name: 'Alpha', parameters: [], body: '=1' };
+  const z = { name: 'zebra', parameters: [], body: '=2' };
+  const before = encodeWorkbookBundle({ ...workbookWithSheets([]), functions: [a, z], functionRevisions: { Alpha: { id: 'a', revision: 0 }, zebra: { id: 'z', revision: 0 } } });
+  const patch = scopedLifecycleRequest(before, { ...before, functions: [z, a] });
+  expect(patch.functions).toBeUndefined();
+  expect(patch.guards.functions).toEqual([]);
 });

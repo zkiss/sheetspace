@@ -1,5 +1,5 @@
 import { builtInFormulaFunctions } from './formulaBuiltins';
-import type { CustomFunction, Workbook } from '@workbook/core/model';
+import { canonicalFunctions, type CustomFunction, type Workbook } from '@workbook/core/model';
 import { prepareFunctionBody, prepareFunctionBodyEdit } from '@workbook/formula/formulaPreparation';
 import { projectStoredFormula } from '@workbook/formula/storedFormulaProjection';
 import { storedFunctionBody } from '@workbook/formula/functionBodyAnalysis';
@@ -58,8 +58,8 @@ export function setCustomFunction(
   const body = !definition.body.startsWith('=') ? definition.body
     : priorBody ? prepareFunctionBodyEdit(definition.body, priorBody, workbook, parameters, previousParameters)
       : prepareFunctionBody(definition.body, workbook, parameters);
-  const retained = functions.filter((item) => item.name.toUpperCase() !== previousName?.toUpperCase());
-  return { ok: true, workbook: { ...workbook, functions: [...retained, { name: definition.name, parameters: definition.parameters, body }] } };
+  const updated = { name: definition.name, parameters: definition.parameters, body };
+  return { ok: true, workbook: { ...workbook, functions: canonicalFunctions(previous ? functions.map((item) => item === previous ? updated : item) : [...functions, updated]) } };
 }
 
 export function deleteCustomFunction(workbook: Workbook, name: string): Workbook {

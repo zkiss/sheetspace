@@ -20,22 +20,14 @@ internal class SqliteWorkbookReader(
         require(documents.values.all { it.modelId == null || it.modelId in dataModels }) {
             "Unknown sheet model"
         }
-        val functions = connection.createStatement().use { statement ->
-            statement.executeQuery("SELECT definitions FROM workbook_functions WHERE singleton_key = 1").use { rs ->
-                check(rs.next())
-                Json.decodeFromString<List<CustomFunction>>(rs.getString(1))
-            }
-        }
+        val functionRecords = SqliteFunctionStorage(connection).load()
+        val functions = functionRecords.map { it.declaration }
         val modelRevisions = connection.prepareStatement("SELECT id, revision FROM data_models").use { statement ->
             statement.executeQuery().use { rs -> buildMap {
                 while (rs.next()) put(rs.getBytes("id").toUuidString(), rs.getLong("revision"))
             } }
         }
-        val functionRevisions = connection.prepareStatement("SELECT name, id, revision FROM function_revisions").use { statement ->
-            statement.executeQuery().use { rs -> buildMap {
-                while (rs.next()) put(rs.getString("name"), FunctionRevision(rs.getString("id"), rs.getLong("revision")))
-            } }
-        }
+        val functionRevisions = functionRecords.associate { it.declaration.name to it.version }
         return WorkbookState(manifest, documents, dataModels, functions, modelRevisions, functionRevisions)
     }
 

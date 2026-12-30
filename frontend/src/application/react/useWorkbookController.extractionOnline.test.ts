@@ -182,7 +182,7 @@ describe('online extraction replay', () => {
     expect(result.current.workbook.documents[request.targetSheetId]).toBeDefined();
   });
 
-  it('undoes extraction after moving and resizing the extracted sheet', async () => {
+  it('undoes frame changes before extraction of the sheet', async () => {
     const { result, request, saves} = setup();
     act(() => { result.current.commands.extractSelection(request); });
     await settle(saves, 0);
@@ -191,6 +191,8 @@ describe('online extraction replay', () => {
       result.current.commands.resizeSheetFrame(request.targetSheetId, { x: 99, y: 99 }, { width: 500, height: 400 });
     });
     await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+    act(() => { result.current.commands.undo(); result.current.commands.undo(); });
+    expect(result.current.workbook.documents[request.targetSheetId]).toBeDefined();
     act(() => result.current.commands.undo());
     await waitFor(() => expect(saves).toHaveLength(2));
     await settle(saves, 1);

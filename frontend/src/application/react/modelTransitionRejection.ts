@@ -1,7 +1,7 @@
 import type { Workbook } from '@workbook/core/model';
 import type { ModelEntrySessions } from '@application/core/modelEntrySession';
 import type { TransitionFailure } from './workbookControllerTypes';
-import { semanticSheet } from '@application/core/extractionHistory';
+import { semanticSheet } from '@application/core/semanticWorkbook';
 import { equal } from '@application/core/structuralEquality';
 
 export function modelTransitionRejection(options: {

@@ -8,7 +8,7 @@ import {
   type RowAppendResponse,
 } from '@infrastructure/persistence/workbookApi';
 import { useWorkbookController } from '@test-support/testWorkbookController';
-import { autosaveClient, deferred } from '@test-support/apiClients';
+import { autosaveClient, deferred, persistedWorkbookClient } from '@test-support/apiClients';
 import { positionedSheet, sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { prepareUserFormula } from '@workbook/formula/formulaPreparation';
 import { formulaDiagnostic } from '@calculation/formulaValue';
@@ -140,7 +140,7 @@ describe('useWorkbookController content mutations', () => {
     );
   });
 
-  it('undoes and redoes content with fresh feedback while leaving presentation outside history', async () => {
+  it('undoes and redoes content and presentation in order with fresh cell feedback', async () => {
     const apiClient = autosaveClient();
     const sheet = sheetDocument({ id: 'sheet-inputs', name: 'Inputs', cells: { B1: storedInputFormula('=SUM(@A[1])') } });
     const { result } = renderHook(() => useWorkbookController({
@@ -154,8 +154,10 @@ describe('useWorkbookController content mutations', () => {
       result.current.commands.undo();
     });
 
+    expect(cellRawContent(findSheetById(result.current.workbook, sheet.id)!, 'A1')).toBe('7');
+    expect(findSheetById(result.current.workbook, sheet.id)!.frame.position).toEqual(sheet.frame.position);
+    act(() => result.current.commands.undo());
     expect(cellRawContent(findSheetById(result.current.workbook, sheet.id)!, 'A1')).toBeUndefined();
-    expect(findSheetById(result.current.workbook, sheet.id)!.frame.position).toEqual({ x: 90, y: 80 });
     expect(result.current.canUndo).toBe(false);
     expect(result.current.canRedo).toBe(true);
     const undoFeedback = result.current.contentHistoryFeedback;
@@ -174,6 +176,8 @@ describe('useWorkbookController content mutations', () => {
     expect(result.current.contentHistoryFeedback?.identity).not.toBe(undoFeedback?.identity);
     expect(result.current.contentHistoryFeedback?.before).toMatchObject([{ raw: null }]);
     expect(result.current.contentHistoryFeedback?.after).toMatchObject([{ raw: '7' }]);
+    act(() => result.current.commands.redo());
+    expect(findSheetById(result.current.workbook, sheet.id)!.frame.position).toEqual({ x: 90, y: 80 });
     await waitFor(() => expect(apiClient.writeCells).toHaveBeenCalledTimes(3));
   });
 
@@ -439,4 +443,24 @@ describe('useWorkbookController content mutations', () => {
     expect(findSheetById(result.current.workbook, sheet.id)?.content.rows).toContain('server-row');
     expect(result.current.saveStatus).toBe('saved');
   });
+});
+
+
+it('undoes a scale gesture as one persisted position and scale change', async () => {
+  const sheet = sheetDocument({ id: 'scale', name: 'Scale', position: { x: 10, y: 20 } });
+  const apiClient = persistedWorkbookClient(workbookWithSheets([sheet]));
+  const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]), apiClient }));
+  const frame = () => result.current.workbook.documents.scale!.frame;
+  act(() => result.current.commands.setSheetVisualScale(sheet.id, 1.2, { x: 30, y: 40 }));
+  await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+  expect(frame()).toMatchObject({ visualScale: 1.2, position: { x: 30, y: 40 } });
+  act(() => result.current.commands.undo());
+  expect(frame()).toMatchObject({ visualScale: sheet.frame.visualScale, position: sheet.frame.position });
+  expect(result.current.canUndo).toBe(false);
+  await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+  expect((await apiClient.loadWorkbook()).documents.scale!.frame).toEqual(frame());
+  act(() => result.current.commands.redo());
+  expect(frame()).toMatchObject({ visualScale: 1.2, position: { x: 30, y: 40 } });
+  await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+  expect((await apiClient.loadWorkbook()).documents.scale!.frame).toEqual(frame());
 });

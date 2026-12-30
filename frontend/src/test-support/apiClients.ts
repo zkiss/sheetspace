@@ -1,3 +1,4 @@
+import { canonicalFunctions } from '@workbook/core/model';
 import { applyAxisSizeWrites } from '@workbook/core/axisSizePolicy';
 import { cellIdentityFromKey, cellIdentityKey } from '@workbook/core/cellIdentity';
 import { deleteRow } from '@application/core/deleteRow';
@@ -138,10 +139,10 @@ export function persistedWorkbookClient(initialWorkbook: Workbook = workbookWith
         ...sheet,
         frame: { ...sheet.frame, position, size: frameSize },
       })), sheetId)),
-    updateSheetVisualScale: vi.fn().mockImplementation(async (sheetId: string, visualScale: number) =>
+    updateSheetVisualScale: vi.fn().mockImplementation(async (sheetId: string, visualScale: number, _options?: unknown, position?: WorkspacePosition) =>
       revisionResponse(mutateSheet(sheetId, (sheet) => ({
         ...sheet,
-        frame: { ...sheet.frame, visualScale },
+        frame: { ...sheet.frame, visualScale, ...(position && { position }) },
       })), sheetId)),
     updateSheetZOrder: vi.fn().mockImplementation(async (
       updates: Array<{ sheetId: string; zIndex: number }>,
@@ -231,9 +232,10 @@ export function persistedWorkbookClient(initialWorkbook: Workbook = workbookWith
       const retained = (persistedWorkbook.functions ?? []).filter((fn) => fn.name.toUpperCase() !== oldName.toUpperCase());
       const functionRevisions = { ...persistedWorkbook.functionRevisions };
       const previous = functionRevisions[oldName];
+      const old = (persistedWorkbook.functions ?? []).find((fn) => fn.name.toUpperCase() === oldName.toUpperCase());
       delete functionRevisions[oldName];
-      functionRevisions[declaration.name] = previous ? { ...previous, revision: previous.revision + 1 } : { id: crypto.randomUUID(), revision: 0 };
-      persistedWorkbook = { ...persistedWorkbook, functions: [...retained, declaration], functionRevisions };
+      functionRevisions[declaration.name] = previous ? { ...previous, revision: previous.revision + (JSON.stringify(old) === JSON.stringify(declaration) ? 0 : 1) } : { id: crypto.randomUUID(), revision: 0 };
+      persistedWorkbook = { ...persistedWorkbook, functions: canonicalFunctions([...retained, declaration]), functionRevisions };
       return persistedWorkbook;
     }),
     deleteFunction: vi.fn().mockImplementation(async (_before, name) => {
@@ -255,7 +257,11 @@ export function scopedTestLifecycle(before: Workbook, after: Workbook) {
     modelRevisions: Object.fromEntries(patch.dataModels.map(({ id }) => [id, (patch.guards.models.find((model) => model.id === id)?.revision ?? -1) + 1])),
     deletedModelIds: patch.deletedModelIds,
     ...(patch.sheetIds && { membershipRevision: patch.guards.membership! + 1 }),
-    ...(patch.functions && { functionRevisions: Object.fromEntries(patch.functions.map(({ name }) => [name, before.functionRevisions?.[name] ?? { id: crypto.randomUUID(), revision: 0 }])) }),
+    ...(patch.functions && { functionRevisions: Object.fromEntries(patch.functions.map((declaration) => {
+      const old = before.functions?.find(({ name }) => name === declaration.name);
+      const version = before.functionRevisions?.[declaration.name];
+      return [declaration.name, version ? { ...version, revision: version.revision + (JSON.stringify(old) === JSON.stringify(declaration) ? 0 : 1) } : { id: crypto.randomUUID(), revision: 0 }];
+    })) }),
   };
   return { workbook: settleScopedLifecycle(before, after, patch, response), scope: { changedSheets, deletedSheets: patch.deletedSheetIds, changedModels: patch.dataModels.map(({ id }) => id), deletedModels: patch.deletedModelIds, membershipChanged: patch.sheetIds !== undefined, functionsChanged: patch.functions !== undefined } };
 }

@@ -62,8 +62,8 @@ export function LoadDemoWorkbookDialog({ kind, load, onLoaded, onCancel }: {
       <h2 id="load-demo-title">{kind === 'studio' ? 'Load studio demo workbook?' : 'Load UK Self Assessment demo workbook?'}</h2>
       <div id="load-demo-description">
         This replaces all current sheets and data models. Your existing custom functions are kept, but references to replaced sheets may break.
-        {kind === 'studio' ? ' The studio example adds a budget status function that stays in the library.' : ' The 2026/27 tax template starts with zero in every personal amount and includes official tax parameters.'}
-        {' Undo restores the previous sheets and models during this session.'}
+        {kind === 'studio' ? ' The studio example adds a budget status function.' : ' The 2026/27 tax template starts with zero in every personal amount and includes official tax parameters.'}
+        {' Undo restores the previous workbook during this session, including its functions.'}
       </div>
       {busy ? <p role="status">Loading demo workbook…</p> : null}
       {error ? <p className="form-error" role="alert">{error}</p> : null}

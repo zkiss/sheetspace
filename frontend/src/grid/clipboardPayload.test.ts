@@ -16,6 +16,13 @@ describe('TSV clipboard codec', () => {
     expect(decodeTsv('one\ttwo\nthree')).toEqual({ ok: true, value: { rowCount: 2, columnCount: 2, rows: [['one', 'two'], ['three', '']] } });
   });
 
+  it('preserves a trailing empty single-column record rather than a terminal delimiter', () => {
+    const text = encodeTsv([['value'], ['']]);
+    expect(text).toBe('value\n""');
+    expect(decodeTsv(text)).toEqual({ ok: true, value: { rowCount: 2, columnCount: 1, rows: [['value'], ['']] } });
+    expect(decodeTsv(encodeTsv([[''], ['']]))).toEqual({ ok: true, value: { rowCount: 2, columnCount: 1, rows: [[''], ['']] } });
+  });
+
   it('handles LF and CRLF records plus quoted tabs, quotes, and embedded newlines', () => {
     const text = encodeTsv([['a\tb', 'a"b'], ['one\ntwo', '']]);
     expect(text).toBe('"a\tb"\t"a""b"\n"one\ntwo"\t');

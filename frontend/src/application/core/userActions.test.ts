@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { replayWorkbookOperation } from './replayWorkbookOperation';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import {
   applyBackendWorkbookReconciliation,
@@ -154,6 +155,45 @@ describe('workbook operations', () => {
         changed: true,
       },
     });
+  });
+
+  it('replays z-order atomically in both directions and rejects stale or missing destinations', () => {
+    const gamma = sheetDocument({ id: 'gamma', name: 'Gamma', zIndex: 3 });
+    const initial = workbookWithSheets([alpha, beta, gamma], 4);
+    const result = applyWorkbookOperation(initial, { kind: 'change-sheet-z-order', operationId: 'z', sheetId: 'alpha', direction: 'top' });
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.value.inverse?.kind !== 'change-sheet-z-order' || result.value.persistence?.kind !== 'update-sheet-z-order') throw new Error('expected z-order update');
+    const before = result.value.inverse;
+    const after = { kind: 'change-sheet-z-order' as const, updates: result.value.persistence.updates };
+    const undone = replayWorkbookOperation(result.value.nextWorkbook, after, before);
+    expect(undone.ok).toBe(true);
+    if (!undone.ok) throw new Error('expected undo');
+    expect(undone.value.persistence).toEqual({ kind: 'update-sheet-z-order', updates: before.updates });
+    for (const id of ['alpha', 'beta', 'gamma']) expect(undone.value.nextWorkbook.documents[id]!.frame).toEqual(initial.documents[id]!.frame);
+    const redone = replayWorkbookOperation(undone.value.nextWorkbook, before, after);
+    expect(redone.ok && redone.value.nextWorkbook.documents).toEqual(result.value.nextWorkbook.documents);
+    const stale = structuredClone(result.value.nextWorkbook);
+    stale.documents.alpha!.frame.zIndex = 99;
+    expect(replayWorkbookOperation(stale, after, before)).toEqual({ ok: false, reason: 'unknown-sheet' });
+    const absent = structuredClone(initial);
+    delete absent.documents.beta;
+    const original = structuredClone(absent);
+    expect(replayWorkbookOperation(absent, { kind: 'change-sheet-z-order', updates: [{ sheetId: 'alpha', zIndex: 1 }] },
+      { kind: 'change-sheet-z-order', updates: [{ sheetId: 'alpha', zIndex: 2 }, { sheetId: 'beta', zIndex: 1 }] }))
+      .toEqual({ ok: false, reason: 'unknown-sheet' });
+    expect(absent).toEqual(original);
+    expect(replayWorkbookOperation(initial, { kind: 'move-sheet-frame', sheetId: 'alpha', position: { x: 999, y: 1 } }, before))
+      .toEqual({ ok: false, reason: 'unknown-sheet' });
+  });
+
+  it('rejects replaying an older frame position over a newer move', () => {
+    const moved = applyWorkbookOperation(workbook, { kind: 'move-sheet-frame', operationId: 'one', sheetId: 'alpha', position: { x: 10, y: 20 } });
+    if (!moved.ok || !moved.value.inverse) throw new Error('expected move');
+    const later = applyWorkbookOperation(moved.value.nextWorkbook, { kind: 'move-sheet-frame', operationId: 'two', sheetId: 'alpha', position: { x: 30, y: 40 } });
+    if (!later.ok) throw new Error('expected later move');
+    expect(replayWorkbookOperation(later.value.nextWorkbook, { kind: 'move-sheet-frame', sheetId: 'alpha', position: { x: 10, y: 20 } }, moved.value.inverse))
+      .toEqual({ ok: false, reason: 'invalid-cell' });
+    expect(later.value.nextWorkbook.documents.alpha!.frame.position).toEqual({ x: 30, y: 40 });
   });
 
   it.each([

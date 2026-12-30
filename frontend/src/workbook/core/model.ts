@@ -23,6 +23,13 @@ export type DataModel = { id: string; name: string; columns: readonly ModelColum
 export type FunctionRevision = { id: string; revision: number };
 export type CustomFunctionParameter = { name: string; type: ModelColumnType };
 export type CustomFunction = { name: string; parameters: readonly CustomFunctionParameter[]; body: string };
+/** Canonical declaration order; names are validated ASCII identifiers, independent of locale. */
+export function canonicalFunctions(functions: readonly CustomFunction[]): CustomFunction[] {
+  return [...functions].sort((a, b) => {
+    const left = a.name.toUpperCase(), right = b.name.toUpperCase();
+    return left < right ? -1 : left > right ? 1 : 0;
+  });
+}
 export type Workbook = { manifest: WorkbookManifest; documents: Record<SheetId, SheetDocument>; dataModels?: Readonly<Record<string, DataModel>>; modelRevisions?: Readonly<Record<string, number>>; functionRevisions?: Readonly<Record<string, FunctionRevision>>; functions?: readonly CustomFunction[] };
 /** Stable declaration-to-grid association. It is deliberately keyed by model property ID, never name or position. */
 export type SortCriterion = { columnId: ColumnId; direction: 'ascending' | 'descending' };

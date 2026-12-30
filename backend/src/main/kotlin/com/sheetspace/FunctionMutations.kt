@@ -37,7 +37,7 @@ internal class FunctionMutations(private val store: WorkbookStore) {
         val nextRevision = if (previousRevision == null) FunctionRevision(java.util.UUID.randomUUID().toString(), 0)
             else previousRevision.copy(revision = previousRevision.revision + if (previous == declaration) 0 else 1)
         return current.copy(
-            functions = retained + declaration,
+            functions = if (previous == null) current.functions + declaration else current.functions.map { if (it == previous) declaration else it },
             functionRevisions = (current.functionRevisions - listOfNotNull(previous?.name).toSet()) + (declaration.name to nextRevision),
         )
     }

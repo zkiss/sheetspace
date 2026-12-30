@@ -1,3 +1,4 @@
+import type { CustomFunction } from '@workbook/core/model';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { commitCellRawContent } from '@workbook/mutations/operations';
@@ -117,4 +118,86 @@ it('does not send a function mutation when its original definition is already go
   expect(api.setFunction).not.toHaveBeenCalled();
   expect(api.deleteFunction).not.toHaveBeenCalled();
   expect(result.current.workbook).toBe(initial);
+});
+
+it('replays the persisted function lifecycle in order', async () => {
+  const initial = fixture();
+  const api = persistedWorkbookClient(initial);
+  const { result } = renderHook(() => useWorkbookController({ initialWorkbook: initial, apiClient: api }));
+  const edited = { ...declaration, body: '=SUM(@a,@b,1)' };
+  const renamed = { ...edited, name: 'renamed' };
+  await act(async () => { expect((await result.current.commands.setFunction(declaration).completion).ok).toBe(true); });
+  await act(async () => { expect((await result.current.commands.setFunction(edited, declaration.name).completion).ok).toBe(true); });
+  await act(async () => { expect((await result.current.commands.setFunction(renamed, edited.name).completion).ok).toBe(true); });
+  await act(async () => { expect((await result.current.commands.deleteFunction(renamed.name).completion).ok).toBe(true); });
+  const check = async (expected: typeof declaration[]) => {
+    await waitFor(() => {
+      expect(result.current.workbook.functions ?? []).toEqual(expected);
+      expect(result.current.saveStatus).toBe('saved');
+    });
+    expect((await api.loadWorkbook()).functions ?? []).toEqual(expected);
+  };
+  for (const expected of [[renamed], [edited], [declaration], []]) {
+    act(() => result.current.commands.undo());
+    await check(expected);
+  }
+  expect(result.current.canUndo).toBe(false);
+  for (const expected of [[declaration], [edited], [renamed], []]) {
+    act(() => result.current.commands.redo());
+    await check(expected);
+  }
+  expect(result.current.canRedo).toBe(false);
+});
+
+it('restores a deleted non-last declaration in canonical order with a fresh identity', async () => {
+  const initial = fixture();
+  const api = persistedWorkbookClient(initial);
+  const { result } = renderHook(() => useWorkbookController({ initialWorkbook: initial, apiClient: api }));
+  const z = { name: 'zebra', parameters: [], body: '=1' };
+  const a = { name: 'Alpha', parameters: [], body: '=2' };
+  const m = { name: 'middle', parameters: [], body: '=3' };
+  for (const fn of [z, a, m]) await act(async () => { expect((await result.current.commands.setFunction(fn).completion).ok).toBe(true); });
+  const prior = await api.loadWorkbook();
+  const oldId = prior.functionRevisions!.Alpha.id;
+  const otherVersion = prior.functionRevisions!.zebra;
+  await act(async () => { expect((await result.current.commands.deleteFunction('Alpha').completion).ok).toBe(true); });
+  const check = async (names: string[]) => {
+    await waitFor(() => {
+      expect(result.current.workbook.functions?.map((fn) => fn.name)).toEqual(names);
+      expect(result.current.saveStatus).toBe('saved');
+    });
+    const persisted = await api.loadWorkbook();
+    expect(persisted.functions?.map((fn: CustomFunction) => fn.name)).toEqual(names);
+    expect(persisted.functionRevisions!.zebra).toEqual(otherVersion);
+    return persisted;
+  };
+  act(() => result.current.commands.undo());
+  const restored = await check(['Alpha', 'middle', 'zebra']);
+  expect(restored.functionRevisions!.Alpha.id).not.toBe(oldId);
+  expect(restored.functionRevisions!.Alpha.revision).toBe(0);
+  await act(async () => { expect((await result.current.commands.setFunction(z, 'zebra').completion).ok).toBe(true); });
+  expect(result.current.canRedo).toBe(true);
+  act(() => result.current.commands.redo());
+  await check(['middle', 'zebra']);
+  act(() => result.current.commands.undo());
+  const again = await check(['Alpha', 'middle', 'zebra']);
+  expect(again.functionRevisions!.Alpha.id).not.toBe(restored.functionRevisions!.Alpha.id);
+});
+
+it('keeps a saved function and its history cursor when undo persistence rejects, then permits retry', async () => {
+  const initial = fixture();
+  const api = persistedWorkbookClient(initial);
+  const { result } = renderHook(() => useWorkbookController({ initialWorkbook: initial, apiClient: api }));
+  await act(async () => { expect((await result.current.commands.setFunction(declaration).completion).ok).toBe(true); });
+  const saved = await api.loadWorkbook();
+  api.deleteFunction.mockRejectedValueOnce('offline');
+  act(() => result.current.commands.undo());
+  await waitFor(() => expect(result.current.mutationFailure).toBe('history-save-failed'));
+  expect(result.current.workbook.functions).toEqual(saved.functions);
+  expect((await api.loadWorkbook()).functionRevisions).toEqual(saved.functionRevisions);
+  expect(result.current.canUndo).toBe(true);
+  expect(result.current.canRedo).toBe(false);
+  act(() => result.current.commands.undo());
+  await waitFor(() => expect(result.current.canRedo).toBe(true));
+  expect(result.current.workbook.functions ?? []).toEqual([]);
 });

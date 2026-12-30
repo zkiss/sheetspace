@@ -300,9 +300,10 @@ export function useSheetFrameInteractions({
     const scale = current.interaction;
     const preview = scalePreviewAtPointer(scale, event, current.viewportScale);
     const sheet = findSheetById(workbook, scale.sheetId);
-    if (preview.visualScale !== scale.startVisualScale) commands.setSheetVisualScale(scale.sheetId, preview.visualScale);
-    if (sheet && (preview.position.x !== sheet.frame.position.x || preview.position.y !== sheet.frame.position.y)) {
-      commands.moveSheetFrame(scale.sheetId, preview.position);
+    const moved = sheet && (preview.position.x !== sheet.frame.position.x || preview.position.y !== sheet.frame.position.y);
+    if (preview.visualScale !== scale.startVisualScale || moved) {
+      if (moved) commands.setSheetVisualScale(scale.sheetId, preview.visualScale, preview.position);
+      else commands.setSheetVisualScale(scale.sheetId, preview.visualScale);
     }
     cancelSheetFrameScalePointer(event);
   }

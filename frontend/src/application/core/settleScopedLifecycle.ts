@@ -23,7 +23,7 @@ export function settleScopedLifecycle(current: Workbook, before: Workbook, recei
     modelRevisions[id] = saved.modelRevisions![id];
   }
   const sheetIds = scope.membershipChanged
-    ? [...current.manifest.sheetIds.filter((id) => documents[id]), ...saved.manifest.sheetIds.filter((id) => documents[id] && !current.manifest.sheetIds.includes(id))]
+    ? [...saved.manifest.sheetIds.filter((id) => documents[id]), ...current.manifest.sheetIds.filter((id) => documents[id] && !saved.manifest.sheetIds.includes(id))]
     : current.manifest.sheetIds;
   return {
     ...current, documents, dataModels, modelRevisions,

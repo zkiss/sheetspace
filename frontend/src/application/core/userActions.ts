@@ -1,3 +1,4 @@
+import { equal } from './structuralEquality';
 import { applyAxisSizeWrites, validAxisSizeWrites } from '@workbook/core/axisSizePolicy';
 import { calculatedOwnedColumns } from '@workbook/core/calculatedOwnership';
 import { boundColumnType } from '@workbook/core/modelColumnTypes';
@@ -38,7 +39,7 @@ export type WorkbookOperation =
   | { kind: 'write-cells'; operationId: WorkbookOperationId; writes: readonly CellWrite[] }
   | { kind: 'move-sheet-frame'; operationId: WorkbookOperationId; sheetId: SheetId; position: WorkspacePosition }
   | { kind: 'resize-sheet-frame'; operationId: WorkbookOperationId; sheetId: SheetId; position: WorkspacePosition; size: SheetFrameSize }
-  | { kind: 'set-sheet-visual-scale'; operationId: WorkbookOperationId; sheetId: SheetId; visualScale: number }
+  | { kind: 'set-sheet-visual-scale'; operationId: WorkbookOperationId; sheetId: SheetId; visualScale: number; position?: WorkspacePosition }
   | { kind: 'change-sheet-z-order'; operationId: WorkbookOperationId; sheetId: SheetId; direction: SheetZOrderDirection };
 
 /** These originate in backend responses and are not optimistic durable operations. */
@@ -55,7 +56,7 @@ export type WorkbookPersistenceIntent =
   | { kind: 'rename-sheet'; sheetId: SheetId; name: string }
   | { kind: 'update-sheet-position'; sheetId: SheetId; position: WorkspacePosition }
   | { kind: 'update-sheet-frame-layout'; sheetId: SheetId; position: WorkspacePosition; size: SheetFrameSize }
-  | { kind: 'update-sheet-visual-scale'; sheetId: SheetId; visualScale: number }
+  | { kind: 'update-sheet-visual-scale'; sheetId: SheetId; visualScale: number; position?: WorkspacePosition }
   | { kind: 'update-sheet-z-order'; updates: readonly { sheetId: SheetId; zIndex: number }[] }
   | { kind: 'write-cells'; writes: readonly CellPersistenceWrite[] };
 
@@ -72,7 +73,7 @@ export type WorkbookOperationInverse =
   | { kind: 'write-cells'; writes: readonly CellWrite[] }
   | { kind: 'move-sheet-frame'; sheetId: SheetId; position: WorkspacePosition }
   | { kind: 'resize-sheet-frame'; sheetId: SheetId; position: WorkspacePosition; size: SheetFrameSize }
-  | { kind: 'set-sheet-visual-scale'; sheetId: SheetId; visualScale: number }
+  | { kind: 'set-sheet-visual-scale'; sheetId: SheetId; visualScale: number; position?: WorkspacePosition }
   | { kind: 'change-sheet-z-order'; updates: readonly { sheetId: SheetId; zIndex: number }[] };
 
 export type AppliedWorkbookOperation = {
@@ -495,11 +496,11 @@ function applyVisualScaleChange(workbook: Workbook, operation: Extract<WorkbookO
   const sheet = findSheetById(workbook, operation.sheetId);
   if (!sheet) return { ok: false, reason: 'unknown-sheet' };
   if (!isValidSheetVisualScale(operation.visualScale)) return { ok: false, reason: 'invalid-visual-scale' };
-  if (operation.visualScale === sheet.frame.visualScale) return noChange(workbook);
-  const frame = { ...sheet.frame, visualScale: operation.visualScale };
+  if (operation.visualScale === sheet.frame.visualScale && (!operation.position || equal(operation.position, sheet.frame.position))) return noChange(workbook);
+  const frame = { ...sheet.frame, visualScale: operation.visualScale, ...(operation.position && { position: operation.position }) };
   return sheetSuccess(workbook, { ...sheet, frame }, { kind: 'none' },
-    { kind: 'update-sheet-visual-scale', sheetId: sheet.id, visualScale: operation.visualScale },
-    { kind: 'set-sheet-visual-scale', sheetId: sheet.id, visualScale: sheet.frame.visualScale });
+    { kind: 'update-sheet-visual-scale', sheetId: sheet.id, visualScale: operation.visualScale, ...(operation.position && { position: operation.position }) },
+    { kind: 'set-sheet-visual-scale', sheetId: sheet.id, visualScale: sheet.frame.visualScale, ...(operation.position && { position: sheet.frame.position }) });
 }
 
 function applyZOrderChange(workbook: Workbook, operation: Extract<WorkbookOperation, { kind: 'change-sheet-z-order' }>): WorkbookOperationResult {

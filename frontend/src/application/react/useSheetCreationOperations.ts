@@ -12,11 +12,13 @@ export function useSheetCreationOperations({
   currentWorkbook,
   resolvedApiClient,
   settleCreation,
+  reserveHistory,
 }: {
   schedule: <T>(request: () => Promise<T>) => Promise<T>;
   currentWorkbook: () => Workbook;
   resolvedApiClient: Partial<WorkbookApi>;
-  settleCreation: (baseline: Workbook, request: CreatingSheetFrame, receipt: SheetCreationReceipt) => SheetDocument | undefined;
+  reserveHistory?: () => { identity: number; generation: number };
+  settleCreation: (baseline: Workbook, request: CreatingSheetFrame, receipt: SheetCreationReceipt, reservation?: { identity: number; generation: number }) => SheetDocument | undefined;
 }) {
   const [creatingFrames, setCreatingFrames] = useState<CreatingSheetFrame[]>([]);
   const [failures, setFailures] = useState<Set<string>>(() => new Set());
@@ -31,6 +33,7 @@ export function useSheetCreationOperations({
     if (!validation.ok) return validation;
     if (reservedNames.current.has(validation.name)) return { ok: false as const, reason: 'duplicate' as const };
 
+    const reservation = reserveHistory?.();
     const operationKey = crypto.randomUUID();
     latestCreation.current = operationKey;
     reservedNames.current.add(validation.name);
@@ -49,7 +52,7 @@ export function useSheetCreationOperations({
       const run = async () => {
         const baseline = currentWorkbook();
         const receipt = await request({ name: validation.name, position, visualScale, zIndex, expectedMembershipRevision: baseline.manifest.revision });
-        const sheet = settleCreation(baseline, creatingFrame, receipt);
+        const sheet = settleCreation(baseline, creatingFrame, receipt, reservation);
         if (!sheet) throw new Error('Unresolved sheet creation.');
         const removeFrame = (frames: CreatingSheetFrame[]) => frames.filter((frame) => frame.operationKey !== operationKey);
         creatingFramesRef.current = removeFrame(creatingFramesRef.current);
@@ -66,7 +69,7 @@ export function useSheetCreationOperations({
       });
     }
     return validation;
-  }, [schedule, currentWorkbook, resolvedApiClient, settleCreation]);
+  }, [schedule, currentWorkbook, resolvedApiClient, settleCreation, reserveHistory]);
 
   const saveStatus: SaveStatus = failures.size > 0 ? 'failed' : creatingFrames.length > 0 ? 'saving' : 'saved';
   return { createSheet, creatingFrames, hasPendingCreations: () => creatingFramesRef.current.length > 0, clearFailures: () => setFailures(new Set()), saveStatus };

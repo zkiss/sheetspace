@@ -51,6 +51,13 @@ describe('custom function declarations', () => {
     expect(result.ok && deleteCustomFunction(result.workbook, 'NEXT').functions).toEqual([]);
   });
 
+  it('sorts a renamed declaration by name', () => {
+    const other = { name: 'other', parameters: [], body: '=1' };
+    const source = { ...workbook, functions: [definition, other] };
+    const result = setCustomFunction(source, { ...definition, name: 'zebra' }, definition.name);
+    expect(result.ok && result.workbook.functions?.map((item) => item.name)).toEqual(['other', 'zebra']);
+  });
+
   it('stores one body for all sheets, unchanged by adding a new caller', () => {
     const first = sheetDocument({ id: 'first', name: 'First', rowCount: 2, columnCount: 1 });
     const second = sheetDocument({ id: 'second', name: 'Second', rowCount: 2, columnCount: 1 });

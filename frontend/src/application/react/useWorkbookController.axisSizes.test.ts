@@ -31,6 +31,30 @@ describe('workbook axis size commands', () => {
     expect(result.current.formulaResults).toBe(results);
   });
 
+  it('undoes and redoes a committed row and column size batch as one persisted step', async () => {
+    const apiClient = persistedWorkbookClient(workbookWithSheets([sheet]));
+    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]), apiClient }));
+    const sizes = [{ axis: 'row' as const, axisId: row, size: 44 }, { axis: 'column' as const, axisId: column, size: 160 }];
+    const presentation = () => result.current.workbook.documents[sheet.id].presentation;
+    act(() => result.current.commands.writeAxisSizes(sheet.id, sizes));
+    await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+    expect(presentation()).toEqual({ rowHeights: { [row]: 44 }, columnWidths: { [column]: 160 } });
+    act(() => result.current.commands.undo());
+    expect(presentation()).toEqual({ rowHeights: {}, columnWidths: {} });
+    expect(result.current.canUndo).toBe(false);
+    await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+    expect((await apiClient.loadWorkbook()).documents[sheet.id].presentation).toEqual(presentation());
+    act(() => result.current.commands.redo());
+    expect(presentation()).toEqual({ rowHeights: { [row]: 44 }, columnWidths: { [column]: 160 } });
+    await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+    expect((await apiClient.loadWorkbook()).documents[sheet.id].presentation).toEqual(presentation());
+    act(() => result.current.commands.undo());
+    act(() => result.current.commands.writeAxisSizes(sheet.id, [{ axis: 'row', axisId: row, size: null }]));
+    expect(result.current.canRedo).toBe(true);
+    act(() => result.current.commands.writeAxisSizes(sheet.id, [{ axis: 'row', axisId: row, size: 55 }]));
+    expect(result.current.canRedo).toBe(false);
+  });
+
   it('preserves multiple sizing commits and uses structural revision before later saves', async () => {
     const first = deferred<SheetRevisionResponse>();
     const append = deferred<RowAppendResponse>();

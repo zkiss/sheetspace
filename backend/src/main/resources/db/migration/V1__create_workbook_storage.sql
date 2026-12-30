@@ -1,9 +1,9 @@
-CREATE TABLE workbook_functions (singleton_key INTEGER PRIMARY KEY CHECK (singleton_key = 1), definitions TEXT NOT NULL);
-INSERT INTO workbook_functions (singleton_key, definitions) VALUES (1, '[]');
-CREATE TABLE function_revisions (
-    name TEXT PRIMARY KEY COLLATE NOCASE,
-    id TEXT NOT NULL UNIQUE,
-    revision INTEGER NOT NULL CHECK (revision >= 0)
+CREATE TABLE workbook_functions (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    revision INTEGER NOT NULL CHECK (revision >= 0),
+    parameters TEXT NOT NULL,
+    body TEXT NOT NULL
 );
 
 CREATE TABLE workbook_metadata (

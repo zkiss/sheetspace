@@ -14,6 +14,7 @@ type AxisCreation = {
   axis: AxisKind;
   status: AxisCreationStatus;
   sequence: number;
+  historyReservation?: { identity: number; generation: number };
   failure?: unknown;
 };
 
@@ -70,6 +71,7 @@ class GridAxisCreationQueue {
     if (changed) { this.releaseSuperseded(); this.publish(); }
   }
   admitRecreation(sheetId: string) { this.missingSheets.delete(sheetId); }
+  confirmSheetRestored(sheetId: string) { this.deletingSheets.delete(sheetId); }
   executeAvailable(execute: (entry: AxisCreation) => Promise<void>) {
     const executions: Promise<void>[] = [];
     let entry = this.nextRunnable();
@@ -124,6 +126,7 @@ export function useGridAxisCreationOperations({
   currentWorkbook,
   persistenceCoordinator,
   reconcile,
+  reserveHistory,
   resolvedApiClient,
   setWorkbook,
 }: {
@@ -131,7 +134,8 @@ export function useGridAxisCreationOperations({
   hasPendingRecreation?: (sheetId: string) => boolean;
   currentWorkbook: () => Workbook;
   persistenceCoordinator: WorkbookPersistenceCoordinator;
-  reconcile: (entry: { kind: 'append-row'; sheetId: string; rowId: string } | { kind: 'append-column'; sheetId: string; columnId: string }) => void;
+  reconcile: (entry: { kind: 'append-row'; sheetId: string; rowId: string } | { kind: 'append-column'; sheetId: string; columnId: string }, reservation?: { identity: number; generation: number }) => void;
+  reserveHistory?: () => { identity: number; generation: number };
   resolvedApiClient: Partial<WorkbookApi>;
   setWorkbook: SetWorkbook;
 }) {
@@ -180,8 +184,8 @@ export function useGridAxisCreationOperations({
       });
       if (!response) return;
       recordRevision(response.sheetId, response.revision);
-      if ('rowId' in response) reconcileRef.current({ kind: 'append-row', sheetId: entry.sheetId, rowId: response.rowId });
-      else reconcileRef.current({ kind: 'append-column', sheetId: entry.sheetId, columnId: response.columnId });
+      if ('rowId' in response) reconcileRef.current({ kind: 'append-row', sheetId: entry.sheetId, rowId: response.rowId }, entry.historyReservation);
+      else reconcileRef.current({ kind: 'append-column', sheetId: entry.sheetId, columnId: response.columnId }, entry.historyReservation);
     });
   }, [createSorted, currentWorkbook, persistenceCoordinator, queue, recordRevision, resolvedApiClient]);
 
@@ -196,9 +200,9 @@ export function useGridAxisCreationOperations({
       if (!hasPendingRecreation?.(sheetId)) return;
     }
     queue.admitRecreation(sheetId);
-    queue.enqueue({ operationId: crypto.randomUUID(), sheetId, axis });
+    queue.enqueue({ operationId: crypto.randomUUID(), sheetId, axis, historyReservation: reserveHistory?.() });
     pump();
-  }, [currentWorkbook, hasPendingRecreation, persistenceCoordinator, pump, queue]);
+  }, [currentWorkbook, hasPendingRecreation, persistenceCoordinator, pump, queue, reserveHistory]);
 
   const creatingAxes: Record<string, CreatingGridAxes> = {};
   for (const entry of snapshot) {
@@ -222,6 +226,7 @@ export function useGridAxisCreationOperations({
     admitsOwner: (operationId: string) => queue.admitsOwner(operationId),
     hasUnsettledSheet: (sheetId: string) => queue.hasUnsettledSheet(sheetId),
     prepareSheetDeletion: (sheetId: string) => queue.prepareSheetDeletion(sheetId),
+    confirmSheetRestored: (sheetId: string) => queue.confirmSheetRestored(sheetId),
     saveStatus: failed ? 'failed' as const : saving ? 'saving' as const : 'saved' as const,
   };
 }

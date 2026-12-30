@@ -114,7 +114,6 @@ internal fun applyScopedLifecycle(current: WorkbookState, request: ScopedLifecyc
         functions = request.functions ?: current.functions,
         functionRevisions = if (request.functions == null) current.functionRevisions else emptyMap(),
     )
-    validateFunctionMembership(current, next)
     validateLifecycleWorkbook(next)
     return next
 }

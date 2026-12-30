@@ -32,8 +32,13 @@ export function submitOriginatingLifecycle<T extends { ok: true; value: Workbook
   forceSemanticHistory?: boolean;
 }) {
   const candidate = options.transform(options.before);
-  if (!candidate.ok || candidate.value === options.before || !(options.forceSemanticHistory || sheetsInOrder(options.before).some((sheet) => sheet.sorting?.length) || sheetsInOrder(candidate.value).some((sheet) => sheet.sorting?.length))) {
-    return options.submit(() => candidate, undefined, false, options.publication);
+  if (!candidate.ok || candidate.value === options.before) return options.submit(() => candidate, undefined, false, options.publication);
+  if (!options.forceSemanticHistory && !sheetsInOrder(options.before).some((sheet) => sheet.sorting?.length) && !sheetsInOrder(candidate.value).some((sheet) => sheet.sorting?.length)) {
+    if (!options.history.canRecordSemantic(options.before, candidate.value)) {
+      const rejected = { ok: false, reason: 'sorting-history-too-large' } as const;
+      return { result: rejected, completion: Promise.resolve(rejected) };
+    }
+    return options.submit(() => candidate, (before, after) => { options.history.recordSemantic(before, after); options.publish(); }, false, options.publication);
   }
   if (options.replayUnresolved) {
     const rejected = { ok: false, reason: 'pending-model-transition' } as const;

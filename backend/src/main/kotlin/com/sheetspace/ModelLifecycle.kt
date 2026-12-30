@@ -4,13 +4,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 
-internal fun validateFunctionMembership(current: WorkbookState, after: WorkbookState) {
-    if (current.functions == after.functions) return
-    requireLifecycle(after.documents.isNotEmpty() && current.documents.keys.none(after.documents::containsKey))
-    requireLifecycle(after.functions.size == current.functions.size + 1 && after.functions.dropLast(1) == current.functions)
-    requireLifecycle(current.functions.none { it.name.equals(after.functions.last().name, ignoreCase = true) })
-}
-
 internal fun validateLifecycleWorkbook(workbook: WorkbookState) {
     validateLifecycleStructure(workbook)
     requireLifecycle(calculatedTemplatesAreValid(workbook))
@@ -18,6 +11,7 @@ internal fun validateLifecycleWorkbook(workbook: WorkbookState) {
 
 private fun validateLifecycleStructure(workbook: WorkbookState) {
     requireLifecycle(workbook.manifest.version == WORKBOOK_SCHEMA_VERSION)
+    requireLifecycle(workbook.functions.map { it.name.lowercase() }.distinct().size == workbook.functions.size)
     requireLifecycle(workbook.documents.all { (id, sheet) -> id == sheet.id })
     requireLifecycle(workbook.documents.values.map { it.name.trim() }.distinct().size == workbook.documents.size)
     workbook.dataModels.forEach { (id, model) -> requireLifecycle(id == model.id && isValidDataModel(model)) }

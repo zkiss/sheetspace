@@ -9,14 +9,14 @@ import kotlin.test.assertEquals
 class ModelLifecycleSnapshotRoutesTest {
 
     @Test
-    fun `lifecycle retains functions and rejects unrelated declaration changes over HTTP`() = withSqliteStore { store ->
+    fun `lifecycle retains functions and rejects duplicate declarations over HTTP`() = withSqliteStore { store ->
         val definition = CustomFunction("example", emptyList(), "=@stable")
         store.seedWorkbook(extractionWorkbook().copy(functions = listOf(definition)))
         val before = store.loadWorkbookBundle()
         val after = extractedFrom(before)
         testApplication {
             application { module(DefaultWorkbookApplication(store)) }
-            val forged = after.copy(functions = listOf(definition.copy(body = "=@forged")))
+            val forged = after.copy(functions = listOf(definition, definition.copy(name = "EXAMPLE", body = "=@forged")))
             val rejected = client.put("/api/workbook/model-lifecycle") { jsonBody(lifecycleBody(before, forged)) }
             assertEquals(HttpStatusCode.BadRequest, rejected.status)
             assertEquals(before, store.loadWorkbookBundle())

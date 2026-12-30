@@ -1,3 +1,4 @@
+import { semantic } from './semanticWorkbook';
 import { describe, expect, it } from 'vitest';
 import { cellIdentityAt, cellIdentityKey } from '@workbook/core/cellIdentity';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
@@ -5,7 +6,7 @@ import { ContentHistory, CONTENT_HISTORY_MAX_BYTES, EXTRACTION_HISTORY_MAX_BYTES
 import { prepareUserFormula } from '@workbook/formula/formulaPreparation';
 import { calculatedProperty, declaration, modelWorkbook } from '@test-support/modelLifecycleFixtures';
 import { extractSelection } from './extractSelection';
-import { prepareExtractionReplay, replayDelta, semantic } from './extractionHistory';
+import { prepareExtractionReplay, replayDelta } from './extractionHistory';
 
 const ids = Array.from({ length: 8 }, (_, i) => `00000000-0000-0000-0000-${String(i + 1).padStart(12, '0')}`);
 function extraction(kind: 'cells' | 'rows' | 'columns', all = false) {

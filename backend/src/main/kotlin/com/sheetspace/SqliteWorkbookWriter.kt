@@ -70,16 +70,8 @@ internal class SqliteWorkbookWriter(
     }
 
     fun persistChanges(current: WorkbookState, updated: WorkbookState) {
-        if (current.functions != updated.functions || updated.functionRevisions.isNotEmpty() && current.functionRevisions != updated.functionRevisions) {
-            val revisions = updated.functions.associate { function ->
-                val supplied = updated.functionRevisions[function.name]
-                val previous = current.functionRevisions[function.name]
-                val oldFunction = current.functions.find { it.name == function.name }
-                val revision = supplied ?: previous?.let { it.copy(revision = it.revision + if (oldFunction == function) 0 else 1) }
-                    ?: FunctionRevision(java.util.UUID.randomUUID().toString(), 0)
-                function.name to revision
-            }
-            replaceFunctions(updated.functions, revisions)
+        if (current.functions.toSet() != updated.functions.toSet() || updated.functionRevisions.isNotEmpty() && current.functionRevisions != updated.functionRevisions) {
+            SqliteFunctionStorage(connection).persist(current, updated)
         }
         updated.dataModels.values.forEach { updatedModel ->
             val currentModel = current.dataModels[updatedModel.id]
@@ -109,24 +101,6 @@ internal class SqliteWorkbookWriter(
         }
 
         if (current.manifest != updated.manifest) replaceManifest(updated.manifest)
-    }
-
-    private fun replaceFunctions(functions: List<CustomFunction>, revisions: Map<String, FunctionRevision>) {
-        connection.prepareStatement("UPDATE workbook_functions SET definitions = ? WHERE singleton_key = 1").use { statement ->
-            statement.setString(1, Json.encodeToString(functions))
-            statement.executeUpdate()
-        }
-        connection.createStatement().use { it.executeUpdate("DELETE FROM function_revisions") }
-        connection.prepareStatement("INSERT INTO function_revisions (name, id, revision) VALUES (?, ?, ?)").use { statement ->
-            functions.forEach { function ->
-                val version = revisions.getValue(function.name)
-                statement.setString(1, function.name)
-                statement.setString(2, version.id)
-                statement.setLong(3, version.revision)
-                statement.addBatch()
-            }
-            statement.executeBatch()
-        }
     }
 
     private fun insertSheet(sheet: SheetDocument) {

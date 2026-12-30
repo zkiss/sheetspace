@@ -1,3 +1,4 @@
+import { canonicalFunctions } from '@workbook/core/model';
 import { afterEach, expect, it, vi } from 'vitest';
 import { sheetDocument, workbookWithSheets } from '@test-support/workbookFactories';
 import { decodeWorkbookBundle, encodeWorkbookBundle, workbookApi } from './workbookApi';
@@ -12,7 +13,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('loads global declarations exactly as stored', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(encodeWorkbookBundle(saved)))));
-  expect((await workbookApi.loadWorkbook()).functions).toEqual(functions);
+  expect((await workbookApi.loadWorkbook()).functions).toEqual(canonicalFunctions(functions));
 });
 
 it('sends only the declaration and target function revision', async () => {
@@ -20,7 +21,7 @@ it('sends only the declaration and target function revision', async () => {
   const fetch = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ declaration: functions[0], version: { id: 'function-1', revision: 3 } })))
     .mockResolvedValueOnce(new Response(JSON.stringify({ version: { id: 'function-1', revision: 3 } })));
   vi.stubGlobal('fetch', fetch);
-  expect((await workbookApi.setFunction(before, functions[0], 'Zero')).functions).toEqual([functions[1], functions[0]]);
+  expect((await workbookApi.setFunction(before, functions[0], 'Zero')).functions).toEqual(canonicalFunctions(functions));
   expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ declaration: functions[0], previousName: 'Zero', expected: { id: 'function-1', revision: 3 } });
   await workbookApi.deleteFunction(before, 'Zero');
   expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ name: 'Zero', expected: { id: 'function-1', revision: 3 } });
@@ -44,8 +45,8 @@ it.each([
 
 it('preserves invalid editable bodies and opaque canonical content without generating bindings', () => {
   const original = { ...saved, functions: [{ name: 'F', parameters: [], body: '=~{0061}+"~{oops}"' }, { name: 'SUM', parameters: [], body: '=broken(' }, { name: 'G', parameters: [], body: '' }], functionRevisions: { F: { id: 'f-id', revision: 0 }, SUM: { id: 'sum-id', revision: 0 }, G: { id: 'g-id', revision: 0 } } };
-  expect(decodeWorkbookBundle(encodeWorkbookBundle(original)).functions).toEqual(original.functions);
-  expect(decodeWorkbookBundle(encodeWorkbookBundle({ ...workbookWithSheets([]), functions, functionRevisions: saved.functionRevisions })).functions).toEqual(functions);
+  expect(decodeWorkbookBundle(encodeWorkbookBundle(original)).functions).toEqual(canonicalFunctions(original.functions));
+  expect(decodeWorkbookBundle(encodeWorkbookBundle({ ...workbookWithSheets([]), functions, functionRevisions: saved.functionRevisions })).functions).toEqual(canonicalFunctions(functions));
 });
 
 it('decodes a compact sheet creation response and rejects malformed success', async () => {
@@ -75,9 +76,9 @@ it('creates, edits and deletes a parameter-bearing function without disturbing o
   const afterCreate = await workbookApi.setFunction(saved, created);
   const afterEdit = await workbookApi.setFunction(afterCreate, edited, 'New');
   expect(afterEdit.functionRevisions).toEqual({ ...saved.functionRevisions, New: { id: 'new-id', revision: 1 } });
-  expect(afterEdit.functions).toEqual([...functions, edited]);
+  expect(afterEdit.functions).toEqual(canonicalFunctions([...functions, edited]));
   const afterDelete = await workbookApi.deleteFunction(afterEdit, 'New');
-  expect(afterDelete.functions).toEqual(functions);
+  expect(afterDelete.functions).toEqual(canonicalFunctions(functions));
   expect(afterDelete.functionRevisions).toEqual(saved.functionRevisions);
 });
 
@@ -119,4 +120,12 @@ it('creates the first function when optional function metadata is absent', async
   expect(after.functionRevisions).toEqual({ First: { id: 'first-id', revision: 0 } });
   expect(after.manifest).toEqual(before.manifest);
   expect(after.documents).toEqual(before.documents);
+});
+
+it('sorts a renamed function while reconciling its revision', async () => {
+  const renamed = { ...functions[0], name: 'Renamed', body: '=2' };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ declaration: renamed, version: { id: 'zero-id', revision: 1 } }))));
+  const result = await workbookApi.setFunction(saved, renamed, 'Zero');
+  expect(result.functions).toEqual(canonicalFunctions([renamed, functions[1]]));
+  expect(result.functionRevisions).toEqual({ Renamed: { id: 'zero-id', revision: 1 }, Many: saved.functionRevisions.Many });
 });

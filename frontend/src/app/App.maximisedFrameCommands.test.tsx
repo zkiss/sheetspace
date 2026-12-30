@@ -18,9 +18,7 @@ it.each([
   measuredElementGeometry(surface, { width: 800, height: 600 });
   const frame = screen.getByRole('article', { name: 'Sheet Inputs' });
   fireEvent.click(within(frame).getByRole('cell', { name: 'Inputs A1 empty cell' }));
-  fireEvent.keyDown(within(frame).getByRole('cell', { name: 'Inputs A1 empty cell' }), { key: 'F2' });
-  fireEvent.change(screen.getByRole('textbox', { name: 'Inputs A1 editor' }), { target: { value: 'changed' } });
-  fireEvent.keyDown(screen.getByRole('textbox', { name: 'Inputs A1 editor' }), { key: 'Enter' });
+  const originalValue = frame.getAttribute(attribute);
   fireEvent.click(document.querySelector<HTMLButtonElement>('.sheet-frame-active .sheet-frame-maximise')!, { detail: 1 });
   fireEvent.click(screen.getByRole('button', { name: 'Command palette' }));
   fireEvent.click(screen.getByRole('button', { name: command }));
@@ -33,9 +31,30 @@ it.each([
   restoreAndExpectNativeCentredFrame(frame, surface);
 
   fireEvent.click(document.querySelector<HTMLButtonElement>('.sheet-frame-active .sheet-frame-maximise')!, { detail: 1 });
+  const emptyCell = within(frame).getByRole('cell', { name: 'Inputs A1 empty cell' });
+  fireEvent.click(emptyCell);
+  fireEvent.keyDown(emptyCell, { key: 'F2' });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Inputs A1 editor' }), { target: { value: 'changed' } });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'Inputs A1 editor' }), { key: 'Enter' });
+  await waitFor(() => expect(within(frame).getByRole('cell', { name: 'Inputs A1 cell' })).toHaveTextContent('changed'));
+  await waitFor(() => expect(screen.getByRole('status', { name: 'All changes saved' })).toBeInTheDocument());
   fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
   await waitFor(() => expect(within(frame).getByRole('cell', { name: 'Inputs A1 empty cell' })).not.toHaveTextContent('changed'));
   expect(frame).toHaveAttribute(attribute, value);
+  expect(frame).toHaveAttribute('data-presented', 'true');
+  restoreAndExpectNativeCentredFrame(frame, surface);
+
+  fireEvent.click(document.querySelector<HTMLButtonElement>('.sheet-frame-active .sheet-frame-maximise')!, { detail: 1 });
+  fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+  await waitFor(() => expect(frame.getAttribute(attribute)).toBe(originalValue));
+  expect(within(frame).getByRole('cell', { name: 'Inputs A1 empty cell' })).toBeInTheDocument();
+  expect(frame).toHaveAttribute('data-presented', 'true');
+  restoreAndExpectNativeCentredFrame(frame, surface);
+
+  fireEvent.click(document.querySelector<HTMLButtonElement>('.sheet-frame-active .sheet-frame-maximise')!, { detail: 1 });
+  fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true, shiftKey: true });
+  await waitFor(() => expect(frame).toHaveAttribute(attribute, value));
+  expect(within(frame).getByRole('cell', { name: 'Inputs A1 empty cell' })).toBeInTheDocument();
   expect(frame).toHaveAttribute('data-presented', 'true');
   restoreAndExpectNativeCentredFrame(frame, surface);
 });

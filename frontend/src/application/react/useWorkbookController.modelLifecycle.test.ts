@@ -110,7 +110,7 @@ describe('model lifecycle controller wiring', () => {
     expect(result.current.formulaResults.two.A1?.display).toBe('14');
     expect(result.current.formulaResults.dependent.A1?.display).toBe('10');
     expect(cellRawContent(result.current.workbook.documents.one!, 'B1')).toBe('3');
-    expect(result.current.canUndo).toBe(false);
+    expect(result.current.canUndo).toBe(true);
     expect(result.current.canRedo).toBe(false);
     expect(result.current.contentHistoryFeedback).toBeUndefined();
     const reloaded = decodeWorkbookBundle(JSON.parse(JSON.stringify(encodeWorkbookBundle(await api.loadWorkbook()))));
@@ -259,7 +259,7 @@ describe('model lifecycle controller wiring', () => {
     });
     expect(result.current.canUndo).toBe(true);
     await act(async () => { await result.current.commands.bindSheetToModel('one', 'model').completion; });
-    expect(result.current.canUndo).toBe(false);
+    expect(result.current.canUndo).toBe(true);
     act(() => result.current.commands.updateCellContent('one', 'A1', '9'));
     act(() => result.current.commands.bindSheetToModel('one', 'model'));
     expect(result.current.canUndo).toBe(true);
@@ -279,7 +279,7 @@ describe('model lifecycle controller wiring', () => {
     await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
     act(() => { result.current.commands.appendRow('one'); });
     act(() => expect(result.current.commands.bindSheetToModel('one', 'model').result).toEqual({ ok: false, reason: 'pending-axis-creation' }));
-    expect(result.current.canUndo).toBe(true);
+    expect(result.current.canUndo).toBe(false);
     await act(async () => append.resolve({ sheetId: 'one', revision: 1, rowCount: 3, rowId: 'server-row' }));
     await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
     expect(result.current.workbook.documents.one!.modelId).toBeUndefined();
@@ -297,7 +297,7 @@ describe('model lifecycle controller wiring', () => {
     await waitFor(() => expect(result.current.saveStatus).toBe('failed'));
 
     act(() => expect(result.current.commands.bindSheetToModel('one', 'model').result).toEqual({ ok: false, reason: 'pending-axis-creation' }));
-    expect(result.current.canUndo).toBe(true);
+    expect(result.current.canUndo).toBe(false);
     expect(api.admitModelLifecycle).not.toHaveBeenCalled();
     expect(result.current.workbook.documents.one!.modelId).toBeUndefined();
 

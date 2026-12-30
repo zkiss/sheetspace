@@ -72,7 +72,7 @@ it('redoes the recorded permutation without re-sorting positional keys', async (
   expect(result.current.workbook.documents.s!.content.rows).toEqual(after);
 });
 
-it('preserves later frame presentation through sorting replay and does not sort on reload', async () => {
+it('undoes later frame changes before sorting and does not sort on reload', async () => {
   const sheet = sheetDocument({ id: 's', name: 'S', rowCount: 2, columnCount: 1, cells: { A1: '2', A2: '1' } });
   const workbook = workbookWithSheets([sheet]);
   const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementation(async (_before: Workbook, after: Workbook) => receipt(_before, after)) });
@@ -81,7 +81,9 @@ it('preserves later frame presentation through sorting replay and does not sort 
   const loaded = result.current.workbook;
   act(() => { result.current.commands.moveSheetFrame('s', { x: 41, y: 42 }); result.current.commands.undo(); });
   await waitFor(() => expect(result.current.canRedo).toBe(true));
-  expect(result.current.workbook.documents.s!.frame.position).toEqual({ x: 41, y: 42 });
+  expect(result.current.workbook.documents.s!.frame.position).toEqual(sheet.frame.position);
+  act(() => result.current.commands.undo());
+  await waitFor(() => expect(result.current.workbook.documents.s!.content.rows).toEqual(sheet.content.rows));
   const reloadApi = autosaveClient({ admitModelLifecycle: vi.fn() });
   const reloaded = renderHook(() => useWorkbookController({ initialWorkbook: loaded, apiClient: reloadApi }));
   expect(reloaded.result.current.workbook.documents.s!.content.rows).toEqual([...sheet.content.rows].reverse());

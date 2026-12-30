@@ -1,3 +1,4 @@
+import { canonicalFunctions } from '@workbook/core/model';
 import { recordGuards } from '@application/core/scopedRecord';
 import type { ScopedRecordResponse } from '@application/core/recordReplay';
 import { scopedLifecycleRequest, settleScopedLifecycle, type ScopedLifecycleResponse } from './scopedLifecycle';
@@ -205,9 +206,10 @@ export const workbookApi = {
     sheetId: string,
     visualScale: number,
     options: RevisionedMutationOptions = {},
+    position?: WorkspacePosition,
   ): Promise<SheetRevisionResponse> {
     return requestJson<SheetRevisionResponse>(`/api/sheets/${encodePathSegment(sheetId)}`, {
-      method: 'PATCH', body: JSON.stringify({ visualScale }), headers: revisionHeaders(options),
+      method: 'PATCH', body: JSON.stringify({ visualScale, ...(position && { position }) }), headers: revisionHeaders(options),
     });
   },
 
@@ -294,7 +296,7 @@ export function decodeWorkbookBundle(bundle: WorkbookBundleResponse): Workbook {
     documents: Object.fromEntries(decodedDocuments.map((document) => [document.id, document])),
     dataModels,
     modelRevisions: Object.fromEntries(bundle.dataModels.map((model) => [model.id, model.revision])),
-    functions: structuredClone(bundle.functions),
+    functions: canonicalFunctions(structuredClone(bundle.functions)),
     functionRevisions: structuredClone(functionRevisions),
   };
 }
@@ -408,7 +410,7 @@ export function encodeWorkbookBundle(workbook: Workbook): WorkbookBundleResponse
   return {
     manifest: workbook.manifest,
     dataModels: Object.values(workbook.dataModels ?? {}).map((model) => ({ ...model, revision: workbook.modelRevisions?.[model.id] ?? 0, columns: [...model.columns] })),
-    functions: structuredClone(workbook.functions ?? []),
+    functions: canonicalFunctions(structuredClone(workbook.functions ?? [])),
     functionRevisions: structuredClone(workbook.functionRevisions ?? {}),
     documents: workbook.manifest.sheetIds.map((id) => {
       const sheet = workbook.documents[id]!;

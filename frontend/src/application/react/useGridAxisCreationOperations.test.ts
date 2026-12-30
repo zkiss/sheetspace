@@ -65,8 +65,8 @@ describe('useGridAxisCreationOperations', () => {
     act(() => hook.result.current.appendColumn(sheet.id));
     await waitFor(() => expect(appendColumn).toHaveBeenCalledWith(sheet.id, { revision: 4 }));
 
-    expect(reconcile).toHaveBeenCalledWith({ kind: 'append-row', sheetId: sheet.id, rowId: 'default-row' });
-    expect(reconcile).toHaveBeenCalledWith({ kind: 'append-column', sheetId: sheet.id, columnId: 'default-column' });
+    expect(reconcile).toHaveBeenCalledWith({ kind: 'append-row', sheetId: sheet.id, rowId: 'default-row' }, undefined);
+    expect(reconcile).toHaveBeenCalledWith({ kind: 'append-column', sheetId: sheet.id, columnId: 'default-column' }, undefined);
     appendRow.mockRestore();
     appendColumn.mockRestore();
   });
@@ -89,7 +89,7 @@ describe('useGridAxisCreationOperations', () => {
 
     await waitFor(() => expect(appendRow).toHaveBeenCalledWith(sheet.id, { revision: 3 }));
     await waitFor(() => expect(hook.result.current.creatingAxes[sheet.id]).toBeUndefined());
-    expect(reconcile).toHaveBeenCalledWith({ kind: 'append-row', sheetId: sheet.id, rowId: 'server-row' });
+    expect(reconcile).toHaveBeenCalledWith({ kind: 'append-row', sheetId: sheet.id, rowId: 'server-row' }, undefined);
     expect(hook.result.current.saveStatus).toBe('saved');
   });
 
@@ -101,7 +101,7 @@ describe('useGridAxisCreationOperations', () => {
 
     await waitFor(() => expect(appendColumn).toHaveBeenCalledWith(sheet.id, { revision: 3 }));
     await waitFor(() => expect(hook.result.current.saveStatus).toBe('saved'));
-    expect(reconcile).toHaveBeenCalledWith({ kind: 'append-column', sheetId: sheet.id, columnId: 'server-column' });
+    expect(reconcile).toHaveBeenCalledWith({ kind: 'append-column', sheetId: sheet.id, columnId: 'server-column' }, undefined);
   });
 
   it('suppresses queued and future appends while a sheet deletion is prepared', async () => {
@@ -141,7 +141,7 @@ describe('useGridAxisCreationOperations', () => {
     act(() => hook.result.current.appendColumn(sheet.id));
     await waitFor(() => expect(appendColumn).toHaveBeenCalledOnce());
     await waitFor(() => expect(hook.result.current.saveStatus).toBe('saved'));
-    expect(reconcile).toHaveBeenCalledWith({ kind: 'append-column', sheetId: sheet.id, columnId: 'new-column' });
+    expect(reconcile).toHaveBeenCalledWith({ kind: 'append-column', sheetId: sheet.id, columnId: 'new-column' }, undefined);
   });
 
   it('does not issue a queued request after its sheet becomes missing', async () => {
@@ -176,7 +176,7 @@ it('holds workbook-wide ownership until the earlier backend append reconciles', 
   expect(result.current.creatingAxes.b?.rows).toHaveLength(1);
   await act(async () => { first.resolve({ sheetId: 'a', revision: 1, rowCount: 21, rowId: 'first' }); });
   await waitFor(() => expect(createSorted).toHaveBeenCalledTimes(2));
-  expect(reconcile).toHaveBeenCalledWith({ kind: 'append-row', sheetId: 'a', rowId: 'first' });
+  expect(reconcile).toHaveBeenCalledWith({ kind: 'append-row', sheetId: 'a', rowId: 'first' }, undefined);
   expect(appendRow).toHaveBeenCalledTimes(1);
 });
 
@@ -246,4 +246,32 @@ it('rejects queued aggregate owners while a foreign failure remains unresolved',
   act(() => result.current.discardUnsettled());
   await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
   expect(createSorted).toHaveBeenCalledTimes(1);
+});
+
+it('discards obsolete failed creation and its queued successor when deleting the sheet', async () => {
+  const row = deferred<{ sheetId: string; revision: number; rowCount: number; rowId: string }>();
+  const appendRow = vi.fn(() => row.promise);
+  const appendColumn = vi.fn();
+  const { hook, sheet, reconcile } = renderAxisOperations({ apiClient: { appendRow, appendColumn } });
+  act(() => { hook.result.current.appendRow(sheet.id); hook.result.current.appendColumn(sheet.id); });
+  await waitFor(() => expect(appendRow).toHaveBeenCalledOnce());
+  await act(async () => row.reject(new Error('offline')));
+  await waitFor(() => expect(hook.result.current.saveStatus).toBe('failed'));
+  act(() => hook.result.current.prepareSheetDeletion(sheet.id));
+  await waitFor(() => expect(hook.result.current.hasUnsettledSheet(sheet.id)).toBe(false));
+  expect(appendColumn).not.toHaveBeenCalled();
+  expect(reconcile).not.toHaveBeenCalled();
+});
+
+it('ignores a rejected in-flight creation after sheet deletion is prepared', async () => {
+  const row = deferred<{ sheetId: string; revision: number; rowCount: number; rowId: string }>();
+  const appendRow = vi.fn(() => row.promise);
+  const { hook, sheet, reconcile } = renderAxisOperations({ apiClient: { appendRow } });
+  act(() => hook.result.current.appendRow(sheet.id));
+  await waitFor(() => expect(appendRow).toHaveBeenCalledOnce());
+  act(() => hook.result.current.prepareSheetDeletion(sheet.id));
+  await act(async () => row.reject(new Error('obsolete')));
+  await waitFor(() => expect(hook.result.current.saveStatus).toBe('saved'));
+  expect(hook.result.current.hasUnsettledSheet(sheet.id)).toBe(false);
+  expect(reconcile).not.toHaveBeenCalled();
 });

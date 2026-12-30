@@ -76,7 +76,7 @@ it('replaces all sheets in one save, undoes and redoes, then reloads a fresh cop
   await waitFor(() => expect(originalSheet()).toBeInTheDocument());
   const restored: Workbook = await client.loadWorkbook();
   expect(restored.manifest.sheetIds).toEqual(original.manifest.sheetIds);
-  expect(restored.functions?.map(({ name }) => name)).toEqual(['BUDGET_STATUS']);
+  expect(restored.functions ?? []).toEqual([]);
   openCommand('Redo');
   fireEvent.click(screen.getByRole('button', { name: /^Redo(?: |$)/ }));
   await waitFor(() => expect(demoSheet()).toBeInTheDocument());
@@ -130,7 +130,7 @@ it('undoes and redoes formatting across demo replacement without losing saved ch
   expect(client.admitModelLifecycle).toHaveBeenCalledTimes(3);
 });
 
-it('reports a stale undo rather than dropping an untracked edit to the demo', async () => {
+it('undoes a demo sheet rename before undoing the demo replacement', async () => {
   const { client } = setup();
   confirmLoad();
   await waitFor(() => expect(demoSheet()).toBeInTheDocument());
@@ -142,9 +142,11 @@ it('reports a stale undo rather than dropping an untracked edit to the demo', as
   await waitFor(() => expect(screen.getByRole('article', { name: 'Sheet Renamed demo' })).toBeInTheDocument());
   openCommand('Undo');
   fireEvent.click(screen.getByRole('button', { name: /^Undo(?: |$)/ }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Undo or redo would overwrite those changes');
-  expect(screen.getByRole('article', { name: 'Sheet Renamed demo' })).toBeInTheDocument();
-  expect(client.admitModelLifecycle).toHaveBeenCalledOnce();
+  await waitFor(() => expect(demoSheet()).toBeInTheDocument());
+  openCommand('Undo');
+  fireEvent.click(screen.getByRole('button', { name: /^Undo(?: |$)/ }));
+  await waitFor(() => expect(originalSheet()).toBeInTheDocument());
+  expect(client.admitModelLifecycle).toHaveBeenCalledTimes(2);
 });
 
 it('offers the zero-input UK tax template separately and restores the studio demo on undo', async () => {
@@ -165,4 +167,29 @@ it('offers the zero-input UK tax template separately and restores the studio dem
   openCommand('Undo');
   fireEvent.click(screen.getByRole('button', { name: /^Undo(?: |$)/ }));
   await waitFor(() => expect(demoSheet()).toBeInTheDocument());
+});
+
+it('keeps an unrelated function and its revision through demo undo and redo', async () => {
+  const original = { ...workbookWithSheets([sheetDocument({ id: 'original', name: 'Original work', cells: { A1: '42' } })]),
+    functions: [{ name: 'MY_RATE', parameters: [], body: '=1' }],
+    functionRevisions: { MY_RATE: { id: crypto.randomUUID(), revision: 3 } } };
+  const client = persistedWorkbookClient(original);
+  render(<App initialWorkbook={original} apiClient={client} />);
+  confirmLoad();
+  await waitFor(() => expect(demoSheet()).toBeInTheDocument());
+  const loaded: Workbook = await client.loadWorkbook();
+  expect(loaded.functionRevisions?.MY_RATE).toEqual(original.functionRevisions.MY_RATE);
+  expect(loaded.functions?.map(({ name }) => name)).toEqual(['BUDGET_STATUS', 'MY_RATE']);
+  openCommand('Undo');
+  fireEvent.click(screen.getByRole('button', { name: /^Undo(?: |$)/ }));
+  await waitFor(() => expect(originalSheet()).toBeInTheDocument());
+  const undone: Workbook = await client.loadWorkbook();
+  expect(undone.functionRevisions?.MY_RATE).toEqual(original.functionRevisions.MY_RATE);
+  expect(undone.functions?.map(({ name }) => name)).toEqual(['MY_RATE']);
+  openCommand('Redo');
+  fireEvent.click(screen.getByRole('button', { name: /^Redo(?: |$)/ }));
+  await waitFor(() => expect(demoSheet()).toBeInTheDocument());
+  const redone: Workbook = await client.loadWorkbook();
+  expect(redone.functionRevisions?.MY_RATE).toEqual(original.functionRevisions.MY_RATE);
+  expect(redone.functions?.map(({ name }) => name)).toEqual(['BUDGET_STATUS', 'MY_RATE']);
 });

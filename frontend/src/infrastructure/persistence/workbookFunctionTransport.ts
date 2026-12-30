@@ -1,3 +1,4 @@
+import { canonicalFunctions } from '@workbook/core/model';
 import type { Workbook, FunctionRevision } from '@workbook/core/model';
 import { validLifecycleFunctions } from '@application/core/lifecycleFunctionValidation';
 
@@ -34,7 +35,7 @@ export function functionTransport(
       const revisions = { ...before.functionRevisions };
       if (old) delete revisions[old.declaration.name];
       revisions[result.declaration.name] = result.version;
-      return { ...before, functions: [...(before.functions ?? []).filter((fn) => fn !== old?.declaration), result.declaration], functionRevisions: revisions };
+      return { ...before, functions: canonicalFunctions(old ? (before.functions ?? []).map((fn) => fn === old.declaration ? result.declaration! : fn) : [...(before.functions ?? []), result.declaration]), functionRevisions: revisions };
     },
     async deleteFunction(before: Workbook, name: string): Promise<Workbook> {
       const old = previous(before, name);

@@ -5,7 +5,7 @@ import { sheetDocument, smallSheetDocument, workbookWithSheets } from '@test-sup
 import { useWorkbookController } from '@test-support/testWorkbookController';
 
 describe('structural deletion controller', () => {
-  it.each(['row', 'column'] as const)('applies %s deletion and clears cell history', async (axis) => {
+  it.each(['row', 'column'] as const)('replays %s deletion before the preceding cell edit', async (axis) => {
     const sheet = sheetDocument({ id: 's', name: 'Sheet', rowCount: 2, columnCount: 2 });
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]) }));
     act(() => { result.current.commands.updateCellContent('s', 'A1', '42'); });
@@ -16,9 +16,15 @@ describe('structural deletion controller', () => {
         ? result.current.commands.deleteRow('s', sheet.content.rows[0]!)
         : result.current.commands.deleteColumn('s', sheet.content.columns[0]!);
     });
-    expect((await submission.completion).ok).toBe(true);
+    await act(async () => { expect((await submission.completion).ok).toBe(true); });
     expect(result.current.workbook.documents.s.content[axis === 'row' ? 'rows' : 'columns']).toHaveLength(1);
-    expect(result.current.canUndo).toBe(false);
+    expect(result.current.canUndo).toBe(true);
+    act(() => result.current.commands.undo());
+    await waitFor(() => expect(result.current.workbook.documents.s.content[axis === 'row' ? 'rows' : 'columns'])
+      .toEqual(sheet.content[axis === 'row' ? 'rows' : 'columns']));
+    expect(Object.values(result.current.workbook.documents.s.content.cells)).toContain('42');
+    act(() => result.current.commands.undo());
+    expect(Object.values(result.current.workbook.documents.s.content.cells)).not.toContain('42');
   });
   it.each(['row', 'column'] as const)('rolls back a failed persisted %s deletion', async (axis) => {
     const sheet = sheetDocument({ id: 's', name: 'Sheet', rowCount: 2, columnCount: 2 });
@@ -96,4 +102,45 @@ it('rejects a stale identity before mutation and rolls back the entire sorted co
   expect(result.current.workbook.documents.s).toEqual(sheet);
   expect((await api.loadWorkbook()).documents.s).toEqual(sheet);
   expect(result.current.canUndo).toBe(false);
+});
+
+it('allows axis creation after undo successfully restores a deleted sheet', async () => {
+  const sheet = smallSheetDocument({ id: 's', name: 'Sheet' });
+  const workbook = workbookWithSheets([sheet]);
+  const api = persistedWorkbookClient(workbook);
+  const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
+  act(() => result.current.commands.deleteSheet(sheet.id));
+  await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+  act(() => result.current.commands.undo());
+  await waitFor(() => expect(result.current.workbook.documents.s).toBeDefined());
+  await waitFor(() => expect(result.current.canRedo).toBe(true));
+  act(() => result.current.commands.appendRow(sheet.id));
+  await waitFor(() => expect(result.current.workbook.documents.s!.content.rows).toHaveLength(sheet.content.rows.length + 1));
+  await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+  expect((await api.loadWorkbook()).documents.s!.content.rows).toEqual(result.current.workbook.documents.s!.content.rows);
+});
+
+it('allows axis creation after failed sheet deletion reloads the surviving sheet', async () => {
+  const sheet = smallSheetDocument({ id: 's', name: 'Sheet' });
+  const workbook = workbookWithSheets([sheet]);
+  const api = persistedWorkbookClient(workbook);
+  api.admitModelLifecycle.mockRejectedValueOnce(new Error('offline'));
+  const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
+  act(() => result.current.commands.deleteSheet(sheet.id));
+  await waitFor(() => expect(result.current.workbook.documents.s).toBeDefined());
+  await waitFor(() => expect(api.loadWorkbook).toHaveBeenCalled());
+  act(() => result.current.commands.appendRow(sheet.id));
+  await waitFor(() => expect(result.current.workbook.documents.s!.content.rows).toHaveLength(sheet.content.rows.length + 1));
+});
+
+it('rejects deletion of an absent sheet without persistence or history', () => {
+  const sheet = smallSheetDocument({ id: 's', name: 'Sheet' });
+  const workbook = workbookWithSheets([sheet]);
+  const api = persistedWorkbookClient(workbook);
+  const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbook, apiClient: api }));
+  act(() => expect(result.current.commands.deleteSheet('missing')).toEqual({ ok: false, reason: 'unknown-sheet' }));
+  expect(result.current.workbook).toEqual(workbook);
+  expect(result.current.canUndo).toBe(false);
+  expect(result.current.canRedo).toBe(false);
+  expect(api.admitModelLifecycle).not.toHaveBeenCalled();
 });

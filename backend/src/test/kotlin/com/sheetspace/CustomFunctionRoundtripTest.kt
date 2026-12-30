@@ -24,17 +24,20 @@ class CustomFunctionRoundtripTest {
                 store.seedWorkbook(testWorkbookOf(sheet).copy(functions = definitions))
             }
             SqliteWorkbookStore(path).use { store ->
-                assertEquals(definitions, store.loadWorkbookBundle().functions)
+                assertStoredFunctions(definitions, store)
+                val beforeReorder = store.loadWorkbookBundle()
+                store.updateWorkbook { it.copy(functions = definitions.reversed()) }
+                assertEquals(beforeReorder, store.loadWorkbookBundle())
                 store.writeCells(listOf(ExpectedSheetRevision(TEST_SHEET_1, 0)), listOf(sheet.cellWrite("A1", "=many(1,2,3,4)")))
                 store.updateWorkbook { it.replaceSheet(it.findSheet(sheet.id)!!.updateFrame { frame -> frame.update(position = WorkspacePosition(7.0, 8.0)) }) }
-                assertEquals(definitions, store.loadWorkbookBundle().functions)
+                assertStoredFunctions(definitions, store)
                 store.updateWorkbook { it.copy(functions = definitions.drop(1) + definitions.first().copy(body = "=changed")) }
-                assertEquals(definitions.drop(1) + definitions.first().copy(body = "=changed"), store.loadWorkbookBundle().functions)
+                assertStoredFunctions(definitions.drop(1) + definitions.first().copy(body = "=changed"), store)
                 store.updateWorkbook { it.copy(functions = emptyList()) }
                 assertEquals(emptyList(), store.loadWorkbookBundle().functions)
                 store.seedWorkbook(store.loadWorkbookBundle().copy(functions = definitions))
             }
-            SqliteWorkbookStore(path).use { store -> assertEquals(definitions, store.loadWorkbookBundle().functions) }
+            SqliteWorkbookStore(path).use { store -> assertStoredFunctions(definitions, store) }
         } finally {
             deleteSqliteArtifacts(path)
         }
@@ -61,11 +64,15 @@ class CustomFunctionRoundtripTest {
             if (replacement) store.seedWorkbook(store.loadWorkbookBundle().copy(functions = expected))
             else store.updateWorkbook { it.copy(functions = expected) }
         }
-        SqliteWorkbookStore(path).use { assertEquals(expected, it.loadWorkbookBundle().functions) }
+        SqliteWorkbookStore(path).use { assertStoredFunctions(expected, it) }
+    }
+
+    private fun assertStoredFunctions(expected: List<CustomFunction>, store: SqliteWorkbookStore) {
+        assertEquals(expected.sortedBy { it.name }, store.loadWorkbookBundle().functions)
     }
 
     @Test
-    fun `bundle snapshot preserves functions and lifecycle rejects alterations`() {
+    fun `bundle snapshot preserves functions and lifecycle allows guarded declaration changes`() {
         val initial = testWorkbookOf(testDocument(TEST_SHEET_1, "Inputs")).copy(functions = definitions)
         val encoded = Json.encodeToString(WorkbookReadTransportAdapter.bundle(initial))
         val decoded = Json.decodeFromString<WorkbookBundleResponse>(encoded).toLifecycleWorkbook()
@@ -73,7 +80,7 @@ class CustomFunctionRoundtripTest {
         assertFalse(sameWorkbookContent(initial, initial.copy(functions = emptyList())))
         val changed = initial.replaceSheet(initial.sheetsInOrder.first().rename("Changed"))
         assertEquals(changed.functions, reconcileModelLifecycle(initial, initial, changed).functions)
-        assertFailsWith<WorkbookApplicationException> { reconcileModelLifecycle(initial, initial, changed.copy(functions = emptyList())) }
+        assertEquals(emptyList(), reconcileModelLifecycle(initial, initial, changed.copy(functions = emptyList())).functions)
         assertFailsWith<WorkbookApplicationException> { reconcileModelLifecycle(initial, initial.copy(functions = emptyList()), initial) }
     }
 }

@@ -1,7 +1,8 @@
 import type { SortCriterion, Workbook } from '@workbook/core/model';
 import type { FormulaCalculation } from '@calculation/formulaCalculation';
 import { configureSorting } from '@application/core/configureSorting';
-import { replayDelta, semantic } from '@application/core/extractionHistory';
+import { replayDelta } from '@application/core/extractionHistory';
+import { semantic } from '@application/core/semanticWorkbook';
 import type { ContentHistory, ContentTransaction } from '@application/core/contentHistory';
 import type { SortingResult, SortingSubmission } from './workbookControllerTypes';
 
@@ -53,13 +54,14 @@ export function createSortingHistory(options: {
 }
 
 function replayMembership(current: Workbook, expected: Workbook, target: Workbook) {
-  const expectedProjection = semantic({ ...expected, functions: current.functions });
+  const project = (workbook: Workbook) => ({ ...semantic(workbook), dataModels: workbook.dataModels ?? {} });
+  const expectedProjection = project(expected);
   for (const [id, sheet] of Object.entries(expectedProjection.documents)) {
     const live = current.documents[id];
     if (!target.documents[id] && live) {
       sheet.frame = { ...sheet.frame, position: live.frame.position, size: live.frame.size };
     }
   }
-  const destination = { ...target, functions: current.functions };
-  return replayDelta(semantic(current), expectedProjection, semantic(destination), current, destination);
+  return replayDelta(project(current), expectedProjection, project(target),
+    { ...current, dataModels: current.dataModels ?? {} }, { ...target, dataModels: target.dataModels ?? {} });
 }

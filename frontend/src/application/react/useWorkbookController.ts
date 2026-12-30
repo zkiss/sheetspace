@@ -106,7 +106,9 @@ export function useWorkbookController({
   persistenceCoordinator.setRecovery({
     currentWorkbook: () => optimisticWorkbook.current,
     loadWorkbook: resolvedApiClient.loadWorkbook ?? workbookApi.loadWorkbook,
-    reconcile: (next) => setWorkbook(next, { kind: 'structure' }),
+    reconcile: (next) => {
+      setWorkbook(next, { kind: 'structure' }); for (const id of Object.keys(next.documents)) axisCreation.confirmSheetRestored(id);
+    },
   });
   const committedCalculation = useRef<FormulaCalculation | undefined>(undefined);
   committedCalculation.current ??= calculator ?? new FormulaCalculation();
@@ -117,13 +119,25 @@ export function useWorkbookController({
     workbook,
   });
   const publishHistory = () => { mixedHistory.clearFeedback(); setHistoryRevision((revision) => revision + 1); };
-  const resetHistory = () => { contentHistory.clear(); publishHistory(); };
+  const recordSemantic = (before: Workbook, after: Workbook, reservation?: { identity: number; generation: number }) => {
+    if (!contentHistory.canRecordSemantic(before, after)) contentHistory.clear();
+    else contentHistory.recordSemantic(before, after, reservation);
+    publishHistory();
+  };
+  const resetHistory = () => {
+    for (const id of Object.keys(optimisticWorkbook.current.documents)) axisCreation.confirmSheetRestored(id);
+    contentHistory.clear(); publishHistory(); };
   const lifecycle = useLifecycleSettlement({ current: optimisticWorkbook, setWorkbook, autosave: savedAutosave, resetHistory, reportReloadedFailure: () => setMutationFailure('save-failed') });
   const { createSheet, creatingFrames, hasPendingCreations, clearFailures: clearCreationFailures, saveStatus: creationSaveStatus } = useSheetCreationOperations({
     schedule: (request) => persistenceCoordinator.serializeWorkbook(request),
     currentWorkbook: () => optimisticWorkbook.current,
     resolvedApiClient,
-    settleCreation: (baseline, request, receipt) => settleSheetCreation({ baseline, request, receipt, current: () => optimisticWorkbook.current, coordinator: persistenceCoordinator, setWorkbook }),
+    reserveHistory: () => contentHistory.reserve(), settleCreation: (baseline, request, receipt, reservation) => {
+      const before = optimisticWorkbook.current;
+      const created = settleSheetCreation({ baseline, request, receipt, current: () => optimisticWorkbook.current, coordinator: persistenceCoordinator, setWorkbook });
+      if (created) recordSemantic(before, optimisticWorkbook.current, reservation);
+      return created;
+    },
   });
   const { isStartupLoading, retryStartupLoad, startupLoad } = useStartupWorkbookLoad({
     initialWorkbook,
@@ -185,16 +199,18 @@ export function useWorkbookController({
     return { ok: false, reason: 'pending-model-transition' };
   }
   const replayFenceBlocked = () => savedAutosave.reloading() || admissionFence.held || recordReplay.blocked() || recordDeletion.blocked() || functions.blocked();
-  function applyReconciliation(reconciliation: Parameters<typeof applyBackendWorkbookReconciliation>[1]) {
+  function applyReconciliation(reconciliation: Parameters<typeof applyBackendWorkbookReconciliation>[1], reservation?: { identity: number; generation: number }) {
     const before = optimisticWorkbook.current;
     const applied = applyResult(applyBackendWorkbookReconciliation(before, reconciliation));
-    if (!applied || reconciliation.kind !== 'append-row') return applied;
+    if (!applied) return applied;
+    if (reconciliation.kind !== 'append-row') { if (applied.changed) recordSemantic(before, optimisticWorkbook.current, reservation); return applied; }
     // The append route materializes and persists the derived row; the frontend only
     // mirrors it locally and never sends the protected write on the ordinary route.
     const next = materializeAppendedModelRow(applied.nextWorkbook, reconciliation.sheetId, reconciliation.rowId);
     if (next !== applied.nextWorkbook) {
       setWorkbook(next, { kind: 'structure' });
     }
+    if (applied.changed) recordSemantic(before, optimisticWorkbook.current, reservation);
     return applied;
   }
   function applyModelLifecycleTransition<T extends { ok: true; value: Workbook } | { ok: false }>(transform: (source: Workbook) => T, onSuccess?: (before: Workbook, after: Workbook) => void, protectEntryContents = false, publication?: import('./workbookControllerTypes').LifecyclePublication, options?: { axisOwner?: string; deferPublication?: boolean; reportFailure?: boolean }): Readonly<{ result: T | TransitionFailure; completion: Promise<T | TransitionFailure> }> {
@@ -229,6 +245,7 @@ export function useWorkbookController({
       setMutationFailure('pending-model-transition');
       return { ok: false, reason: 'pending-model-transition' };
     }
+    const before = optimisticWorkbook.current;
     const operation = { kind: 'delete-sheet', operationId: crypto.randomUUID(), sheetId } as const; const result = applyWorkbookOperation(optimisticWorkbook.current, operation);
     const sorted = submitSortedDeletion(optimisticWorkbook.current, result, (candidate) => applyOriginatingLifecycle(() => ({ ok: true as const, value: candidate }), undefined, () => entrySessions.remove(sheetId)).result);
     if (sorted) return sorted;
@@ -239,6 +256,7 @@ export function useWorkbookController({
     savedAutosave.supersedeSheetOperations(sheetId);
     axisCreation.prepareSheetDeletion(sheetId);
     savedAutosave.enqueue(operation.operationId, applied.persistence);
+    recordSemantic(before, applied.nextWorkbook);
     return result;
   }
   function renameSheetCommand(sheetId: string, name: string): RenameSheetResult {
@@ -257,7 +275,7 @@ export function useWorkbookController({
     hasPendingRecreation: savedAutosave.hasPendingRecreation,
     currentWorkbook: () => optimisticWorkbook.current,
     persistenceCoordinator,
-    reconcile: applyReconciliation,
+    reconcile: applyReconciliation, reserveHistory: () => contentHistory.reserve(),
     resolvedApiClient,
     setWorkbook,
   });
@@ -307,11 +325,19 @@ export function useWorkbookController({
   });
   const mixedHistory = useMixedHistory({
     current: optimisticWorkbook, setWorkbook, history: contentHistory,
-    enqueue: savedAutosave.enqueue, hasPending: () => lifecycle.hasPending() || replayFenceBlocked(), hasPendingAxisCreation: axisCreation.hasUnsettledSheet,
+    enqueue: savedAutosave.enqueue, hasPending: () => lifecycle.hasPending() || replayFenceBlocked() || hasPendingCreations() || axisCreation.hasUnsettled(), hasPendingAxisCreation: axisCreation.hasUnsettledSheet,
     admissionLocks, setMutationFailure, setContentHistoryFeedback,
     setCellFeedback: setContentHistoryFeedback, applyResult, formulaResults,
     submit: (transform, success) => applyModelLifecycleTransition(transform, success, true),
     publishHistory: () => setHistoryRevision((revision) => revision + 1),
+    replayFunction: (transaction, direction) => {
+      const submission = transaction.functionChange && functions.replay(transaction.functionChange, direction);
+      if (!submission?.result.ok) { setMutationFailure('stale-history'); return; }
+      void submission.completion.then((result) => {
+        if (result.ok) { if (contentHistory.commitGuarded(direction, transaction.identity)) { setMutationFailure(undefined); publishHistory(); } }
+        else setMutationFailure('history-save-failed');
+      });
+    },
     replayRecord: recordReplay.replay, replaySemantic: (transaction, direction) => sortingHistory.replay(transaction, direction),
   });
   const recordDeletion = useRecordDeletion({
@@ -332,6 +358,7 @@ export function useWorkbookController({
       setFunction: resolvedApiClient.setFunction ?? workbookApi.setFunction, deleteFunction: resolvedApiClient.deleteFunction ?? workbookApi.deleteFunction,
       reconcile: (next) => setWorkbook(next, { kind: 'structure' }) },
     run: (execute) => admissionFence.run({ hasUnsettled: functionDurableOwnerBlocked, hasFailedSaves: savedAutosave.hasFailedSaves, execute }),
+    confirmed: (change) => { if (contentHistory.recordFunction(change)) publishHistory(); },
     blockedByOther: () => admissionFence.held || functionDurableOwnerBlocked() || Object.keys(optimisticWorkbook.current.documents).some((id) => entrySessions.hasUnfinished(id)),
   });
   function functionDurableOwnerBlocked() { return lifecycle.hasPending() || hasPendingCreations() || axisCreation.hasUnsettled() || isStartupLoading() || recordReplay.blocked() || recordDeletion.blocked() || admissionLocks.current.size > 0; }
@@ -341,7 +368,10 @@ export function useWorkbookController({
     blocked: () => replayFenceBlocked() || lifecycle.hasPending() || isStartupLoading(), calculator: committedCalculation.current!,
     hasUnfinishedEntries: () => Object.keys(optimisticWorkbook.current.documents).some((id) => entrySessions.hasUnfinished(id)), validate: transitionRejection,
   });
-  const sortingHistory = createSortingHistory({ submit: (transform, success) => applyModelLifecycleTransition(transform, success, true), history: contentHistory, calculation: committedCalculation.current!, publish: publishHistory, publishReplay: (before, after) => { publishHistory(); setContentHistoryFeedback(snapshotCellHistoryFeedback(before, after, formulaResults)); }, reportReplayFailure: setMutationFailure });
+  const sortingHistory = createSortingHistory({ submit: (transform, success) => applyModelLifecycleTransition(transform, success, true), history: contentHistory, calculation: committedCalculation.current!, publish: publishHistory, publishReplay: (before, after) => {
+    for (const id of Object.keys(after.documents)) if (!before.documents[id]) axisCreation.confirmSheetRestored(id);
+    publishHistory(); setContentHistoryFeedback(snapshotCellHistoryFeedback(before, after, formulaResults));
+  }, reportReplayFailure: setMutationFailure });
   const creationFailed = creationSaveStatus === 'failed' || axisCreation.saveStatus === 'failed'; const creationSaving = creationSaveStatus === 'saving' || axisCreation.saveStatus === 'saving';
   return {
     entrySessions: Object.fromEntries(Object.values(workbook.documents).flatMap((sheet) => {
@@ -442,7 +472,7 @@ export function useWorkbookController({
       renameSheet: renameSheetCommand,
       retryFailedSaves: () => { if (replayFenceBlocked() || hasPendingCreations() || axisCreation.hasRunning()) setMutationFailure('pending-model-transition'); else { void savedAutosave.retryFailedSaves().then((reloaded) => { if (reloaded) { functions.dismissError(); clearCreationFailures(); axisCreation.discardUnsettled(); resetHistory(); } }); } },
       resizeSheetFrame: (sheetId, position, size) => applyAction({ kind: 'resize-sheet-frame', sheetId, position, size }),
-      setSheetVisualScale: (sheetId, visualScale) => applyAction({ kind: 'set-sheet-visual-scale', sheetId, visualScale }),
+      setSheetVisualScale: (sheetId, visualScale, position) => applyAction({ kind: 'set-sheet-visual-scale', sheetId, visualScale, ...(position && { position }) }),
       undo: () => { if (!recordDeletion.blocked() && !functions.blocked()) { mixedHistory.replay('undo'); } },
       redo: () => { if (!recordDeletion.blocked() && !functions.blocked()) { mixedHistory.replay('redo'); } },
       updateCellContent,
@@ -450,8 +480,8 @@ export function useWorkbookController({
       writeStoredCells: (writes) => storedWriteResult(applyAction({ kind: 'write-cells', writes }, true, true)),
     },
     canRetryFailedSaves: savedAutosave.hasRetryableFailures || creationFailed || Boolean(functions.state.error),
-    canUndo: !functions.blocked() && !recordDeletion.blocked() && !recordReplay.blocked() && !lifecycle.hasPending() && contentHistory.canUndo,
-    canRedo: !functions.blocked() && !recordDeletion.blocked() && !recordReplay.blocked() && !lifecycle.hasPending() && contentHistory.canRedo,
+    canUndo: !functions.blocked() && !recordDeletion.blocked() && !recordReplay.blocked() && !lifecycle.hasPending() && !hasPendingCreations() && !axisCreation.hasUnsettled() && contentHistory.canUndo,
+    canRedo: !functions.blocked() && !recordDeletion.blocked() && !recordReplay.blocked() && !lifecycle.hasPending() && !hasPendingCreations() && !axisCreation.hasUnsettled() && contentHistory.canRedo,
     contentHistoryFeedback: lifecycle.hasPending() ? undefined : contentHistoryFeedback,
     orderReplayFailure: mixedHistory.orderFailure,
     recordReplay: recordReplay.state,

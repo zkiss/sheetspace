@@ -57,7 +57,7 @@ export type WorkbookCommands = {
   undo: () => void;
   redo: () => void;
   resizeSheetFrame: (sheetId: string, position: WorkspacePosition, frameSize: SheetFrameSize) => WorkbookOperationResult;
-  setSheetVisualScale: (sheetId: string, visualScale: number) => WorkbookOperationResult;
+  setSheetVisualScale: (sheetId: string, visualScale: number, position?: WorkspacePosition) => WorkbookOperationResult;
   updateCellContent: (sheetId: string, cellKey: CellKey, raw: string) => CellWriteResult;
   writeCells: (writes: readonly { sheetId: string; rowId: string; columnId: string; raw: string }[]) => CellWriteResult; writeStoredCells: WorkbookCommands['writeCells'];
 };

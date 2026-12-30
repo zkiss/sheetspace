@@ -1,3 +1,4 @@
+import { canonicalFunctions } from '@workbook/core/model';
 import type { Workbook, FunctionRevision } from '@workbook/core/model';
 import type { DataModelResponse, SheetDocumentResponse, WorkbookBundleResponse } from './workbookWireTypes';
 
@@ -61,7 +62,7 @@ export function scopedLifecycleRequest(before: WorkbookBundleResponse, after: Wo
   const deltas = sheets.changed.flatMap((sheet) => { const old = oldSheets.get(sheet.id); const delta = old && sheetDelta(old, sheet); return delta ? [delta] : []; });
   const deltaIds = new Set(deltas.map(({ sheetId }) => sheetId));
   const documents = sheets.changed.filter((sheet) => !deltaIds.has(sheet.id));
-  const functionsChanged = semantic(before.functions) !== semantic(after.functions);
+  const functionsChanged = semantic(canonicalFunctions(before.functions)) !== semantic(canonicalFunctions(after.functions));
   const membershipChanged = semantic(before.manifest.sheetIds) !== semantic(after.manifest.sheetIds);
   const changedModels = new Set([...models.changed, ...models.deleted].map((model) => model.id));
   const changedSheets = new Set([...sheets.changed, ...sheets.deleted].map((sheet) => sheet.id));
@@ -87,7 +88,7 @@ export function scopedLifecycleRequest(before: WorkbookBundleResponse, after: Wo
     documents, sheetDeltas: deltas, deletedSheetIds: sheets.deleted.map(({ id }) => id),
     dataModels: models.changed, deletedModelIds: models.deleted.map(({ id }) => id),
     ...(membershipChanged ? { sheetIds: after.manifest.sheetIds } : {}),
-    ...(functionsChanged ? { functions: after.functions } : {}),
+    ...(functionsChanged ? { functions: canonicalFunctions(after.functions) } : {}),
   };
 }
 
@@ -103,8 +104,13 @@ export function settleScopedLifecycle(before: Workbook, after: Workbook, request
     const names = request.functions!.map(({ name }) => name), versions = Object.values(response.functionRevisions);
     if (!sameIds(Object.keys(response.functionRevisions), names) || new Set(versions.map(({ id }) => id)).size !== versions.length
       || versions.some(({ id, revision }) => !id || !Number.isSafeInteger(revision) || revision < 0)
-      || request.guards.functions.some(({ name, version }) => response.functionRevisions?.[name] &&
-        (response.functionRevisions[name].id !== version.id || response.functionRevisions[name].revision !== version.revision))) throw new Error('Invalid scoped lifecycle response.');
+      || request.functions!.some((declaration) => {
+        const old = before.functions?.find(({ name }) => name === declaration.name);
+        const prior = old && before.functionRevisions?.[old.name];
+        const version = response.functionRevisions![declaration.name];
+        return prior ? version.id !== prior.id || version.revision !== prior.revision + (semantic(old) === semantic(declaration) ? 0 : 1)
+          : version.revision !== 0 || request.guards.functions.some((guard) => guard.version.id === version.id);
+      })) throw new Error('Invalid scoped lifecycle response.');
   }
   const documents = { ...after.documents };
   for (const { sheetId, revision } of response.sheets) {
@@ -125,5 +131,5 @@ export function settleScopedLifecycle(before: Workbook, after: Workbook, request
       return version ? [[name, version]] : [];
     }),
   );
-  return { ...after, documents, modelRevisions, functionRevisions, manifest: { ...after.manifest, revision: response.membershipRevision ?? after.manifest.revision }, };
+  return { ...after, ...(after.functions && { functions: canonicalFunctions(after.functions) }), documents, modelRevisions, functionRevisions, manifest: { ...after.manifest, revision: response.membershipRevision ?? after.manifest.revision }, };
 }

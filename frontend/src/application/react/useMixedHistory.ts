@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { FormulaEvaluationSnapshot } from '@calculation/formulaValue';
 import { applyWorkbookOperation, replayCellPersistenceWrites, type AppliedWorkbookOperation, type WorkbookOperationResult } from '@application/core/userActions';
+import { replayWorkbookOperation } from '@application/core/replayWorkbookOperation';
 import { createAxisReorder } from './axisReorder';
 import { useExtractionReplay } from './useExtractionReplay';
 import { cellHistoryFeedback, scopedHistoryFeedback } from './cellHistoryFeedback';
@@ -9,12 +10,14 @@ import type { WorkbookController } from './workbookControllerTypes';
 type AxisOptions = Parameters<typeof createAxisReorder>[0];
 type ExtractionOptions = Parameters<typeof useExtractionReplay>[0];
 
-export function useMixedHistory(options: Omit<AxisOptions, 'setReplayFailure' | 'clearOtherFailures'> & {
+export function useMixedHistory(options: Omit<AxisOptions, 'setReplayFailure' | 'clearOtherFailures' | 'setMutationFailure'> & {
+  setMutationFailure: (failure: WorkbookController['mutationFailure']) => void;
   submit: ExtractionOptions['submit'];
   applyResult: (result: WorkbookOperationResult) => AppliedWorkbookOperation | undefined;
   formulaResults: FormulaEvaluationSnapshot;
   setCellFeedback: (feedback: WorkbookController['contentHistoryFeedback']) => void;
   replaySemantic: (transaction: import('@application/core/contentHistory').ContentTransaction, direction: 'undo' | 'redo') => void;
+  replayFunction: (transaction: import('@application/core/contentHistory').ContentTransaction, direction: 'undo' | 'redo') => void;
   replayRecord: (transaction: import('@application/core/contentHistory').ContentTransaction, direction: 'undo' | 'redo') => void;
 }) {
   const [orderFailure, setOrderFailure] = useState<WorkbookController['orderReplayFailure']>();
@@ -42,18 +45,43 @@ export function useMixedHistory(options: Omit<AxisOptions, 'setReplayFailure' | 
     const transaction = direction === 'undo' ? options.history.peekUndo() : options.history.peekRedo();
     if (!transaction) return;
     if ((transaction.kind === 'semantic' || transaction.kind === 'model-record') && options.hasPending()) return;
+    if (transaction.kind === 'function') { if (!options.hasPending()) options.replayFunction(transaction, direction); return; }
     if (transaction.kind === 'semantic') return options.replaySemantic(transaction, direction);
     if (transaction.kind === 'model-record') return options.replayRecord(transaction, direction);
     if (transaction.kind === 'extraction') return extraction.replay(transaction, direction);
     if (transaction.kind === 'axis-order' && transaction.order) return axis.replay(transaction.order, direction);
     if (options.hasPending()) return;
-    const formatSheetId = transaction.formatting?.sheetId;
-    if ((formatSheetId && options.admissionLocks.current.has(formatSheetId))
+    const presentationSheetId = transaction.formatting?.sheetId ?? transaction.axisSize?.sheetId;
+    if ((presentationSheetId && options.admissionLocks.current.has(presentationSheetId))
+      || transaction.affected.sheetIds.some((id) => options.admissionLocks.current.has(id))
       || transaction.writes.some((write) => options.admissionLocks.current.has(write.sheetId))) {
       options.setMutationFailure('pending-model-transition');
       return;
     }
     const source = options.current.current;
+    if (transaction.kind === 'operation' && transaction.operation) {
+      const { before, after } = transaction.operation;
+      const result = replayWorkbookOperation(source, direction === 'undo' ? after : before, direction === 'undo' ? before : after);
+      if (!result.ok || !result.value.persistence) { options.setMutationFailure('stale-history'); return; }
+      options.applyResult(result);
+      options.enqueue(crypto.randomUUID(), result.value.persistence);
+      options.setMutationFailure(undefined);
+      completeReplay(direction, transaction.identity, undefined);
+      return;
+    }
+    if (transaction.kind === 'axis-size' && transaction.axisSize) {
+      const { sheetId, before, after } = transaction.axisSize;
+      const operationId = crypto.randomUUID();
+      const result = applyWorkbookOperation(source, { kind: 'write-axis-sizes', operationId, sheetId, writes: direction === 'undo' ? before : after });
+      if (!result.ok) return;
+      if (result.value.changed && result.value.persistence) {
+        options.applyResult(result);
+        options.enqueue(operationId, result.value.persistence);
+      }
+      options.setMutationFailure(undefined);
+      completeReplay(direction, transaction.identity, undefined);
+      return;
+    }
     if (transaction.kind === 'formatting' && transaction.formatting) {
       const { sheetId, before, after } = transaction.formatting;
       const operationId = crypto.randomUUID();

@@ -46,9 +46,9 @@ describe('modifier resize scaling', () => {
     expect(commands.resizeSheetFrame).not.toHaveBeenCalled();
     act(() => result.current.stopSheetFrameResize(end));
     expect(commands.setSheetVisualScale).toHaveBeenCalledOnce();
-    expect(commands.setSheetVisualScale).toHaveBeenCalledWith('inputs', 1);
-    if (direction.horizontal === -1 || direction.vertical === -1) expect(commands.moveSheetFrame).toHaveBeenCalledWith('inputs', expectedPosition);
-    else expect(commands.moveSheetFrame).not.toHaveBeenCalled();
+    if (direction.horizontal === -1 || direction.vertical === -1) expect(commands.setSheetVisualScale).toHaveBeenCalledWith('inputs', 1, expectedPosition);
+    else expect(commands.setSheetVisualScale).toHaveBeenCalledWith('inputs', 1);
+    expect(commands.moveSheetFrame).not.toHaveBeenCalled();
     expect(result.current.interactionPinnedSheetId).toBeNull();
   });
 

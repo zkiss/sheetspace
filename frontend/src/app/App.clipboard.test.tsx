@@ -148,6 +148,72 @@ describe('App grid clipboard integration', () => {
     expect(vi.mocked(apiClient.writeCells).mock.calls[0]?.[1]).toHaveLength(1);
   });
 
+  it('pastes an internal rectangle at the top-left rather than the active corner of a selection, rebasing formulas and clearing blanks', async () => {
+    const sheet = { ...positionedSheet('inputs', 'Inputs', { x: 48, y: 96 }), columnCount: 5, rowCount: 4,
+      cells: { A1: '2', B1: '=@A[1]', C1: 'text', B2: '', C2: 'last', C3: '7', D4: 'replace me' } };
+    const apiClient = autosaveClient();
+    render(<App initialWorkbook={workbookWithLegacyFormulaFixtures([sheet])} apiClient={apiClient} />);
+    const frame = screen.getByRole('article', { name: 'Sheet Inputs' });
+    const cell = (key: string) => frame.querySelector<HTMLElement>(`[data-cell-key="${key}"]`)!;
+    const copied = clipboardData();
+    fireEvent.click(cell('B1'));
+    fireEvent.click(cell('C2'), { shiftKey: true });
+    fireEvent.copy(cell('C2'), { clipboardData: copied });
+    expect(copied.getData('text/plain')).toBe('=@A[1]\ttext\n\tlast');
+    fireEvent.click(cell('D3'));
+    fireEvent.click(cell('E4'), { shiftKey: true });
+    fireEvent.paste(cell('E4'), { clipboardData: copied });
+    await waitFor(() => expect(apiClient.writeCells).toHaveBeenCalledTimes(1));
+    expect(cell('D3')).toHaveTextContent('7');
+    expect(cell('E3')).toHaveTextContent('text');
+    expect(cell('D4')).toBeEmptyDOMElement();
+    expect(cell('E4')).toHaveTextContent('last');
+  });
+
+  it('rejects out-of-bounds formula and range pastes without changing cells', () => {
+    const sheet = { ...positionedSheet('inputs', 'Inputs', { x: 48, y: 96 }), columnCount: 3, rowCount: 1,
+      cells: { A1: '2', B1: '=@A[1]', C1: 'keep' } };
+    const apiClient = autosaveClient();
+    render(<App initialWorkbook={workbookWithLegacyFormulaFixtures([sheet])} apiClient={apiClient} />);
+    const frame = screen.getByRole('article', { name: 'Sheet Inputs' });
+    const cell = (key: string) => frame.querySelector<HTMLElement>(`[data-cell-key="${key}"]`)!;
+    const copied = clipboardData();
+    fireEvent.click(cell('B1'));
+    fireEvent.copy(cell('B1'), { clipboardData: copied });
+    fireEvent.click(cell('A1'));
+    fireEvent.paste(cell('A1'), { clipboardData: copied });
+    expect(screen.getByRole('alert')).toHaveTextContent('relative reference');
+    expect(cell('A1')).toHaveTextContent('2');
+    fireEvent.click(cell('C1'));
+    fireEvent.paste(cell('C1'), { clipboardData: clipboardData({ 'text/plain': 'one\ttwo' }) });
+    expect(screen.getByRole('alert')).toHaveTextContent('does not fit');
+    expect(cell('C1')).toHaveTextContent('keep');
+    expect(apiClient.writeCells).not.toHaveBeenCalled();
+  });
+
+  it('cuts and pastes through cell context menus using the shared clipboard path', async () => {
+    const sheet = { ...positionedSheet('inputs', 'Inputs', { x: 48, y: 96 }), columnCount: 2, rowCount: 1,
+      cells: { A1: 'move', B1: 'replace' } };
+    const apiClient = autosaveClient();
+    let content: Parameters<typeof systemClipboard.write>[0] | undefined;
+    vi.spyOn(systemClipboard, 'canWrite').mockReturnValue(true);
+    vi.spyOn(systemClipboard, 'canRead').mockReturnValue(true);
+    vi.spyOn(systemClipboard, 'write').mockImplementation(async (value) => { content = value; });
+    vi.spyOn(systemClipboard, 'read').mockImplementation(async () => content!);
+    render(<App initialWorkbook={workbookWithLegacyFormulaFixtures([sheet])} apiClient={apiClient} />);
+    const frame = screen.getByRole('article', { name: 'Sheet Inputs' });
+    const cell = (key: string) => frame.querySelector<HTMLElement>(`[data-cell-key="${key}"]`)!;
+    fireEvent.contextMenu(cell('A1'));
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Cut selection' }));
+    await waitFor(() => expect(content?.text).toBe('move'));
+    fireEvent.contextMenu(cell('B1'));
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Paste' }));
+    await waitFor(() => expect(cell('B1')).toHaveTextContent('move'));
+    expect(cell('A1')).toBeEmptyDOMElement();
+    await waitFor(() => expect(apiClient.writeCells).toHaveBeenCalledTimes(1));
+    vi.restoreAllMocks();
+  });
+
   it('keeps copy and paste inside a live editor browser-native', () => {
     const sheet = {
       ...positionedSheet('inputs', 'Inputs', { x: 48, y: 96 }),

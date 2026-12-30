@@ -25,8 +25,12 @@ export type ClipboardCopyResult = { ok: true; value: ClipboardCopy } | { ok: fal
  */
 export function encodeTsv(input: readonly (readonly string[])[] | string): string {
   const rows = typeof input === 'string' ? [[input]] : input;
-  const width = Math.max(0, ...rows.map((row) => row.length));
-  return rows.map((row) => Array.from({ length: width }, (_, index) => quoteField(row[index] ?? '')).join('\t')).join('\n');
+  const width = Math.max(1, ...rows.map((row) => row.length));
+  return rows.map((row, rowIndex) => {
+    // An empty final one-column record otherwise looks like a terminal row delimiter.
+    if (width === 1 && rowIndex === rows.length - 1 && rows.length > 1 && !row[0]) return '""';
+    return Array.from({ length: width }, (_, index) => quoteField(row[index] ?? '')).join('\t');
+  }).join('\n');
 }
 
 /** Decodes TSV without losing quoted delimiters, embedded newlines, or empty fields. */

@@ -1,3 +1,4 @@
+import { canonicalFunctions } from '@workbook/core/model';
 import { bindSheetToModel } from '@application/core/modelLifecycle';
 import { columnIndexToLabel } from '@workbook/core/address';
 import { cellIdentityAt, cellIdentityKey } from '@workbook/core/cellIdentity';
@@ -68,7 +69,7 @@ const budgetStatusFunction: CustomFunction = {
 };
 
 function demoBudgetFunction(existing: readonly CustomFunction[]): CustomFunction {
-  const matching = existing.find((fn) => /^BUDGET_STATUS(?:_\d+)?$/i.test(fn.name)
+  const matching = canonicalFunctions(existing).find((fn) => /^BUDGET_STATUS(?:_\d+)?$/i.test(fn.name)
     && fn.body === budgetStatusFunction.body && fn.parameters.length === budgetStatusFunction.parameters.length
     && fn.parameters.every(({ name, type }, index) => {
       const parameter = budgetStatusFunction.parameters[index];
@@ -95,7 +96,7 @@ export function buildStudioDemoWorkbook(existingFunctions: readonly CustomFuncti
     manifest: { version: WORKBOOK_SCHEMA_VERSION, revision: 0, sheetIds: sheets.map(({ id }) => id) },
     dataModels: { [timeModel.id]: timeModel, [expenseModel.id]: expenseModel },
     documents: Object.fromEntries(sheets.map((sheet) => [sheet.id, sheet])),
-    functions: existingFunctions.includes(budgetStatus) ? existingFunctions : [...existingFunctions, budgetStatus],
+    functions: canonicalFunctions(existingFunctions.includes(budgetStatus) ? existingFunctions : [...existingFunctions, budgetStatus]),
   };
   workbook = buildBoundSheet(workbook, TEAM_TIME_SHEET, timeModel, TEAM_TIME);
   workbook = buildBoundSheet(workbook, FREELANCE_TIME_SHEET, timeModel, FREELANCE_TIME);
@@ -323,7 +324,7 @@ function sumTimeSheets(columnName: string, criterionRow: number): string {
 
 function sourceColumn(sheetName: string, columnName: string): string {
   const column = formatPropertyReferenceToken(columnName);
-  return `@'${sheetName}'!${column}[#1]:${column}`;
+  return `@'${sheetName}'!$${column}[#$1]:$${column}`;
 }
 
 function sumIf(sheetName: string, rangeColumn: string, criterion: string, sumColumn: string): string {

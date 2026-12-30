@@ -117,7 +117,7 @@ describe('useWorkbookController calculated writes', () => {
     await waitFor(() => expect(apiClient.writeCells).not.toHaveBeenCalled());
   });
 
-  it('invalidates the editing history when a model transition claims the edited column', async () => {
+  it('undoes a model binding before the earlier edit it protects', async () => {
     const sheet = sheetDocument({ id: 'sheet', name: 'Sheet', rowCount: 2, columnCount: 3, cells: { A1: '3' } });
     const workbook: Workbook = { ...workbookWithSheets([sheet]), dataModels: { model } };
     const apiClient = persistedWorkbookClient(workbook);
@@ -130,9 +130,12 @@ describe('useWorkbookController calculated writes', () => {
     act(() => { result.current.commands.bindSheetToModel('sheet', 'model'); });
     await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
 
-    expect(result.current.canUndo).toBe(false);
+    expect(result.current.canUndo).toBe(true);
     act(() => { result.current.commands.undo(); });
+    await waitFor(() => expect(result.current.workbook.documents.sheet!.modelId).toBeUndefined());
     expect(cellRawContent(result.current.workbook.documents.sheet!, 'A1')).toBe('5');
+    act(() => { result.current.commands.undo(); });
+    expect(cellRawContent(result.current.workbook.documents.sheet!, 'A1')).toBe('3');
   });
 });
 

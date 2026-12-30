@@ -19,7 +19,7 @@ describe('mixed history feedback', () => {
       current, history, setWorkbook: vi.fn(), enqueue, hasPending: () => pending,
       admissionLocks: { current: new Set() }, setMutationFailure: vi.fn(),
       setContentHistoryFeedback: vi.fn(), setCellFeedback: vi.fn(), publishHistory: vi.fn(),
-      formulaResults: {} as FormulaEvaluationSnapshot, applyResult: vi.fn(), replayRecord: vi.fn(), replaySemantic: vi.fn(),
+      formulaResults: {} as FormulaEvaluationSnapshot, applyResult: vi.fn(), replayFunction: vi.fn(), replayRecord: vi.fn(), replaySemantic: vi.fn(),
       submit: () => { throw new Error('unexpected submission'); },
     }));
 
@@ -51,7 +51,7 @@ describe('mixed history feedback', () => {
       current, history, setWorkbook: vi.fn(), enqueue: vi.fn(), hasPending: () => pending,
       admissionLocks: { current: new Set() }, setMutationFailure: vi.fn(),
       setContentHistoryFeedback: vi.fn(), setCellFeedback: vi.fn(), publishHistory: vi.fn(),
-      formulaResults: {} as FormulaEvaluationSnapshot, applyResult: vi.fn(), replayRecord: vi.fn(), replaySemantic: vi.fn(),
+      formulaResults: {} as FormulaEvaluationSnapshot, applyResult: vi.fn(), replayFunction: vi.fn(), replayRecord: vi.fn(), replaySemantic: vi.fn(),
       submit: () => { throw new Error('unexpected submission'); },
     }));
     act(() => result.current.reorder('s', 'row', (source) => shiftAxis(source, 's', 'row', [sheet.content.rows[0]!], 1)));
@@ -86,7 +86,7 @@ it('keeps a formatting transaction in place when replay is blocked or its target
     current: { current: workbookWithSheets([sheet]) }, history,
     setWorkbook: vi.fn(), enqueue, hasPending: () => false, admissionLocks: locks, setMutationFailure,
     setContentHistoryFeedback: vi.fn(), setCellFeedback: vi.fn(), publishHistory: vi.fn(),
-    formulaResults: {} as FormulaEvaluationSnapshot, applyResult: vi.fn(), replayRecord: vi.fn(), replaySemantic: vi.fn(),
+    formulaResults: {} as FormulaEvaluationSnapshot, applyResult: vi.fn(), replayFunction: vi.fn(), replayRecord: vi.fn(), replaySemantic: vi.fn(),
     submit: () => { throw new Error('unexpected submission'); },
   }));
   act(() => result.current.replay('undo'));
@@ -96,4 +96,82 @@ it('keeps a formatting transaction in place when replay is blocked or its target
   expect(history.peekUndo()?.formatting?.before).toEqual(before);
   expect(history.canRedo).toBe(false);
   expect(enqueue).not.toHaveBeenCalled();
+});
+
+it.each(['semantic', 'function'] as const)('holds %s replay behind a pending creation fence and delegates after release', (kind) => {
+  const sheet = sheetDocument({ id: 's', name: 'Source', rowCount: 2, columnCount: 1 });
+  const workbook = workbookWithSheets([sheet]);
+  const history = new ContentHistory();
+  if (kind === 'semantic') {
+    const after = structuredClone(workbook); after.documents.s!.content.rows.reverse();
+    history.recordSemantic(workbook, after);
+  } else history.recordFunction({ after: { name: 'f', parameters: [], body: '1' } });
+  const transaction = history.peekUndo();
+  const replaySemantic = vi.fn(), replayFunction = vi.fn(), enqueue = vi.fn(), publishHistory = vi.fn();
+  let pending = true;
+  const { result } = renderHook(() => useMixedHistory({
+    current: { current: workbook }, history, setWorkbook: vi.fn(), enqueue, hasPending: () => pending,
+    admissionLocks: { current: new Set() }, setMutationFailure: vi.fn(), setContentHistoryFeedback: vi.fn(), setCellFeedback: vi.fn(), publishHistory,
+    formulaResults: {} as FormulaEvaluationSnapshot, applyResult: vi.fn(), replayFunction, replayRecord: vi.fn(), replaySemantic,
+    submit: () => { throw new Error('unexpected submission'); },
+  }));
+  act(() => result.current.replay('undo'));
+  expect(replaySemantic).not.toHaveBeenCalled(); expect(replayFunction).not.toHaveBeenCalled();
+  expect(history.peekUndo()).toEqual(transaction);
+  pending = false;
+  act(() => result.current.replay('undo'));
+  expect(kind === 'semantic' ? replaySemantic : replayFunction).toHaveBeenCalledWith(transaction, 'undo');
+  expect(enqueue).not.toHaveBeenCalled(); expect(publishHistory).not.toHaveBeenCalled();
+});
+
+it.each(['axis-size', 'formatting'] as const)('completes a %s replay already at its target without a save', (kind) => {
+  const sheet = sheetDocument({ id: 's', name: 'Source', rowCount: 1, columnCount: 1 });
+  const history = new ContentHistory();
+  if (kind === 'axis-size') history.recordAxisSize({ sheetId: 's', before: [{ axis: 'row', axisId: sheet.content.rows[0]!, size: null }], after: [{ axis: 'row', axisId: sheet.content.rows[0]!, size: 50 }] });
+  else history.recordFormatting({ sheetId: 's', before: [{ scope: 'row', targetId: sheet.content.rows[0]!, properties: { fontWeight: null } }], after: [{ scope: 'row', targetId: sheet.content.rows[0]!, properties: { fontWeight: 'bold' } }] });
+  const enqueue = vi.fn(), publishHistory = vi.fn(), applyResult = vi.fn(), setMutationFailure = vi.fn();
+  const { result } = renderHook(() => useMixedHistory({
+    current: { current: workbookWithSheets([sheet]) }, history, setWorkbook: vi.fn(), enqueue, hasPending: () => false,
+    admissionLocks: { current: new Set() }, setMutationFailure, setContentHistoryFeedback: vi.fn(), setCellFeedback: vi.fn(), publishHistory,
+    formulaResults: {} as FormulaEvaluationSnapshot, applyResult, replayFunction: vi.fn(), replayRecord: vi.fn(), replaySemantic: vi.fn(),
+    submit: () => { throw new Error('unexpected submission'); },
+  }));
+  act(() => result.current.replay('undo'));
+  expect(enqueue).not.toHaveBeenCalled(); expect(applyResult).not.toHaveBeenCalled();
+  expect(setMutationFailure).toHaveBeenCalledWith(undefined);
+  expect(history.canUndo).toBe(false); expect(history.canRedo).toBe(true); expect(publishHistory).toHaveBeenCalledOnce();
+});
+
+it('retains axis-size history when its stable target has been removed', () => {
+  const sheet = sheetDocument({ id: 's', name: 'Source', rowCount: 1, columnCount: 1 });
+  const history = new ContentHistory();
+  history.recordAxisSize({ sheetId: 's', before: [{ axis: 'row', axisId: 'deleted', size: null }], after: [{ axis: 'row', axisId: 'deleted', size: 50 }] });
+  const enqueue = vi.fn(), publishHistory = vi.fn();
+  const { result } = renderHook(() => useMixedHistory({
+    current: { current: workbookWithSheets([sheet]) }, history, setWorkbook: vi.fn(), enqueue, hasPending: () => false,
+    admissionLocks: { current: new Set() }, setMutationFailure: vi.fn(), setContentHistoryFeedback: vi.fn(), setCellFeedback: vi.fn(), publishHistory,
+    formulaResults: {} as FormulaEvaluationSnapshot, applyResult: vi.fn(), replayFunction: vi.fn(), replayRecord: vi.fn(), replaySemantic: vi.fn(),
+    submit: () => { throw new Error('unexpected submission'); },
+  }));
+  act(() => result.current.replay('undo'));
+  expect(history.canUndo).toBe(true); expect(history.canRedo).toBe(false);
+  expect(enqueue).not.toHaveBeenCalled(); expect(publishHistory).not.toHaveBeenCalled();
+});
+
+it('retains a stale frame operation without enqueueing or publishing', () => {
+  const sheet = sheetDocument({ id: 's', name: 'Source' });
+  const workbook = workbookWithSheets([sheet]);
+  const history = new ContentHistory();
+  history.recordOperation({ before: { kind: 'move-sheet-frame', sheetId: 's', position: { x: 1, y: 1 } }, after: { kind: 'move-sheet-frame', sheetId: 's', position: { x: 2, y: 2 } } }, { sheetIds: ['s'], cells: [] });
+  const enqueue = vi.fn(), publishHistory = vi.fn(), setMutationFailure = vi.fn(), applyResult = vi.fn();
+  const { result } = renderHook(() => useMixedHistory({
+    current: { current: workbook }, history, setWorkbook: vi.fn(), enqueue, hasPending: () => false,
+    admissionLocks: { current: new Set() }, setMutationFailure, setContentHistoryFeedback: vi.fn(), setCellFeedback: vi.fn(), publishHistory,
+    formulaResults: {} as FormulaEvaluationSnapshot, applyResult, replayFunction: vi.fn(), replayRecord: vi.fn(), replaySemantic: vi.fn(),
+    submit: () => { throw new Error('unexpected submission'); },
+  }));
+  act(() => result.current.replay('undo'));
+  expect(setMutationFailure).toHaveBeenCalledWith('stale-history');
+  expect(history.canUndo).toBe(true); expect(history.canRedo).toBe(false);
+  expect(enqueue).not.toHaveBeenCalled(); expect(publishHistory).not.toHaveBeenCalled(); expect(applyResult).not.toHaveBeenCalled();
 });

@@ -171,7 +171,7 @@ describe('lifecycle settlement', () => {
     expect(result.current.canUndo).toBe(true);
   });
 
-  it('keeps history locked until successful settlement and resets it only once across rerenders', async () => {
+  it('keeps history locked until successful settlement and preserves it across rerenders', async () => {
     const workbook = workbookWithSheets([sheetDocument({ id: 'one', name: 'One' })]);
     const save = deferred<Workbook>();
     const api = autosaveClient({ admitModelLifecycle: async (id: Workbook) => receipt(id, await save.promise) });
@@ -186,7 +186,7 @@ describe('lifecycle settlement', () => {
     });
     expect(result.current.canUndo).toBe(false);
     await act(async () => { save.resolve(result.current.workbook); await submission!.completion; });
-    expect(result.current.canUndo).toBe(false);
+    expect(result.current.canUndo).toBe(true);
     act(() => result.current.commands.updateCellContent('one', 'A1', '3'));
     expect(result.current.canUndo).toBe(true);
     rerender();

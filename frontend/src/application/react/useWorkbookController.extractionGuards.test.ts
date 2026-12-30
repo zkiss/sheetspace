@@ -178,9 +178,10 @@ describe('extraction admission', () => {
     act(() => { submission = result.current.commands.extractSelection(request); });
     expect(submission.result).toEqual({ ok: false, reason: 'pending-axis-creation' });
     expect(await submission.completion).toEqual(submission.result);
-    expect(result.current.canUndo).toBe(true);
+    expect(result.current.canUndo).toBe(false);
     await act(async () => axis.resolve({ sheetId: 's', revision: 1, rowCount: 2, rowId: 'new-row' }));
     await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+    expect(result.current.canUndo).toBe(true);
     act(() => {
       result.current.commands.createSheet('New', { x: 0, y: 0 });
       submission = result.current.commands.extractSelection(request);

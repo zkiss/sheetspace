@@ -34,36 +34,33 @@ describe('axis reorder history', () => {
     expect(result.current.workbook.documents.s!.content.rows).toEqual([b, c, a]);
   });
 
-  it('keeps order conflict feedback on frame changes and clears it on a new cell edit', () => {
+  it('restores a deleted sheet before undoing its earlier reorder', async () => {
     const sheet = sheetDocument({ id: 's', name: 'Source', rowCount: 2, columnCount: 1 });
     const other = sheetDocument({ id: 'other', name: 'Other', rowCount: 1, columnCount: 1 });
     const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet, other]) }));
     act(() => result.current.commands.shiftAxis('s', 'row', [sheet.content.rows[0]!], 1));
     act(() => result.current.commands.deleteSheet('s'));
+    await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
     act(() => result.current.commands.undo());
-    expect(result.current.orderReplayFailure).toBe('order-conflict');
-    act(() => result.current.commands.moveSheetFrame('other', { x: 50, y: 60 }));
-    expect(result.current.orderReplayFailure).toBe('order-conflict');
-    act(() => result.current.commands.updateCellContent('other', 'A1', '42'));
+    await waitFor(() => expect(result.current.workbook.documents.s?.content.rows).toEqual([...sheet.content.rows].reverse()));
+    await waitFor(() => expect(result.current.canUndo).toBe(true));
+    act(() => result.current.commands.undo());
+    expect(result.current.workbook.documents.s!.content.rows).toEqual(sheet.content.rows);
     expect(result.current.orderReplayFailure).toBeUndefined();
   });
 
-  it('clears order conflict feedback and history when a lifecycle transition resets history', async () => {
+  it('keeps a structural rename in history after an earlier reorder', async () => {
     const sheet = sheetDocument({ id: 's', name: 'Source', rowCount: 2, columnCount: 1 });
-    const other = sheetDocument({ id: 'other', name: 'Other', rowCount: 1, columnCount: 1 });
-    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet, other]) }));
+    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]) }));
     act(() => result.current.commands.shiftAxis('s', 'row', [sheet.content.rows[0]!], 1));
-    act(() => result.current.commands.deleteSheet('s'));
-    act(() => result.current.commands.undo());
-    expect(result.current.orderReplayFailure).toBe('order-conflict');
-    expect(result.current.canUndo).toBe(true);
-
     await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
-    await act(async () => { expect((await result.current.commands.renameColumn('other', other.content.columns[0]!, 'Revenue').completion).ok).toBe(true); });
-    expect(result.current.orderReplayFailure).toBeUndefined();
-    expect(result.current.canUndo).toBe(false);
-    expect(result.current.canRedo).toBe(false);
-    expect(result.current.workbook.documents.other!.columnNames).toEqual({ [other.content.columns[0]!]: 'Revenue' });
+    await act(async () => { expect((await result.current.commands.renameColumn('s', sheet.content.columns[0]!, 'Revenue').completion).ok).toBe(true); });
+    expect(result.current.canUndo).toBe(true);
+    act(() => result.current.commands.undo());
+    await waitFor(() => expect(result.current.workbook.documents.s!.columnNames ?? {}).toEqual({}));
+    await waitFor(() => expect(result.current.canUndo).toBe(true));
+    act(() => result.current.commands.undo());
+    expect(result.current.workbook.documents.s!.content.rows).toEqual(sheet.content.rows);
   });
 
   it('preserves both history stacks and emits no order writes for rejected and unchanged requests on either axis', () => {

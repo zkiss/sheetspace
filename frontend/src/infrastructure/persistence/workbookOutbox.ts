@@ -182,7 +182,7 @@ function cloneIntent(intent: WorkbookPersistenceIntent): WorkbookPersistenceInte
     case 'rename-sheet': return { ...intent };
     case 'update-sheet-position': return { ...intent, position: { ...intent.position } };
     case 'update-sheet-frame-layout': return { ...intent, position: { ...intent.position }, size: { ...intent.size } };
-    case 'update-sheet-visual-scale': return { ...intent };
+    case 'update-sheet-visual-scale': return { ...intent, ...(intent.position && { position: { ...intent.position } }) };
     case 'update-sheet-z-order': return { ...intent, updates: intent.updates.map((update) => ({ ...update })) };
     case 'write-cells': return structuredClone(intent);
   }
