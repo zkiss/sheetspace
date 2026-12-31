@@ -31,10 +31,16 @@ class CustomFunctionRoundtripTest {
                 store.writeCells(listOf(ExpectedSheetRevision(TEST_SHEET_1, 0)), listOf(sheet.cellWrite("A1", "=many(1,2,3,4)")))
                 store.updateWorkbook { it.replaceSheet(it.findSheet(sheet.id)!!.updateFrame { frame -> frame.update(position = WorkspacePosition(7.0, 8.0)) }) }
                 assertStoredFunctions(definitions, store)
-                store.updateWorkbook { it.copy(functions = definitions.drop(1) + definitions.first().copy(body = "=changed")) }
+                val edited = store.updateWorkbook { it.copy(functions = definitions.drop(1) + definitions.first().copy(body = "=changed")) }
                 assertStoredFunctions(definitions.drop(1) + definitions.first().copy(body = "=changed"), store)
-                store.updateWorkbook { it.copy(functions = emptyList()) }
-                assertEquals(emptyList(), store.loadWorkbookBundle().functions)
+                assertEquals(
+                    beforeReorder.functionRevisions.getValue("zero").let { it.copy(revision = it.revision + 1) },
+                    edited.functionRevisions.getValue("zero"),
+                )
+                assertEquals(beforeReorder.functionRevisions.getValue("many"), edited.functionRevisions.getValue("many"))
+                val cleared = store.updateWorkbook { it.copy(functions = emptyList()) }
+                assertEquals(emptyList(), cleared.functions)
+                assertEquals(emptyMap(), cleared.functionRevisions)
                 store.seedWorkbook(store.loadWorkbookBundle().copy(functions = definitions))
             }
             SqliteWorkbookStore(path).use { store -> assertStoredFunctions(definitions, store) }
