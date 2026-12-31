@@ -108,3 +108,26 @@ describe('authoritative workbook adoption', () => {
     expect(coordinator.revision(sheet.id)).toBe(2);
   });
 });
+
+it('does not reload again when a request already adopted an authoritative snapshot before failing', async () => {
+  const coordinator = new WorkbookPersistenceCoordinator();
+  const workbook = workbookWithSheets([]);
+  const loadWorkbook = vi.fn(async () => workbook);
+  const reconcile = vi.fn();
+  const context = { currentWorkbook: () => workbook, loadWorkbook, reconcile };
+  coordinator.setRecovery(context);
+  const stale = vi.fn();
+  const inFlight = coordinator.serialize(async () => {
+    coordinator.adoptWorkbookSnapshot(await loadWorkbook(), context);
+    throw new Error('request failed after reload');
+  });
+  const queued = coordinator.serialize(async () => { stale(); });
+  await expect(inFlight).rejects.toThrow('request failed after reload');
+  await expect(queued).rejects.toThrow('previous save failed');
+  expect(loadWorkbook).toHaveBeenCalledOnce();
+  expect(reconcile).toHaveBeenCalledOnce();
+  expect(stale).not.toHaveBeenCalled();
+  expect(coordinator.recoveryFailed()).toBe(false);
+  await coordinator.serialize(async () => { stale(); });
+  expect(stale).toHaveBeenCalledOnce();
+});

@@ -26,3 +26,52 @@ it('does not move a different history entry when an extraction settles late', ()
   expect(history.canRedo).toBe(false);
   expect(publishHistory).not.toHaveBeenCalled();
 });
+
+it('reports stale extraction without moving history when the live source changed', () => {
+  const before = workbookWithSheets([sheetDocument({ id: 's', name: 'Source', rowCount: 2, columnCount: 1 })]);
+  const after = structuredClone(before);
+  after.documents.s!.content.rows.reverse();
+  const history = new ContentHistory();
+  history.recordExtraction(before, after);
+  const live = structuredClone(after);
+  live.documents.s!.content.rows.push('new-row');
+  const publishHistory = vi.fn();
+  const { result } = renderHook(() => useExtractionReplay({
+    history, hasPending: () => false, clearFeedback: vi.fn(), publishHistory,
+    submit: (transform) => {
+      const prepared = transform(live);
+      return { result: prepared, completion: Promise.resolve(prepared) };
+    },
+  }));
+  const transaction = history.peekUndo()!;
+  act(() => result.current.replay(transaction, 'undo'));
+  expect(result.current.failure).toBe('stale-extraction-history');
+  expect(history.peekUndo()).toEqual(transaction);
+  expect(history.canRedo).toBe(false);
+  expect(publishHistory).not.toHaveBeenCalled();
+});
+
+it('retains extraction history and reports persistence failure when acceptance later fails', async () => {
+  const workbook = workbookWithSheets([sheetDocument({ id: 's', name: 'Source', rowCount: 1, columnCount: 1 })]);
+  const history = new ContentHistory();
+  history.recordExtraction(workbook, workbook);
+  const transaction = history.peekUndo()!;
+  const publishHistory = vi.fn();
+  let rejectPersistence = () => {};
+  const { result } = renderHook(() => useExtractionReplay({
+    history, hasPending: () => false, clearFeedback: vi.fn(), publishHistory,
+    submit: (transform) => ({
+      result: transform(workbook),
+      completion: new Promise((resolve) => {
+        rejectPersistence = () => resolve({ ok: false, reason: 'persistence-failed' });
+      }),
+    }),
+  }));
+  act(() => result.current.replay(transaction, 'undo'));
+  expect(result.current.failure).toBeUndefined();
+  await act(async () => rejectPersistence());
+  expect(result.current.failure).toBe('persistence-failed');
+  expect(history.peekUndo()).toEqual(transaction);
+  expect(history.canRedo).toBe(false);
+  expect(publishHistory).not.toHaveBeenCalled();
+});
