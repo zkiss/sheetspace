@@ -23,7 +23,7 @@ describe('WorkbookOutbox', () => {
   it('feeds every mutation to the shared FIFO in submission order', async () => {
     const first = deferred<void>(); const calls: string[] = [];
     const coordinator = new WorkbookPersistenceCoordinator();
-    const transport: PersistenceTransport = { execute: (entry) => coordinator.serialize(entry.affectedSheetIds, async () => {
+    const transport: PersistenceTransport = { execute: (entry) => coordinator.serialize(async () => {
       if (entry.intent.kind === 'rename-sheet') calls.push(entry.intent.name);
       if (calls.length === 1) await first.promise;
       return { kind: 'saved', revisions: [] };
@@ -69,7 +69,7 @@ describe('WorkbookOutbox', () => {
     const workbook = { manifest: { version: 1, revision: 0, sheetIds: [] }, documents: {} } as Workbook;
     const coordinator = new WorkbookPersistenceCoordinator();
     const execute = vi.fn(async () => { throw new Error('offline'); });
-    const transport: PersistenceTransport = { execute: (entry) => coordinator.serialize(entry.affectedSheetIds, execute) };
+    const transport: PersistenceTransport = { execute: () => coordinator.serialize(execute) };
     outbox.enqueue('ordinary', rename('a', 'Unsaved'));
     outbox.enqueue('model', { kind: 'model-lifecycle', before: workbook, after: workbook });
     const [ordinary, model] = outbox.executeAvailable(transport);

@@ -9,21 +9,13 @@ export type WorkbookSnapshotContext = {
   reconcile: (workbook: Workbook) => void;
 };
 
-export type WorkbookTransactionContext = WorkbookSnapshotContext;
-
-export type WorkbookTransaction = {
-  capture: () => Promise<Workbook>;
-  adopt: (workbook: Workbook) => void;
-  dispatch<T>(request: () => Promise<T>): Promise<T>;
-};
-
 export type WorkbookTransactionCoordinator = {
   revision(sheetId: string): number | undefined;
   currentMembershipRevision(): number | undefined;
   adoptWorkbookSnapshot(workbook: Workbook, context: WorkbookSnapshotContext): void;
   recordRevisions(revisions: readonly { sheetId: string; revision: number }[]): readonly { sheetId: string; revision: number }[];
-  serializeWorkbook<T>(request: () => Promise<T>): Promise<T>;
-  transactWorkbook<T>(context: WorkbookTransactionContext, request: (transaction: WorkbookTransaction) => Promise<T>): Promise<T>;
+  serialize<T>(request: () => Promise<T>): Promise<T>;
+  reloadWorkbook(context: WorkbookSnapshotContext): Promise<Workbook>;
 };
 
 export function withCurrentSheetRevisions(workbook: Workbook, coordinator: WorkbookTransactionCoordinator): Workbook {

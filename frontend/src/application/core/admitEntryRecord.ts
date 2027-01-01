@@ -1,19 +1,19 @@
 import type { EntrySubmission } from './modelEntrySession';
 import type { RecordAdmissionRequest, RecordAdmissionResult } from './recordAdmission';
 import { applyRecordReceipt } from './scopedRecord';
-import { MutationRejected, withCurrentSheetRevisions, type WorkbookTransactionContext, type WorkbookTransactionCoordinator } from './workbookTransaction';
+import { MutationRejected, withCurrentSheetRevisions, type WorkbookSnapshotContext, type WorkbookTransactionCoordinator } from './workbookTransaction';
 import { captureLocalRecord } from './localRecordReplay';
 
 /** The caller holds a workbook mutation fence while the request settles. */
-export async function admitEntryRecord(options: WorkbookTransactionContext & {
+export async function admitEntryRecord(options: WorkbookSnapshotContext & {
   sheetId: string;
   submission: EntrySubmission;
   coordinator: WorkbookTransactionCoordinator;
-  prepare?: (before: ReturnType<WorkbookTransactionContext['currentWorkbook']>) => RecordAdmissionRequest['rowOrders'];
+  prepare?: (before: ReturnType<WorkbookSnapshotContext['currentWorkbook']>) => RecordAdmissionRequest['rowOrders'];
   admit: (sheetId: string, request: RecordAdmissionRequest) => Promise<RecordAdmissionResult>;
 }) {
   const { sheetId, submission, coordinator } = options;
-  return coordinator.serializeWorkbook(async () => {
+  return coordinator.serialize(async () => {
     const before = withCurrentSheetRevisions(options.currentWorkbook(), coordinator);
     const sheet = before.documents[sheetId];
     if (!sheet) throw new MutationRejected('The sheet is no longer available.');

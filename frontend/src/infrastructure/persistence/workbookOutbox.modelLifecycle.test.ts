@@ -71,7 +71,7 @@ describe('structural persistence barriers', () => {
     const coordinator = new WorkbookPersistenceCoordinator();
     const pending = deferred<void>();
     const calls: string[] = [];
-    const transport = { execute: (entry: { operationId: string; affectedSheetIds: readonly string[] }) => coordinator.serialize(entry.affectedSheetIds, async () => {
+    const transport = { execute: (entry: { operationId: string; affectedSheetIds: readonly string[] }) => coordinator.serialize(async () => {
       calls.push(entry.operationId);
       if (calls.length === 1) await pending.promise;
       return { kind: 'saved' as const, revisions: [] };
@@ -109,7 +109,7 @@ it('does not send dependent work after an uncertain save failure', async () => {
   boundary(outbox);
   outbox.enqueue('next', { kind: 'rename-sheet', sheetId: 'one', name: 'New' });
   const execute = vi.fn().mockRejectedValue(new Error('save failed'));
-  const running = outbox.executeAvailable({ execute: (entry) => coordinator.serialize(entry.affectedSheetIds, execute) });
+  const running = outbox.executeAvailable({ execute: () => coordinator.serialize(execute) });
   expect((await running[0]).status).toBe('failed');
   expect((await running[1]).status).toBe('blocked');
   outbox.discardUnsettled();

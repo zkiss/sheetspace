@@ -37,7 +37,7 @@ describe('atomic admission', () => {
   it('captures after all predecessors and adopts complete authoritative state and revisions', async () => {
     const { options, saved, coordinator } = setup();
     const drain = deferred<void>();
-    const previous = coordinator.serialize(['first'], () => drain.promise);
+    const previous = coordinator.serialize(() => drain.promise);
     const pending = admitEntryRecord(options);
     expect(options.loadWorkbook).not.toHaveBeenCalled();
     drain.resolve();
@@ -53,7 +53,7 @@ describe('atomic admission', () => {
   it('does not capture or dispatch when a predecessor failed', async () => {
     const { options, coordinator } = setup();
     const drain = deferred<void>();
-    const previous = coordinator.serialize(['first'], () => drain.promise);
+    const previous = coordinator.serialize(() => drain.promise);
     const pending = admitEntryRecord(options);
     drain.reject(new Error('failed save'));
     await expect(previous).rejects.toThrow('failed save');

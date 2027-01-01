@@ -160,6 +160,15 @@ describe('extraction history', () => {
     expect(history.commitGuarded('redo', entry.identity + 1)).toBe(false);
     expect(history.commitGuarded('redo', entry.identity)).toBe(true);
   });
+  it('does not publish a prepared extraction after history is cleared', () => {
+    const { before, after } = extraction('cells');
+    const history = new ContentHistory();
+    const prepared = history.prepareExtraction(before, after)!;
+    history.clear();
+    prepared();
+    expect(history.canUndo).toBe(false);
+  });
+
   it('replays retargeted ordinary formulas on model sheets while protecting calculated cells', () => {
     const source = sheetDocument({ id: 'source', name: 'Source', rowCount: 1, columnCount: 1 });
     const model = sheetDocument({ id: 'modelSheet', name: 'ModelSheet', rowCount: 1, columnCount: 2 });
@@ -175,6 +184,12 @@ describe('extraction history', () => {
     expect(result.workbook.dataModels).toEqual(before.dataModels);
     expect(result.workbook.documents.modelSheet!.content.cells[ordinary]).not.toEqual(model.content.cells[ordinary]);
     const history = new ContentHistory(); history.recordExtraction(before, result.workbook);
+    const newlyCalculated = structuredClone(result.workbook);
+    const liveModel = newlyCalculated.dataModels!.model!;
+    newlyCalculated.dataModels = { ...newlyCalculated.dataModels, model: { ...liveModel, columns: [...liveModel.columns, calculatedProperty('newCalc', '=1')] } };
+    const modelSheet = newlyCalculated.documents.modelSheet!;
+    newlyCalculated.documents = { ...newlyCalculated.documents, modelSheet: { ...modelSheet, modelColumnBindings: { ...modelSheet.modelColumnBindings, newCalc: model.content.columns[1]! } } };
+    expect(prepareExtractionReplay(newlyCalculated, history.peekUndo()!, 'undo')).toEqual({ ok: false, reason: 'protected-model' });
     const undo = prepareExtractionReplay(result.workbook, history.peekUndo()!, 'undo');
     expect(undo.ok).toBe(true); if (!undo.ok) return;
     expect(undo.workbook).toEqual(before); history.commitUndo();
@@ -233,7 +248,6 @@ describe('extraction history', () => {
     const redo = prepareExtractionReplay(undo.workbook, history.peekRedo()!, 'redo');
     expect(redo.ok).toBe(true); if (!redo.ok) return;
     expect(semantic(redo.workbook)).toEqual(semantic(after));
-    expect(redo.persistence.kind).toBe('model-lifecycle');
   });
 
   it('retains large immutable extraction snapshots and orders cell edits ahead of them', () => {

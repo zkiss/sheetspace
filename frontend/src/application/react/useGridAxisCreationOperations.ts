@@ -165,7 +165,7 @@ export function useGridAxisCreationOperations({
   }, [persistenceCoordinator, setWorkbook]);
 
   const execute = useCallback(async (entry: AxisCreation) => {
-    return persistenceCoordinator.serialize([entry.sheetId], async () => {
+    return persistenceCoordinator.serialize(async () => {
       const currentSheet = findSheetById(currentWorkbook(), entry.sheetId);
       if (!queue.canExecute(entry) || persistenceCoordinator.isSheetMissing(entry.sheetId) || !currentSheet || currentSheet.modelId) return;
       const sorted = persistenceCoordinator.submitInCurrentSlot(() => createSorted?.(entry));

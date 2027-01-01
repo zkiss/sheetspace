@@ -213,6 +213,47 @@ describe('extraction admission', () => {
   });
 });
 
+describe('blocked history feedback', () => {
+  it('reports a held axis creation for an order replay without sending a replay', async () => {
+    const sheet = sheetDocument({ id: 's', name: 'Source', rowCount: 2, columnCount: 1 });
+    const axis = deferred<{ sheetId: string; revision: number; rowCount: number; rowId: string }>();
+    const api = autosaveClient({ appendRow: vi.fn(() => axis.promise) });
+    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]), apiClient: api }));
+    act(() => result.current.commands.shiftAxis('s', 'row', [sheet.content.rows[0]!], 1));
+    await waitFor(() => expect(result.current.saveStatus).toBe('saved'));
+    const writes = vi.mocked(api.writeAxisOrder).mock.calls.length;
+    act(() => result.current.commands.appendRow('s'));
+    expect(result.current.canUndo).toBe(false);
+    const before = result.current.workbook;
+    act(() => result.current.commands.undo());
+    expect(result.current.orderReplayFailure).toBe('pending-axis-creation');
+    expect(result.current.workbook).toBe(before);
+    expect(api.writeAxisOrder).toHaveBeenCalledTimes(writes);
+    await act(async () => axis.resolve({ sheetId: 's', revision: 2, rowCount: 3, rowId: 'new-row' }));
+    await waitFor(() => expect(result.current.canUndo).toBe(true));
+  });
+
+  it('reports a held transition for extraction replay without another submission', async () => {
+    const { sheet, request } = fixture();
+    const save = deferred<Workbook>();
+    const api = autosaveClient({ admitModelLifecycle: vi.fn().mockImplementationOnce(async (before: Workbook, after: Workbook) => receipt(before, after)).mockImplementationOnce(() => save.promise) });
+    const { result } = renderHook(() => useWorkbookController({ initialWorkbook: workbookWithSheets([sheet]), apiClient: api }));
+    let extraction!: ReturnType<typeof result.current.commands.extractSelection>;
+    act(() => { extraction = result.current.commands.extractSelection(request); });
+    await act(async () => { await extraction.completion; });
+    let rename!: ReturnType<typeof result.current.commands.renameColumn>;
+    act(() => { rename = result.current.commands.renameColumn('s', sheet.content.columns[0]!, 'Renamed'); });
+    await waitFor(() => expect(api.admitModelLifecycle).toHaveBeenCalledTimes(2));
+    expect(result.current.canUndo).toBe(false);
+    const before = result.current.workbook;
+    act(() => result.current.commands.undo());
+    expect(result.current.extractionReplayFailure).toBe('pending-model-transition');
+    expect(result.current.workbook).toBe(before);
+    expect(api.admitModelLifecycle).toHaveBeenCalledTimes(2);
+    await act(async () => { save.resolve(result.current.workbook); await rename.completion; });
+  });
+});
+
 describe('extraction protected rejection', () => {
   it('releases history after a definite server rejection of extraction', async () => {
     const { sheet, request } = fixture();
@@ -355,7 +396,11 @@ describe('extraction protected rejection', () => {
     expect(result.current.workbook.documents[request.targetSheetId]).toBeUndefined();
     expect(api.admitModelLifecycle).not.toHaveBeenCalled();
     expect(result.current.mutationFailure).toBe('pending-model-transition');
-    expect(result.current.canUndo).toBe(true);
+    expect(result.current.canUndo).toBe(false);
+    act(() => result.current.commands.undo());
+    expect(result.current.mutationFailure).toBe('pending-model-transition');
+    expect(result.current.workbook).toBe(before);
+    expect(api.admitModelLifecycle).not.toHaveBeenCalled();
 
     const admitted = result.current.workbook.documents.bound!;
     await act(async () => {
@@ -365,6 +410,7 @@ describe('extraction protected rejection', () => {
       admission.resolve({ rowId: admitRowId, receipt, workbook: { ...result.current.workbook, documents: { ...result.current.workbook.documents, bound: { ...admitted, revision: admitted.revision + 1, content: { ...admitted.content, rows: [...admitted.content.rows, admitRowId], cells: { ...admitted.content.cells, [cellIdentityKey(cell)]: '5' } } } } } });
       await submission;
     });
+    expect(result.current.canUndo).toBe(true);
     let retry!: ReturnType<typeof result.current.commands.extractSelection>;
     act(() => { retry = result.current.commands.extractSelection(request); });
     expect(retry.result.ok).toBe(true);

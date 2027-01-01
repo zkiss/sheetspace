@@ -151,7 +151,12 @@ class SqliteWorkbookStore internal constructor(
             val reader = reader(conn)
             val writer = SqliteWorkbookWriter(conn, reader)
             val current = reader.loadWorkbookBundle()
-            val updated = transform(current)
+            val transformed = transform(current)
+            val updated = if (transformed.functionRevisions == current.functionRevisions && transformed.functions.toSet() != current.functions.toSet()) {
+                transformed.copy(functionRevisions = resolveFunctionReplacement(current, transformed.functions))
+            } else {
+                transformed
+            }
             validateModelMetadata(updated)
             calculatedAdmission(current, updated)
             if (expectedRevision != null) {

@@ -33,9 +33,7 @@ internal class FunctionMutations(private val store: WorkbookStore) {
     private fun applyFunctionWrite(current: WorkbookState, declaration: CustomFunction, previous: CustomFunction?): WorkbookState {
         val retained = current.functions.filterNot { it == previous }
         if (retained.any { it.name.equals(declaration.name, ignoreCase = true) }) throw WorkbookApplicationException(WorkbookApplicationError.INVALID_FUNCTION)
-        val previousRevision = previous?.let { current.functionRevisions[it.name] }
-        val nextRevision = if (previousRevision == null) FunctionRevision(java.util.UUID.randomUUID().toString(), 0)
-            else previousRevision.copy(revision = previousRevision.revision + if (previous == declaration) 0 else 1)
+        val nextRevision = resolveFunctionRevision(current, declaration, previous)
         return current.copy(
             functions = if (previous == null) current.functions + declaration else current.functions.map { if (it == previous) declaration else it },
             functionRevisions = (current.functionRevisions - listOfNotNull(previous?.name).toSet()) + (declaration.name to nextRevision),
@@ -47,3 +45,15 @@ internal class FunctionMutations(private val store: WorkbookStore) {
 
     private fun conflict(): Nothing = throw WorkbookApplicationException(WorkbookApplicationError.MODEL_LIFECYCLE_CONFLICT)
 }
+
+internal fun resolveFunctionRevision(current: WorkbookState, declaration: CustomFunction, previous: CustomFunction?): FunctionRevision {
+    val version = previous?.let { current.functionRevisions.getValue(it.name) }
+        ?: return FunctionRevision(java.util.UUID.randomUUID().toString(), 0)
+    return version.copy(revision = version.revision + if (previous == declaration) 0 else 1)
+}
+
+internal fun resolveFunctionReplacement(current: WorkbookState, declarations: List<CustomFunction>): Map<String, FunctionRevision> =
+    declarations.associate { declaration ->
+        val previous = current.functions.find { it.name.equals(declaration.name, ignoreCase = true) }
+        declaration.name to resolveFunctionRevision(current, declaration, previous)
+    }

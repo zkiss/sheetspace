@@ -9,7 +9,9 @@ internal fun SqliteWorkbookStore.seedWorkbook(workbook: WorkbookState) {
         connection.autoCommit = false
         try {
             val reader = SqliteWorkbookReader(connection)
-            SqliteWorkbookWriter(connection, reader).persistChanges(reader.loadWorkbookBundle(), workbook)
+            val current = reader.loadWorkbookBundle()
+            val resolved = workbook.copy(functionRevisions = resolveFunctionReplacement(current, workbook.functions))
+            SqliteWorkbookWriter(connection, reader).persistChanges(current, resolved)
             connection.commit()
         } catch (failure: Exception) {
             connection.rollback()

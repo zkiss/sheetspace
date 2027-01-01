@@ -28,7 +28,7 @@ function setup() {
 it('drains and serializes before capturing induced sorting orders', async () => {
   const { options, sheet, coordinator, before } = setup();
   const hold = deferred<void>();
-  const prior = coordinator.serialize(['s'], async () => hold.promise);
+  const prior = coordinator.serialize(async () => hold.promise);
   const pending = deleteEntryRecord('s', sheet.content.rows[0]!, options);
   await Promise.resolve();
   expect(options.loadWorkbook).not.toHaveBeenCalled();

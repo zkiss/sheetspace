@@ -175,3 +175,25 @@ it('retains a stale frame operation without enqueueing or publishing', () => {
   expect(history.canUndo).toBe(true); expect(history.canRedo).toBe(false);
   expect(enqueue).not.toHaveBeenCalled(); expect(publishHistory).not.toHaveBeenCalled(); expect(applyResult).not.toHaveBeenCalled();
 });
+
+it('reports a model-transition fence for blocked axis history without an axis creation', () => {
+  const sheet = sheetDocument({ id: 's', name: 'Source', rowCount: 2, columnCount: 1 });
+  const workbook = workbookWithSheets([sheet]);
+  const history = new ContentHistory();
+  history.recordOrder({ sheetId: 's', axis: 'row', before: sheet.content.rows, after: [...sheet.content.rows].reverse() });
+  const transaction = history.peekUndo();
+  const enqueue = vi.fn(), publishHistory = vi.fn();
+  const { result } = renderHook(() => useMixedHistory({
+    current: { current: workbook }, history, setWorkbook: vi.fn(), enqueue, hasPending: () => true,
+    hasPendingAxisCreation: () => false, admissionLocks: { current: new Set() },
+    setMutationFailure: vi.fn(), setContentHistoryFeedback: vi.fn(), setCellFeedback: vi.fn(), publishHistory,
+    formulaResults: {} as FormulaEvaluationSnapshot, applyResult: vi.fn(), replayFunction: vi.fn(), replayRecord: vi.fn(), replaySemantic: vi.fn(),
+    submit: () => { throw new Error('unexpected submission'); },
+  }));
+  act(() => result.current.rejectBlocked('undo'));
+  expect(result.current.orderFailure).toBe('pending-model-transition');
+  expect(history.peekUndo()).toEqual(transaction);
+  expect(history.canRedo).toBe(false);
+  expect(enqueue).not.toHaveBeenCalled();
+  expect(publishHistory).not.toHaveBeenCalled();
+});

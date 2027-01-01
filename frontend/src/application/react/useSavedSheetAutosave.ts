@@ -132,11 +132,11 @@ export function useSavedSheetAutosave({
     try {
       const running = outbox.snapshot().filter((entry) => entry.status === 'running');
       await Promise.all(running.map((entry) => outbox.waitFor(entry.operationId)));
-      await coordinator.transactWorkbook({
+      await coordinator.reloadWorkbook({
         currentWorkbook: () => workbookRef.current,
         loadWorkbook: resolvedApiClient.loadWorkbook ?? workbookApi.loadWorkbook,
         reconcile: (next) => setWorkbook(next, { kind: 'structure' }),
-      }, ({ capture }) => capture());
+      });
       outbox.discardUnsettled();
       return true;
     } catch { return false; }

@@ -64,8 +64,7 @@ export function useWorkbookController({
   const entrySessions = entrySessionsRef.current;
   const [, setEntryRevision] = useState(0);
   const publishEntries = () => setEntryRevision((revision) => revision + 1);
-  const admissionLocks = useRef(new Set<string>());
-  const barrierRef = useRef<WorkbookMutationBarrier | undefined>(undefined);
+  const admissionLocks = useRef(new Set<string>()); const barrierRef = useRef<WorkbookMutationBarrier | undefined>(undefined);
   barrierRef.current ??= new WorkbookMutationBarrier();
   const admissionFence = barrierRef.current;
   const appliedCalculation = useRef<CalculationRequest | undefined>(undefined);
@@ -129,7 +128,7 @@ export function useWorkbookController({
     contentHistory.clear(); publishHistory(); };
   const lifecycle = useLifecycleSettlement({ current: optimisticWorkbook, setWorkbook, autosave: savedAutosave, resetHistory, reportReloadedFailure: () => setMutationFailure('save-failed') });
   const { createSheet, creatingFrames, hasPendingCreations, clearFailures: clearCreationFailures, saveStatus: creationSaveStatus } = useSheetCreationOperations({
-    schedule: (request) => persistenceCoordinator.serializeWorkbook(request),
+    schedule: (request) => persistenceCoordinator.serialize(request),
     currentWorkbook: () => optimisticWorkbook.current,
     resolvedApiClient,
     reserveHistory: () => contentHistory.reserve(), settleCreation: (baseline, request, receipt, reservation) => {
@@ -331,7 +330,7 @@ export function useWorkbookController({
     submit: (transform, success) => applyModelLifecycleTransition(transform, success, true),
     publishHistory: () => setHistoryRevision((revision) => revision + 1),
     replayFunction: (transaction, direction) => {
-      const submission = transaction.functionChange && functions.replay(transaction.functionChange, direction);
+      const submission = transaction.kind === 'function' ? functions.replay(transaction.functionChange, direction) : undefined;
       if (!submission?.result.ok) { setMutationFailure('stale-history'); return; }
       void submission.completion.then((result) => {
         if (result.ok) { if (contentHistory.commitGuarded(direction, transaction.identity)) { setMutationFailure(undefined); publishHistory(); } }
@@ -373,6 +372,8 @@ export function useWorkbookController({
     publishHistory(); setContentHistoryFeedback(snapshotCellHistoryFeedback(before, after, formulaResults));
   }, reportReplayFailure: setMutationFailure });
   const creationFailed = creationSaveStatus === 'failed' || axisCreation.saveStatus === 'failed'; const creationSaving = creationSaveStatus === 'saving' || axisCreation.saveStatus === 'saving';
+  const historyReady = (direction: 'undo' | 'redo') => (direction === 'undo' ? contentHistory.canUndo : contentHistory.canRedo) && !replayFenceBlocked() && !lifecycle.hasPending() && !hasPendingCreations() && !axisCreation.hasUnsettled() && !isStartupLoading() && admissionLocks.current.size === 0;
+
   return {
     entrySessions: Object.fromEntries(Object.values(workbook.documents).flatMap((sheet) => {
       const model = sheet.modelId && workbook.dataModels?.[sheet.modelId];
@@ -473,15 +474,15 @@ export function useWorkbookController({
       retryFailedSaves: () => { if (replayFenceBlocked() || hasPendingCreations() || axisCreation.hasRunning()) setMutationFailure('pending-model-transition'); else { void savedAutosave.retryFailedSaves().then((reloaded) => { if (reloaded) { functions.dismissError(); clearCreationFailures(); axisCreation.discardUnsettled(); resetHistory(); } }); } },
       resizeSheetFrame: (sheetId, position, size) => applyAction({ kind: 'resize-sheet-frame', sheetId, position, size }),
       setSheetVisualScale: (sheetId, visualScale, position) => applyAction({ kind: 'set-sheet-visual-scale', sheetId, visualScale, ...(position && { position }) }),
-      undo: () => { if (!recordDeletion.blocked() && !functions.blocked()) { mixedHistory.replay('undo'); } },
-      redo: () => { if (!recordDeletion.blocked() && !functions.blocked()) { mixedHistory.replay('redo'); } },
+      undo: () => { if (historyReady('undo')) mixedHistory.replay('undo'); else mixedHistory.rejectBlocked('undo'); },
+      redo: () => { if (historyReady('redo')) mixedHistory.replay('redo'); else mixedHistory.rejectBlocked('redo'); },
       updateCellContent,
       writeCells,
       writeStoredCells: (writes) => storedWriteResult(applyAction({ kind: 'write-cells', writes }, true, true)),
     },
     canRetryFailedSaves: savedAutosave.hasRetryableFailures || creationFailed || Boolean(functions.state.error),
-    canUndo: !functions.blocked() && !recordDeletion.blocked() && !recordReplay.blocked() && !lifecycle.hasPending() && !hasPendingCreations() && !axisCreation.hasUnsettled() && contentHistory.canUndo,
-    canRedo: !functions.blocked() && !recordDeletion.blocked() && !recordReplay.blocked() && !lifecycle.hasPending() && !hasPendingCreations() && !axisCreation.hasUnsettled() && contentHistory.canRedo,
+    canUndo: historyReady('undo'),
+    canRedo: historyReady('redo'),
     contentHistoryFeedback: lifecycle.hasPending() ? undefined : contentHistoryFeedback,
     orderReplayFailure: mixedHistory.orderFailure,
     recordReplay: recordReplay.state,
